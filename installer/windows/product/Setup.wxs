@@ -69,6 +69,24 @@
                  Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; database remove --postgres-dir &quot;[INSTALLFOLDER]postgres&quot; --cluster-dir &quot;[CommonAppDataFolder]Blickholm VMS\postgres&quot;" />
     <CustomAction Id="UndoDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- When a run over an existing database fails, in this order: Postgres is stopped, so that its old programs can be
+         put back; the service is forgotten when bh-setup registered it just now, so that the old version can register its
+         own; and at the very end, when the old programs are there again, Postgres is started. For that the last one stands
+         before everything that changes something. It cannot stand before RemoveExistingProducts, which must be the first
+         to change anything: in an update the old version, whose own removal is taken back last, starts Postgres with
+         this same action, so it runs in a removal ($=2) too. `net stop` waits, `sc stop` would not. -->
+    <SetProperty Id="HaltDatabase" Sequence="execute" Before="HaltDatabase"
+                 Value="&quot;[System64Folder]net.exe&quot; stop blickholm-vms-postgres /y" />
+    <CustomAction Id="HaltDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="ForgetDatabase" Sequence="execute" Before="ForgetDatabase"
+                 Value="&quot;[System64Folder]sc.exe&quot; delete blickholm-vms-postgres" />
+    <CustomAction Id="ForgetDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="ReturnDatabase" Sequence="execute" Before="ReturnDatabase"
+                 Value="&quot;[System64Folder]sc.exe&quot; start blickholm-vms-postgres" />
+    <CustomAction Id="ReturnDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
     <SetProperty Id="PrepareDatabase" Sequence="execute" Before="PrepareDatabase"
                  Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; database prepare --postgres-dir &quot;[INSTALLFOLDER]postgres&quot; --cluster-dir &quot;[CommonAppDataFolder]Blickholm VMS\postgres&quot;" />
     <CustomAction Id="PrepareDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
@@ -89,18 +107,23 @@
     <CustomAction Id="PrepareRecordingSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="check" />
 
-    <!-- `&Feature=3` is true when the part is installed now: at first, in an update, in a repair,
-         and for Recording also when only its role changes (Dialogs.wxs installs it again then, which restarts it). -->
+    <!-- The conditions ask for the component (`$`) and not for the feature: a component is 3 when it is put in place at
+         first, in an update, in a change and in a repair, but a feature is not 3 in a repair. It is the component that
+         carries the ServiceControl elements, so whatever stops a service is followed by the actions here.
+         Recording is also repaired when only its role changes (Dialogs.wxs). -->
     <InstallExecuteSequence>
-      <Custom Action="FlagManagement" After="InstallServices" Condition="&amp;Management=3" />
-      <Custom Action="FlagRecording" After="FlagManagement" Condition="&amp;Recording=3" />
-      <Custom Action="UndoManagementSettings" After="FlagRecording" Condition="&amp;Management=3 AND NOT BH_HAD_MANAGEMENT" />
-      <Custom Action="PrepareManagementSettings" After="UndoManagementSettings" Condition="&amp;Management=3" />
-      <Custom Action="UndoDatabase" After="PrepareManagementSettings" Condition="&amp;Management=3 AND NOT BH_HAD_DATABASE" />
-      <Custom Action="PrepareDatabase" After="UndoDatabase" Condition="&amp;Management=3" />
-      <Custom Action="UndoRecordingSettings" After="PrepareDatabase" Condition="&amp;Recording=3 AND NOT BH_HAD_RECORDING" />
+      <Custom Action="FlagManagement" After="InstallServices" Condition="$ManagementProgram=3" />
+      <Custom Action="FlagRecording" After="FlagManagement" Condition="$RecordingProgram=3" />
+      <Custom Action="UndoManagementSettings" After="FlagRecording" Condition="$ManagementProgram=3 AND NOT BH_HAD_MANAGEMENT" />
+      <Custom Action="PrepareManagementSettings" After="UndoManagementSettings" Condition="$ManagementProgram=3" />
+      <Custom Action="ReturnDatabase" After="RemoveExistingProducts" Condition="BH_HAD_DATABASE AND ($ManagementProgram=3 OR $ManagementProgram=2)" />
+      <Custom Action="UndoDatabase" After="PrepareManagementSettings" Condition="$ManagementProgram=3 AND NOT BH_HAD_DATABASE" />
+      <Custom Action="ForgetDatabase" After="UndoDatabase" Condition="$ManagementProgram=3 AND BH_HAD_DATABASE AND !Management&lt;&gt;3" />
+      <Custom Action="HaltDatabase" After="ForgetDatabase" Condition="$ManagementProgram=3 AND BH_HAD_DATABASE" />
+      <Custom Action="PrepareDatabase" After="HaltDatabase" Condition="$ManagementProgram=3" />
+      <Custom Action="UndoRecordingSettings" After="PrepareDatabase" Condition="$RecordingProgram=3 AND NOT BH_HAD_RECORDING" />
       <Custom Action="UndoRole" After="UndoRecordingSettings" Condition="!Recording=3 AND BhRoleWords AND BhOldRoleWords" />
-      <Custom Action="PrepareRecordingSettings" After="UndoRole" Condition="&amp;Recording=3" />
+      <Custom Action="PrepareRecordingSettings" After="UndoRole" Condition="$RecordingProgram=3" />
     </InstallExecuteSequence>
 
     <UI>

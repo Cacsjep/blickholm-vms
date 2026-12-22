@@ -73,7 +73,7 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 
 - **Change the role:** run the same installer again, or *Change* in Windows' list of apps, then *Change role*: the page of the first installation, with what the computer is now. What is added gets its service, tray app and firewall rule; what is unticked loses them and keeps its data. Between recording and failover only the setting changes, and the service restarts. The page shows what was chosen in the installer last, not a role changed at the service itself.
 - **Update:** run the newer installer. Roles, settings, certificates and database stay. When it fails, the old version comes back. An older installer over a newer version is refused.
-- **Repair:** the same window, *Repair*. *Uninstall* in Windows' list of apps opens it too.
+- **Repair:** the same window, *Repair*. *Uninstall* in Windows' list of apps opens it too. A repair stops the services and Postgres, puts the programs back and starts all of them again; settings and data stay.
 - **Change the role without a window:** only with the MSI, by its parts `Management`, `Recording`, `RoleActive`, `RoleFailover`; `BH_ROLES` counts only at the first installation. From recording to failover: `msiexec /i <msi> /qn ADDLOCAL=RoleFailover REMOVE=RoleActive REINSTALL=Recording`.
 - The tray apps of all signed-in people are ended. That of the person who installs starts again at once, those of others at their next sign-in.
 

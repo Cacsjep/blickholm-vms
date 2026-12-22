@@ -84,10 +84,11 @@ function Wait-Until([string] $Expected, [int] $Seconds, [scriptblock] $Look) {
     Stop-Because "$Expected within $Seconds s" $found
 }
 
-# Runs the bundle and waits for it. Its MSI writes a log of its own beside this one.
+# Runs the bundle and waits for it. Its MSI writes a log of its own beside this one. /xlog is /log with every detail,
+# also which actions were passed over because their condition was false.
 function Invoke-Bundle([string] $LogName, [string] $Arguments, [int] $Seconds) {
     $script:setupLog = Join-Path $Logs "$LogName.log"
-    $answer = Invoke-Limited $Bundle "$Arguments /quiet /norestart /log `"$($script:setupLog)`"" $Seconds
+    $answer = Invoke-Limited $Bundle "$Arguments /quiet /norestart /xlog `"$($script:setupLog)`"" $Seconds
     switch ($answer.Code) {
         0 { return }
         3010 { Write-Host 'FINDING  the installer says that Windows must be restarted (3010). The test goes on without.'; return }
@@ -247,10 +248,16 @@ function Show-Everything {
     if ($script:setupLog) {
         $name = [IO.Path]::GetFileNameWithoutExtension($script:setupLog)
         foreach ($log in Get-ChildItem -LiteralPath $Logs -Filter "$name*.log" | Sort-Object LastWriteTime) {
-            $said = @(Select-String -LiteralPath $log.FullName -Pattern 'WixQuietExec' | Select-Object -Last 40)
+            # What the programs said, and which of our actions Windows Installer ran or passed over.
+            $said = @(Select-String -LiteralPath $log.FullName -Pattern 'WixQuietExec:' | Select-Object -Last 60)
+            $did = @(Select-String -LiteralPath $log.FullName -Pattern '^(Action start|MSI .*(Skipping|Doing) action).*(Prepare|Undo|Halt|Forget|Return|Flag|Remove)(Management|Recording|Database|Role|Tray)')
             if ($said.Count) {
                 Write-Host "--- what bh-setup and other programs said: $($log.FullName)"
                 $said | ForEach-Object { Write-Host "    $($_.Line)" }
+            } else { Write-Host "--- no bh-setup line in this log: $($log.FullName)" }
+            if ($did.Count) {
+                Write-Host '--- our actions in it'
+                $did | ForEach-Object { Write-Host "    $($_.Line)" }
             }
             Show-Tail 'end of the log of the installer' $log.FullName 40
         }
