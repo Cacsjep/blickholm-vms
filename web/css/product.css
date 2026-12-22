@@ -17,7 +17,10 @@ h1 { font-size: var(--heading); overflow-wrap: anywhere; }
 
 /* Everything of a service or a long language breaks instead of widening the window. */
 main, ak-dialog, ak-banner, ak-empty, .ak-toast { overflow-wrap: anywhere; }
-.row > .val { min-width: 0; }
+/* A label beside a value keeps the width of its text and breaks only between words, if it is longer than
+   half the strip. The value takes the rest and makes the strip higher. */
+.row:has(> .val) > .grow { flex: 1 0 auto; max-width: 50%; overflow-wrap: normal; }
+.row > .val { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; padding-block: var(--inset); }
 .acts .pill, .notes .pill { max-width: 100%; }
 
 .about { color: var(--sec); }

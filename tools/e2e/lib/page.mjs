@@ -5,7 +5,6 @@ import { Failure, until } from './wait.mjs';
 
 const LIMIT = 15_000;
 const MOST_ERRORS = 50;
-const ASKED_FOR_CERTIFICATE = 'The server asks for a client certificate, and Chrome may be waiting for somebody to choose one. Use chrome-headless-shell (npx @puppeteer/browsers install chrome-headless-shell@stable, then BH_E2E_CHROME), or an account without certificates of its own.';
 
 export class Page {
   /** What the page wrote as an error, and what it failed to load. */
@@ -41,15 +40,10 @@ export class Page {
     const before = this.#loads;
     let answer = null;
     this.#send('Page.navigate', { url: address }).then((said) => { answer = said; }, (problem) => { answer = { errorText: problem.message }; });
-    try {
-      await until(`${address} to load`, LIMIT, () => {
-        if (answer?.errorText) throw new Failure(`${address} to load`, answer.errorText);
-        if (this.#loads === before) throw new Error(answer ? 'it was opened, but did not load to its end' : 'Chrome has not even opened the connection to the end');
-      });
-    } catch (problem) {
-      if (!answer && problem instanceof Failure) problem.advice = ASKED_FOR_CERTIFICATE;
-      throw problem;
-    }
+    await until(`${address} to load`, LIMIT, () => {
+      if (answer?.errorText) throw new Failure(`${address} to load`, answer.errorText);
+      if (this.#loads === before) throw new Error(answer ? 'it was opened, but did not load to its end' : 'Chrome has not even opened the connection to the end');
+    });
   }
 
   /** Waits until `condition(...args)`, which runs in the page, is true. */

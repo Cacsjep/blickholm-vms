@@ -8,7 +8,7 @@ It has no npm package and no build step. The steps in the page are in `lib/story
 
 - Node.js 22 or newer.
 - Docker, running. Postgres runs in it as the container `bh-e2e-pg`, reachable from this computer only.
-- `chrome-headless-shell`, as Puppeteer and Playwright install it, else Chrome, Chromium or Edge. `BH_E2E_CHROME` names another one. The services ask every caller for a certificate, and Chrome waits for a choice, which nobody can make here, when the user has certificates of their own. The headless shell goes on without one.
+- Chrome, Chromium or Edge, else the `chrome-headless-shell` of Puppeteer or Playwright. `BH_E2E_CHROME` names another one. With the normal Chrome, under an account that has certificates of its own, the test is also the proof that a browser is not asked for a certificate: Chrome would wait for a choice and the first step would fail.
 - The debug builds: `cargo build --locked -p bh-management -p bh-recording -p bh-ctl`. A release build does not work, because `BH_TEST_LOCAL_ADMIN` exists in debug builds only.
 - No other management or recording server running on this computer: the name of the local channel is fixed. The test looks first and stops before it changes anything. The network ports are free ones, chosen for each run.
 - On Linux the folder `/run/blickholm-vms`, writable: `sudo install -d -o "$USER" /run/blickholm-vms`.

@@ -24,11 +24,7 @@ const SHELLS = [
   process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA ?? '', 'ms-playwright') : path.join(os.homedir(), '.cache', 'ms-playwright'),
 ];
 
-/**
- * The newest `chrome-headless-shell`, or none. It is taken before Chrome, because the services ask
- * every caller for a certificate: Chrome then waits for a person to choose one as soon as the user
- * has any, also without a window, and the headless shell goes on without one.
- */
+/** The newest `chrome-headless-shell`, or none. It is taken only where there is no whole browser. */
 function headlessShell() {
   const inside = (folder) => {
     try { return readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name); } catch { return []; }
@@ -42,8 +38,8 @@ function headlessShell() {
 
 export function findChrome() {
   const given = process.env.BH_E2E_CHROME;
-  const found = (given ? [given] : [headlessShell(), ...PLACES[process.platform] ?? []].filter(Boolean)).find((place) => existsSync(place));
-  if (!found) throw new Failure('Chrome to be installed', given ? `BH_E2E_CHROME names ${given}, which is not there` : 'it is in none of the usual places', 'Set BH_E2E_CHROME to the path of chrome-headless-shell, Chrome, Chromium or Edge.');
+  const found = (given ? [given] : [...PLACES[process.platform] ?? [], headlessShell()].filter(Boolean)).find((place) => existsSync(place));
+  if (!found) throw new Failure('Chrome to be installed', given ? `BH_E2E_CHROME names ${given}, which is not there` : 'it is in none of the usual places', 'Set BH_E2E_CHROME to the path of Chrome, Chromium, Edge or chrome-headless-shell.');
   return found;
 }
 
