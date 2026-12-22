@@ -1,0 +1,34 @@
+# End-to-end test of the page
+
+`run.mjs` proves the real web page against the real services, without a person: it goes through the first set-up, creates the administrator, signs out, is refused with a wrong password, signs in, sees a recording server that waits, accepts it, and asks the recording server whether it knows. After each step in the page it takes a picture.
+
+It has no npm package and no build step. The steps in the page are in `lib/story.mjs`; the texts it looks for come from `web/lang/en.json`.
+
+## What it needs
+
+- Node.js 22 or newer.
+- Docker, running. Postgres runs in it as the container `bh-e2e-pg`, reachable from this computer only.
+- `chrome-headless-shell`, as Puppeteer and Playwright install it, else Chrome, Chromium or Edge. `BH_E2E_CHROME` names another one. The services ask every caller for a certificate, and Chrome waits for a choice, which nobody can make here, when the user has certificates of their own. The headless shell goes on without one.
+- The debug builds: `cargo build --locked -p bh-management -p bh-recording -p bh-ctl`. A release build does not work, because `BH_TEST_LOCAL_ADMIN` exists in debug builds only.
+- No other management or recording server running on this computer: the name of the local channel is fixed. The test looks first and stops before it changes anything. The network ports are free ones, chosen for each run.
+- On Linux the folder `/run/blickholm-vms`, writable: `sudo install -d -o "$USER" /run/blickholm-vms`.
+
+## How to run it
+
+```
+node tools/e2e/run.mjs [--keep] [--shots <folder>] [--target <build folder>]
+```
+
+- `--shots`: where all pictures go, also that of a failure. Choose a folder outside the repository.
+- `--target`: the build folder; without it `CARGO_TARGET_DIR`, else `target`.
+- `--keep`: leaves everything running and says what to end.
+
+Exit code 0: passed. 1: failed, or something could not be cleaned up. 64: wrong usage.
+
+A failure says what was expected and what was there, and shows the errors of the page, what Chrome has open, the last protocol messages (names only) and the last log lines of the services and of Chrome.
+
+## What it leaves behind
+
+Nothing: services, Chrome, container and temporary folder are removed, also after a failure and after Ctrl+C. The exceptions are the pictures in `--shots`, the pictures of a failed run without `--shots` (the path is printed), and the image `postgres:16-alpine` in Docker, so that the next run does not load it again.
+
+The pictures of a failed run lie in `bh-e2e-<letters>` in the temporary folder of the system: delete that folder when you have looked at them.

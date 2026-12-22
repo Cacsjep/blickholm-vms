@@ -4,9 +4,17 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 /// Clones share the value. The lock is held only to copy or swap the pointer, never across an
 /// `.await`; a poisoned one is used on, because a pointer cannot be half written.
-#[derive(Clone)]
 pub(crate) struct Current<T> {
     value: Arc<RwLock<Arc<T>>>,
+}
+
+// By hand, because the derived one would ask for `T: Clone`, and only the pointer is cloned.
+impl<T> Clone for Current<T> {
+    fn clone(&self) -> Self {
+        Self {
+            value: Arc::clone(&self.value),
+        }
+    }
 }
 
 impl<T> Current<T> {

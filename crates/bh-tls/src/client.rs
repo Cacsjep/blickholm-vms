@@ -12,6 +12,7 @@ use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+use crate::PEER_PROTOCOL;
 use crate::current::Current;
 use crate::error::TlsError;
 use crate::identity::Identity;
@@ -106,5 +107,7 @@ pub(crate) fn config(certified: &Arc<CertifiedKey>) -> Result<ClientConfig, TlsE
         .with_client_cert_resolver(Arc::new(SingleCertAndKey::from(Arc::clone(certified))));
     // A resumed session would skip the check of the server's certificate, and with it the pin.
     config.resumption = Resumption::disabled();
+    // Without it the server does not ask for the certificate.
+    config.alpn_protocols = vec![PEER_PROTOCOL.to_vec()];
     Ok(config)
 }

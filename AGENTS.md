@@ -28,13 +28,13 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 ## 2. Speed: the rules that keep a small change small
 
-The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026, its tree: **one crate** of about 70,000 lines of Rust in 84 files, the largest file 960 KB, 301 packages in the lock file, 792 tests in one test program, about 550 KB of guide. Every edit recompiled and relinked all of it, no agent could read a file whole, and a simple change took about an hour. It is prevented from the first commit, not repaired later.
+The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026: **one crate** of about 70,000 lines of Rust, the largest file 960 KB, 792 tests in one test program, about 550 KB of guide. Every edit recompiled all of it, no agent could read a file whole, and a simple change took about an hour. It is prevented from the first commit, not repaired later.
 
 ### 2.1 Budgets (checked by `cargo xtask check`, section 6)
 
 | Thing | Limit | When it is reached |
 | --- | --- | --- |
-| A source file (`.rs`, `.js`, `.css`) | 500 lines | Split it by subject before adding to it |
+| A source file (`.rs`, `.js`, `.mjs`, `.css`) | 500 lines | Split it by subject before adding to it |
 | A crate | 6,000 lines of Rust, tests included | Split the crate before adding to it |
 | `AGENTS.md` | 20 KB | Move detail to a topic file |
 | A topic file in `docs\agents\` | 25 KB | Split the topic |
@@ -96,6 +96,7 @@ crates\bh-recording\    layer 4  recording server, also in the failover role (li
 crates\bh-tray\         layer 4  tray app, one code base for every service
 crates\bh-ctl\          layer 4  the command line for a service on the same computer (servers without a desktop, tests)
 xtask\                  the checks and helpers of section 6; standard library only
+tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,
                         lang\ (texts, en and de), brand\
 installer\              (planned) WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
@@ -107,7 +108,6 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 - `cargo xtask map` prints what each crate is for, from its head comment; this list only says where things are.
 - A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layers 2 to 4 use any lower layer.
 - Outside crates that more than one of our crates may name are listed in the root `Cargo.toml` (`[workspace.metadata.bh] shared`); every other outside crate has one home (2.2).
--
 
 ---
 
@@ -174,6 +174,7 @@ cargo xtask check                               # budgets of 2.1, layers of 3, t
 cargo xtask map                                 # every crate and what it is for
 cargo xtask timing [--write]                    # the two time limits of 2.1, for every crate; --write: docs\agents\timing.md
 cargo xtask test-db                             # the tests that need Postgres; BH_TEST_DB=postgres://user:password@host:port/database, the user may create databases
+node tools/e2e/run.mjs [--shots <folder>]       # the page against real services: Node 22, Docker, Chrome, debug builds, no installed service running
 
 cargo fmt --all --check                         # once, at the end
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -200,11 +201,11 @@ V1 has no feature, so its only product is the pattern every later service and fe
 
 **How the base works** (decided while building it):
 
-- A caller is recognised by the fingerprint of its certificate, not by a chain or a name. Whoever calls `accept` or `connect` of `bh-tls` sets the time limit.
+- A caller is recognised by the fingerprint of its certificate, not by a chain or a name. Only a caller that offers the ALPN protocol `bh-peer/1` (our client) is asked for a certificate; a browser never is. Whoever calls `accept` or `connect` of `bh-tls` sets the time limit.
 - The tray app reaches its service only over the local channel. A route there is for everybody at the computer or for an administrator; the router checks it, not the handler.
 - A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
 - A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
-- In V1 the database is reached without TLS, so only on the same computer.
+- In V1 the database is reached without TLS, so only on the same computer. The installer sets it up; no page asks for it.
 - After V1 (owner, `docs\agents\owner-notes.md` 11): heavy data goes from the client to the recording server directly, through the management server only when that fails; a system has several sites.
 
 **Open** (not to be settled by a change): the questions of `docs\architecture.md` section 11.

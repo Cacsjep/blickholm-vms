@@ -7,6 +7,7 @@
 .shell .notes:not(:empty) { margin-top: 0; }
 
 /* The side */
+.shell > ak-split { flex: 1; }
 .side-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); }
 .product { flex: none; display: flex; align-items: center; gap: var(--gap); padding-inline: var(--inset); font-weight: 650; }
 
@@ -62,8 +63,9 @@
 /* Narrow: the side comes in as a drawer over the view. The same width stands in shell.js. */
 @media (max-width: 900px) {
   .shell { padding: var(--inset); }
-  .shell > .pane.side { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(calc(var(--row) * 10), 88vw); padding: var(--inset); box-sizing: border-box; visibility: hidden; transform: translateX(-100%); transition: transform var(--t2) var(--ease-out), visibility 0s var(--t2); }
-  .shell > .pane.side.open { visibility: visible; transform: none; transition: transform var(--t2) var(--ease-out); }
-  .shell > .pane.side > .surface { box-shadow: var(--shadow); }
+  .shell .ak-bar { display: none; }
+  .shell .pane.side { position: fixed; inset: 0 auto 0 0; z-index: 20; width: min(calc(var(--row) * 10), 88vw); padding: var(--inset); box-sizing: border-box; visibility: hidden; transform: translateX(-100%); transition: transform var(--t2) var(--ease-out), visibility 0s var(--t2); }
+  .shell .pane.side.open { visibility: visible; transform: none; transition: transform var(--t2) var(--ease-out); }
+  .shell .pane.side > .surface { box-shadow: var(--shadow); }
   .shell .pad { padding-inline: var(--gap); }
 }

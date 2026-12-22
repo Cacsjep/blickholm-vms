@@ -292,3 +292,12 @@ The cut out border shapes are the look, so a reviewer checks each one enlarged, 
 - Check with content of other sizes: a long name, a long German word, a narrow window. Two notches must never meet; the text gives way first.
 - Compare left and right: a notch at the top right is the mirror of the one at the top left.
 - A page is not judged done, and no screenshot goes to the owner, before this was done for each cut-out on it.
+
+## Resizers (owner's rule)
+
+- **Every side panel can be resized**: the tree column, a detail or inspector panel, a side bar, a split between a list and its detail, later the timeline's height. Where two areas share the space and the user may want more of one, there is a resizer between them.
+- The resizer is the gap between the two panels: no visible bar at rest, the resize cursor and a faint line in `--accent` on hover and while dragging. It is wide enough to catch (the gap plus a few px each side).
+- It works with the keyboard (focusable, arrow keys move it, Home and End go to the limits) and has an accessible name. A double click puts the default width back.
+- It has a smallest and a largest size from tokens, so no panel can be made useless, and the size is remembered per user and per page (in the browser at first, with the user's settings later).
+- On a narrow window, where the panel becomes a drawer, there is no resizer.
+- One resizer component for all of these; if the kit has none, it is proposed to acapkit and built once in the product's shared files until then.

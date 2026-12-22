@@ -7,6 +7,10 @@
 //! There is no certificate authority. The handshake proves that the other side holds the private
 //! key of the certificate it shows; whether that certificate is welcome is the caller's decision,
 //! made by its fingerprint.
+//!
+//! Only a service is asked for a certificate. [`Connector`] offers a protocol name of our own in
+//! the first message of the handshake (ALPN), and [`Acceptor`] asks whoever offers it. Everybody
+//! else, a browser above all, is never asked and has no fingerprint.
 
 mod client;
 mod current;
@@ -29,3 +33,7 @@ pub use identity::Identity;
 pub use info::CertInfo;
 pub use server::Acceptor;
 pub use stream::TlsStream;
+
+/// The protocol name (ALPN) by which one of our services is told from a browser. It proves
+/// nothing: who a service is, its certificate says.
+pub(crate) const PEER_PROTOCOL: &[u8] = b"bh-peer/1";

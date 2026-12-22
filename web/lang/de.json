@@ -261,6 +261,7 @@
   "nav.open": "Navigation anzeigen",
   "nav.system": "System",
   "nav.tree": "Baum des Systems",
+  "nav.resize": "Breite des Baums",
   "tree.missing": "Das gibt es hier nicht mehr",
   "tree.missing.why": "Es wurde entfernt, oder die Adresse ist unvollständig. Wählen Sie im Baum etwas anderes.",
   "tree.to_top": "System anzeigen",

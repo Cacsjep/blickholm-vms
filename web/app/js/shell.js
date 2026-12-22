@@ -4,11 +4,15 @@ import { fill, h, setText } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
 import { keyOf, kindOf, pathTo } from './nodes/registry.js';
 import { banner, comeIn, failure, loading, pill, sign } from '../../js/ui.js';
+import { resizable } from '../../js/resizer.js';
 import { Tree } from './tree.js';
 import { userMenu } from './user-menu.js';
 
 /** Below this width the side is a drawer. The same number stands in shell.css. */
 const NARROW = '(max-width: 900px)';
+
+/** The widths of the side, in lines of the page. */
+const WIDTHS = { least: 6, usual: 11, most: 16, rest: 12 };
 
 /** The node at the top of the tree. A further area of the product becomes a node under it. */
 const ROOT = { kind: 'system' };
@@ -36,8 +40,8 @@ export class Shell {
   #scroll;
   el;
 
-  /** `search`: what the tree is searched for at the start. */
-  constructor(app, { search } = {}) {
+  /** `search`: what the tree is searched for at the start. `side`: see `start` of `resizable`. */
+  constructor(app, { search, side } = {}) {
     this.#app = app;
     this.#tree = new Tree((key) => this.go(key), search);
     this.#store = app.store;
@@ -47,13 +51,14 @@ export class Shell {
       h('div', { class: 'product' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), h('span', { class: 'label' }, t('product.name'))),
       this.#tree.el)));
     this.#scroll = h('div', { class: 'scroll pad' }, h('main', {}, this.#note, this.#place));
-    this.el = h('div', { class: 'screen shell' }, this.#side, this.#shade,
-      h('div', { class: 'pane' },
-        h('div', { class: 'surface' }, this.#scroll),
-        h('div', { class: 'heads' },
-          h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title),
-          h('div', { class: 'notch tr' }, this.#user.el)),
-        this.#actions));
+    const main = h('div', { class: 'pane' },
+      h('div', { class: 'surface' }, this.#scroll),
+      h('div', { class: 'heads' },
+        h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title),
+        h('div', { class: 'notch tr' }, this.#user.el)),
+      this.#actions);
+    this.el = h('div', { class: 'screen shell' },
+      resizable(this.#side, main, { name: t('nav.resize'), store: 'bh.app.side', start: side, ...WIDTHS }), this.#shade);
     this.#store.addEventListener('change', this.#update);
     this.#decisions.addEventListener('change', this.#update);
     addEventListener('hashchange', this.#update);

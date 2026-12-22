@@ -90,7 +90,8 @@ impl ServerCertVerifier for ServerCheck {
     }
 }
 
-/// The server's look at a client: a certificate is asked for, not demanded, and any passes.
+/// The server's look at another service: a certificate is asked for, not demanded, and any
+/// passes. A browser never meets this check (`server.rs`).
 #[derive(Debug)]
 pub(crate) struct ClientCheck {
     algorithms: WebPkiSupportedAlgorithms,
@@ -109,7 +110,7 @@ impl ClientCertVerifier for ClientCheck {
         true
     }
 
-    /// Browsers have no certificate of their own.
+    /// A caller without one has no fingerprint, and what needs one is refused above this crate.
     fn client_auth_mandatory(&self) -> bool {
         false
     }

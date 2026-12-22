@@ -12,6 +12,7 @@ export async function decide(app, server, action) {
     if (!sure) return false;
   }
   const done = await decisions.run(server, action);
-  if (done && action === 'remove') say(t('server.removed', { name }));
+  // Whoever signed out in the meantime is not told any more.
+  if (done && action === 'remove' && app.decisions === decisions) say(t('server.removed', { name }));
   return done;
 }

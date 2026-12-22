@@ -5,7 +5,7 @@ import { t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
 import { ask, isSignedOut, onSignedOut } from './ask.js';
 import { Decisions } from './decisions.js';
-import { loading, standStill } from '../../js/ui.js';
+import { loading, standStill, unsay } from '../../js/ui.js';
 import { wizard } from './setup/wizard.js';
 import { Shell } from './shell.js';
 import { signIn } from './signin.js';
@@ -20,7 +20,7 @@ export class App {
   #show = null;
   #start;
 
-  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn, search }`. */
+  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn, search, side }`. */
   constructor(place, start = {}) {
     this.#place = place;
     this.#start = start;
@@ -44,7 +44,7 @@ export class App {
     this.user = user;
     this.store = new Store();
     this.decisions = new Decisions(this.store);
-    this.#set(() => new Shell(this, { search: this.#start.search }));
+    this.#set(() => new Shell(this, { search: this.#start.search, side: this.#start.side }));
     this.store.start();
   }
 
@@ -103,7 +103,9 @@ export class App {
     this.#comeIn({ name, note: 'signin.ended' });
   }
 
+  /** Nothing of the user stays on the screen for whoever comes next. */
   #leave() {
+    unsay();
     this.store?.stop();
     this.user = null;
     this.store = null;

@@ -24,6 +24,12 @@ const several = (it) => {
   it.failsOnce.add(idOf(3));
 };
 
+const longNames = (it) => {
+  several(it);
+  it.user.name = 'administrator.with.a.long.name';
+  it.system.servers[1].name = 'Aufzeichnungsserver Parkhaus Nordeinfahrt, zweites Untergeschoss, Technikraum hinter der Schrankenanlage';
+};
+
 /** Every seventh waits, every eleventh is refused. */
 const stateOf = (number) => {
   if (number % 7 === 0) return 'pending';
@@ -49,11 +55,10 @@ export const SCENES = {
     it.system.servers = [...numbers.map((number) => server(number, stateOf(number))), server(1, 'accepted', 'failover'), server(2, 'pending', 'failover')];
   }, { hash: '#/recording/local' }),
   // Everything that has to give way: the name of the user, the title, the row of buttons.
-  'shell-long-names': scene((it) => {
-    several(it);
-    it.user.name = 'administrator.with.a.long.name';
-    it.system.servers[1].name = 'Aufzeichnungsserver Parkhaus Nordeinfahrt, zweites Untergeschoss, Technikraum hinter der Schrankenanlage';
-  }, { hash: `#/server/${idOf(2)}` }),
+  'shell-long-names': scene(longNames, { hash: `#/server/${idOf(2)}` }),
+  // The side as narrow and as wide as it can be dragged.
+  'shell-side-smallest': scene(longNames, { hash: `#/server/${idOf(2)}`, side: 'least' }),
+  'shell-side-largest': scene(longNames, { hash: `#/server/${idOf(2)}`, side: 'most' }),
   'server-detail': scene(several, { hash: `#/server/${idOf(2)}` }),
   'server-missing': scene(several, { hash: `#/server/${idOf(999)}` }),
   management: scene(several, { hash: '#/management/local' }),

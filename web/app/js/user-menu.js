@@ -14,7 +14,7 @@ export function userMenu(app) {
     try {
       await app.signOut();
     } catch (problem) {
-      say(errorText(problem), 'bad');
+      if (app.user) say(errorText(problem), 'bad');
     }
   }));
   const panel = h('div', { class: 'user-panel', role: 'dialog', 'aria-label': t('user.menu'), popover: 'manual' },

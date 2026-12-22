@@ -10,10 +10,14 @@ const CRATE_LINES: usize = 6000;
 
 /// Our own source files: not those of the UI kit or of others in `web/`.
 pub fn is_source(path: &str) -> bool {
-    let ours = ["crates/", "xtask/", "web/"]
+    let ours = ["crates/", "xtask/", "web/", "tools/"]
         .iter()
         .any(|folder| path.starts_with(folder));
-    ours && !is_foreign(path) && matches!(extension(path).as_deref(), Some("rs" | "js" | "css"))
+    ours && !is_foreign(path)
+        && matches!(
+            extension(path).as_deref(),
+            Some("rs" | "js" | "mjs" | "css")
+        )
 }
 
 /// The one place that says what is not ours: `web/kit/` is a copy of an outside UI kit and
@@ -82,9 +86,11 @@ mod tests {
         assert!(is_source("crates/bh-a/src/lib.rs"));
         assert!(is_source("web/app/page.js"));
         assert!(is_source("web/app/page.css"));
+        assert!(is_source("tools/e2e/run.mjs"));
         assert!(!is_source("web/kit/kit.js"));
         assert!(!is_source("web/kit/elements/long.css"));
         assert!(!is_source("web/vendor/other.js"));
+        assert!(!is_source("web/vendor/other.mjs"));
         assert!(!is_source("installer/build.js"));
         assert!(!is_source("crates/bh-a/README.md"));
     }

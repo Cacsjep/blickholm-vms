@@ -27,6 +27,18 @@ main, ak-dialog, ak-banner, ak-empty, .ak-toast { overflow-wrap: anywhere; }
 .in .in { animation: none; }
 @media (prefers-reduced-motion: reduce) { .in { animation: none; } }
 
+/* Between two panels: the kit's bar is the gap itself. Nothing is seen of it until it is pointed at,
+   dragged or reached with the keyboard, and it can be caught a little beside the gap too. */
+ak-split > :not(.ak-bar) { overflow: visible; }
+.ak-bar { position: relative; z-index: 6; width: var(--gap); }
+.ak-bar::before { content: ''; position: absolute; inset: 0 calc(var(--inset) * -1); }
+.ak-bar > i { width: 2px; height: calc(100% - var(--pr) * 2); max-height: none; background: var(--accent); opacity: 0; transition: opacity var(--t1) var(--ease); }
+ak-split[orientation='vertical'] > .ak-bar { width: auto; height: var(--gap); }
+ak-split[orientation='vertical'] > .ak-bar::before { inset: calc(var(--inset) * -1) 0; }
+ak-split[orientation='vertical'] > .ak-bar > i { width: calc(100% - var(--pr) * 2); max-width: none; height: 2px; }
+.ak-bar:hover > i, ak-split[data-drag] > .ak-bar > i { opacity: 0.5; }
+.ak-bar:focus-visible > i { opacity: 1; transform: none; }
+
 /* What an action says: that it runs, how it ended. */
 .notes { display: flex; flex-direction: column; gap: var(--inset); }
 .notes:not(:empty) { margin-block: var(--gap); }

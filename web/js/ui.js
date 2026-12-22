@@ -84,8 +84,23 @@ export function ask({ title, text, ok }) {
   return confirmDialog(text, { title, ok, cancel: t('action.cancel'), danger: true });
 }
 
-export const say = (text, kind = 'ok') => toast(text, { kind });
-export const sayFailure = (problem) => toast(errorText(problem), { kind: 'bad' });
+/** The kit shows no more messages than this at the same time. */
+const MOST_SAID = 4;
+/** What takes the last messages away again. For one that is gone already it does nothing. */
+let said = [];
+
+/** A message that passes. It lies over the page and outlives the view it came from. */
+export function say(text, kind = 'ok') {
+  said = [...said, toast(text, { kind })].slice(-MOST_SAID);
+}
+
+export const sayFailure = (problem) => say(errorText(problem), 'bad');
+
+/** Takes every message away: the next reader may be somebody else. */
+export function unsay() {
+  for (const leave of said) leave();
+  said = [];
+}
 
 /**
  * A strip with a field, and below it the sentence that says what is wrong with its text.
