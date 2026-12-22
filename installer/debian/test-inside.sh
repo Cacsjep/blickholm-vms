@@ -84,6 +84,16 @@ answers() {
     fail "bh-ctl $1 status ended with $code"
 }
 
+# has_role <active|failover>: bh-ctl ends with 1 or 2 when a part is not in order. That is an answer
+# too, and expected of a recording server without a management server.
+has_role() {
+    local code=0 answer
+    answer=$(timeout 10 bh-ctl recording status --json) || code=$?
+    [ "$code" -le 2 ] || fail "bh-ctl recording status --json ended with $code"
+    [[ "$answer" =~ \"role\"[[:space:]]*:[[:space:]]*\"$1\" ]] ||
+        fail "the role is not $1: $answer"
+}
+
 trap '[ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null || true' EXIT
 
 step "what our packages need, before the first look at the files"
@@ -149,14 +159,14 @@ install_ours "$(file $recording)"
 start recording
 # It has no management server yet, which its status may say.
 answers recording 2
-timeout 10 bh-ctl recording status --json | grep -q '"active"' || fail "the role is not active"
+has_role active
 stop
 install_ours "$(file $failover)"
 apt_get purge $recording
 [ -f /etc/blickholm-vms/recording/settings.json ] || fail "the purge took what is in use"
 start recording
 answers recording 2
-timeout 10 bh-ctl recording status --json | grep -q '"failover"' || fail "the role is not failover"
+has_role failover
 stop
 
 step "purge"
