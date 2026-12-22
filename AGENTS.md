@@ -68,7 +68,6 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 - Tests that need Postgres or the network are apart (`tests\` of the adapter crate) and run with `cargo xtask test-db`, not with every `cargo test -p`.
 - One tree, one build folder. Do not run cargo while a programmer agent still writes.
 - When a limit of 2.1 is passed: `cargo build --timings` and `cargo tree -p <crate>` say what grew. Say it in the pull request.
-- [U] To try and record in `timing.md`: a faster linker on Windows and Linux.
 
 ### 2.5 For the agent's own reading
 
