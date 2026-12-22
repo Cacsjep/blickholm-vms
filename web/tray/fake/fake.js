@@ -1,7 +1,7 @@
 // A service and a tray program that exist only in this page, for `?fake=<scene>`. It answers like
 // the routes do and changes what it is told to change, so a whole way can be walked through.
 // Try: the word "wrong" as a password, "192.0.2.99" as a host, port 8080.
-import { colons, failure, link, logLines, parts, print, working } from './data.js';
+import { colons, failure, link, logLines, parts, print } from './data.js';
 import { portInUse, SCENES } from './scenes.js';
 
 const STOPPING = 1200;
@@ -89,12 +89,6 @@ const ROUTES = {
   'POST /local/certificate': certificate,
   'GET /local/log': () => good({ folder: 'C:\\ProgramData\\Blickholm\\VMS\\log', file: 'C:\\ProgramData\\Blickholm\\VMS\\log\\blickholm.log' }),
   'GET /local/log/tail': () => good({ lines: logLines() }),
-  'PUT /local/settings/database': database,
-  'DELETE /local/settings/database': (it) => {
-    it.settings.database = null;
-    it.database = SCENES['management-no-database'].make().database;
-    return settings(it);
-  },
   'GET /local/management': (it) => good(it.link),
   'PUT /local/management': management,
   'DELETE /local/management': (it) => {
@@ -109,21 +103,6 @@ function certificate(service, { path, password }) {
   if (!/\.(pfx|p12|pem)$/.test(path)) return bad(400, 'certificate.file_not_found', `The service does not find the file ${path}.`, { path });
   Object.assign(service.certificate, { fingerprint: print(12), self_signed: false });
   return good(service.certificate);
-}
-
-async function database(service, wanted) {
-  await pause(900);
-  if (!isPort(wanted.port)) return badPort(wanted.port);
-  for (const name of ['host', 'name', 'user']) {
-    if (!wanted[name]) return bad(400, 'settings.empty_value', `The database ${name} is empty: fill it in.`, { which: `database ${name}` });
-  }
-  const { host, port, name, user, password } = wanted;
-  if (host === OFF) return bad(409, 'database.unreachable', `The database at ${host}:${port} cannot be reached.`, { host, port: String(port), reason: 'connection refused' });
-  if (password === 'wrong') return bad(409, 'database.wrong_login', `The database refused the user ${user}.`, { user });
-  service.settings.database = { host, port, name, user, password_set: !!password };
-  service.database = working('database', 'database.migrating', `Bringing the tables of ${name} up to date.`, { host, port: String(port), name });
-  setTimeout(() => { service.database = { name: 'database', since: Math.floor(Date.now() / 1000), state: 'ok' }; }, 3000);
-  return settings(service);
 }
 
 async function management(service, { address, replace }) {

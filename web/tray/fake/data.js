@@ -24,7 +24,6 @@ export function world(kind) {
     port: management ? 7443 : 7444,
     settings: {
       port: management ? 7443 : 7444,
-      database: management ? { host: '127.0.0.1', port: 5432, name: 'blickholm', user: 'blickholm', password_set: true } : null,
       role: management ? null : 'active',
     },
     listener: ok('listener'),

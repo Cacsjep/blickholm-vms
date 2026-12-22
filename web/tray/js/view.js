@@ -4,7 +4,6 @@ import { call } from '../../js/api.js';
 import { fill, h, setText } from '../../js/dom.js';
 import { date, dateTime, partName, t } from '../../js/lang.js';
 import * as certificate from './certificate.js';
-import * as database from './database.js';
 import * as log from './log.js';
 import * as management from './management.js';
 import * as port from './port.js';
@@ -15,9 +14,10 @@ import { setupStrip } from './setup.js';
 import { caption, failure, group, pill, pocket } from '../../js/ui.js';
 import { rightsNote, webPageButton } from './program.js';
 
-/** What a part unfolds to, in the order of the view. A part that is not here has only its state. */
-const DETAILS = { management, database, listener: port, certificate };
-const ORDER = Object.keys(DETAILS);
+/** What a part unfolds to. A part that is not here has only its state: the installer sets up the database. */
+const DETAILS = { management, listener: port, certificate };
+/** The order of the view. */
+const ORDER = ['management', 'database', 'listener', 'certificate'];
 /** The dates of the certificate hardly change, so they are read with every so many a status. */
 const CERTIFICATE_EVERY = 30;
 

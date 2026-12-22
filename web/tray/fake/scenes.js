@@ -21,8 +21,8 @@ const linked = (state, open) => recording((it) => { it.link = link(state); }, op
 export const SCENES = {
   'management-ok': management(),
   'management-setup-needed': management((it) => { it.setupNeeded = true; }),
+  // The installer did not finish, so its repair is what helps.
   'management-no-database': management((it) => {
-    it.settings.database = null;
     it.database = failed('database', failure('database.not_set', 'No database is set.'));
   }),
   'management-database-wrong-login': management((it) => {

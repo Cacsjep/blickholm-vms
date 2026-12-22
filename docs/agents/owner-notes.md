@@ -148,7 +148,7 @@ Where a task has several steps or a right order, the page leads through it inste
 
 ## 19. The tray app is small; the web page is the product
 
-- The tray app is only for the service itself and for what the web page cannot do: state, restart, port, certificate, log, the database of the management server, the management server's address on a recording server. No list of recording servers, no role, no fingerprint, no set-up code.
+- The tray app is only for the service itself and for what the web page cannot do: state, restart, port, certificate, log, the management server's address on a recording server. The database has no form (point 23). No list of recording servers, no role, no fingerprint, no set-up code.
 - Everything else is done in the web page, which is built from the start the way it will look later (sign-in, the system tree as in OpenXClient, the settings views), reduced to what exists.
 - A fresh management server needs no set-up code: the first administrator is created in the web page right after installation.
 - Everything in the web page can be tested without a person at the computer (a browser driven by a script, the command-line tool, a database made for the run).
@@ -173,5 +173,15 @@ Every function of the product is reached in three ways, and all three are fed fr
 - **MCP**: the same functions as tools for the agent and for other programs (point 15).
 
 What this asks from now on: a thing in the tree and an action on it are declared once (name, what it is found by, what it does, who may do it), and the tree, the search, the smart bar and the MCP tool list all read that declaration. Nothing is written three times. The search at the foot of the tree is the first step toward the smart bar. Before building it, look at OpenXClient's smart bar and take what works.
+
+## 23. The installer sets up the database; nobody types a connection
+
+After the installer has run, the technician opens the web page and creates the administrator. Nothing else.
+
+- The installer of the management server installs Postgres (its own instance, on a port of its own, reachable from the same computer only), creates the database and a user for the service with a password it generates, writes the connection into the service's settings and starts the service. The password is shown to nobody and typed by nobody.
+- **The tray app has no database form.** It shows the database as a part of the state: in order, or what is wrong, why, and what to do. The connection is not something a user changes.
+- For repair and for the rare installation with a database elsewhere, the command line (`bh-ctl management database ...`) stays, and the installer can be given the connection as a parameter for an unattended installation. That is for experts and is not in any page.
+- Uninstalling asks once whether the database and the recordings are kept or removed, and says what each choice means.
+- The same thought for every later part: what the installer can know or create, it sets up; a page asks only what only a person can know.
 
 End of the guide.

@@ -7,6 +7,8 @@ import { partsList } from './parts-list.js';
 export function managementView() {
   const facts = ['name', 'version', 'since'].map((key) => ({ key, el: value('') }));
   const parts = partsList();
+  /** What is not set in the tray app says itself what helps. */
+  const isSetThere = (part) => ['listener', 'certificate'].includes(part.name);
   const where = h('p', { class: 'hint' }, t('management.where'));
   return {
     el: h('div', {},
@@ -18,7 +20,7 @@ export function managementView() {
       const texts = { name: info.name, version: info.version, since: dateTime(since) };
       for (const { key, el } of facts) setText(el, texts[key]);
       parts.update(now);
-      where.hidden = !now.some((part) => part.state === 'failed');
+      where.hidden = !now.some((part) => part.state === 'failed' && isSetThere(part));
     },
   };
 }
