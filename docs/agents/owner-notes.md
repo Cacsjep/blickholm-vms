@@ -198,4 +198,8 @@ A device is reached through a **driver**, and the heart of the product never kno
 
 The repository is public under the PolyForm Noncommercial License 1.0.0 (`LICENSE.md`): anybody may read, try and change the code for noncommercial purposes; nobody may use it in or as a commercial product. Commercial use is by a written licence from Blickholm only, which is how the product is sold. Code taken from elsewhere must allow this (`docs\agents\dependencies.md`), and a contribution from outside needs the contributor's agreement that Blickholm may license it commercially, before it is merged.
 
+## 26. Signing is not a topic for now
+
+Code signing of the installers and programs is set aside until the product is near a first customer. The build keeps its one marked place where signing will go and does nothing there. It is not asked about, not planned and not a reason to hold anything back; the warning Windows shows for an unsigned installer is accepted until then.
+
 End of the guide.
