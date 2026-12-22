@@ -160,46 +160,6 @@ Where a task has several steps or a right order, the page leads through it inste
 - **Never in the UI**: a certificate fingerprint; chips in a tree; an icon rail at the left; a set-up code. (The skill `blickdesign` holds these with the other UI rules: icon switches for theme and language, dates by region, wizards.)
 - **Servers work in UTC**; the page shows times in the user's zone and in the format of the user's region.
 
-## 21. The recording servers page becomes a status overview
-
-For later: the page of the recording servers, today a list to accept and remove them, becomes a real overview of their state, as OpenXClient has one for its servers: per server at a glance whether it is well, its load, storage and how far the archive reaches, its cameras and what is wrong, its failover. It grows out of the list that exists (same page, same rows), fed by the statistics of point 9. Before building it, look at OpenXClient's status views and take their structure.
-
-## 22. Three ways to everything: the page, the smart bar, MCP
-
-Every function of the product is reached in three ways, and all three are fed from one description of that function:
-
-- **The page**: the normal way, by clicking.
-- **The smart bar**, as OpenXClient has it: one field to jump anywhere and to start an action by typing (a server, a camera, a view, "accept REC-02", a setting).
-- **MCP**: the same functions as tools for the agent and for other programs (point 15).
-
-What this asks from now on: a thing in the tree and an action on it are declared once (name, what it is found by, what it does, who may do it), and the tree, the search, the smart bar and the MCP tool list all read that declaration. Nothing is written three times. The search at the foot of the tree is the first step toward the smart bar. Before building it, look at OpenXClient's smart bar and take what works.
-
-## 23. The installer sets up the database; nobody types a connection
-
-After the installer has run, the technician opens the web page and creates the administrator. Nothing else.
-
-- The installer of the management server installs Postgres (its own instance, on a port of its own, reachable from the same computer only), creates the database and a user for the service with a password it generates, writes the connection into the service's settings and starts the service. The password is shown to nobody and typed by nobody.
-- **The tray app has no database form.** It shows the database as a part of the state: in order, or what is wrong, why, and what to do. The connection is not something a user changes.
-- For repair and for the rare installation with a database elsewhere, the command line (`bh-ctl management database ...`) stays, and the installer can be given the connection as a parameter for an unattended installation. That is for experts and is not in any page.
-- Uninstalling asks once whether the database and the recordings are kept or removed, and says what each choice means.
-- The same thought for every later part: what the installer can know or create, it sets up; a page asks only what only a person can know.
-
-## 24. Camera drivers are a layer of their own
-
-A device is reached through a **driver**, and the heart of the product never knows which one.
-
-- Drivers from the start: **ONVIF** (the main one, built first), **generic RTSP**; later drivers for one maker (Axis first, then such as Hanwha, Hikvision, Bosch) that use what that maker offers beyond ONVIF. Adding a device means choosing or finding its driver.
-- One contract for every driver: find the device, sign in, say what it has (sensors, streams with codec and size, inputs, outputs, metadata, audio, PTZ), change its settings, deliver its streams and events, tell its state. A driver is added without touching the recording server's heart, by us or later by other people, so the contract is documented and versioned.
-- **The major point: a well-defined error code for everything that can go wrong**, never "could not connect". The contract fixes the list (not reachable at this address; port closed; not this protocol; wrong user or password; user lacks a right, and which; clock too far off for the sign-in; certificate refused; stream profile missing; codec not supported; the device refuses more streams; firmware too old for a function, and which; time limit passed at which step; the device answered something the driver does not understand, with what it was). Each code carries its values, the step in which it happened and what to do, as every error here does (point 1), and a driver may not answer with a general failure where a code fits.
-- A driver's work is visible (point 2): which step it is in while adding a device, and what it asked the device, in the log.
-- Before designing it: study Milestone's driver framework (its driver SDK) for what it does well and where it falls short, above all its errors, and OpenXClient's device code, then propose the contract in `docs\architecture.md`. It runs with thousands of devices (point 12).
-
-## 25. The licence: the source is public, commercial use is not allowed
-
-The repository is public under the PolyForm Noncommercial License 1.0.0 (`LICENSE.md`): anybody may read, try and change the code for noncommercial purposes; nobody may use it in or as a commercial product. Commercial use is by a written licence from Blickholm only, which is how the product is sold. Code taken from elsewhere must allow this (`docs\agents\dependencies.md`), and a contribution from outside needs the contributor's agreement that Blickholm may license it commercially, before it is merged.
-
-## 26. Signing is not a topic for now
-
-Code signing of the installers and programs is set aside until the product is near a first customer. The build keeps its one marked place where signing will go and does nothing there. It is not asked about, not planned and not a reason to hold anything back; the warning Windows shows for an unsigned installer is accepted until then.
+Points 21 and after are in `docs\agents\owner-notes-2.md`.
 
 End of the guide.

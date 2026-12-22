@@ -6,7 +6,7 @@
 
 > **Firm rule 2: keep the guide current and small.** Behaviour, command, decision or rule changes: the guide changes in the same change. Section 9.
 
-What the owner wants is written in three files: `docs\agents\v1.md` (what V1 must do, the order of work, the vision), `docs\agents\owner-notes.md` (his standing wishes, binding) and `docs\architecture.md` (the heart after V1; topics in `docs\architecture\`). They say **what** and **why**. This file says **how to work here**. Where they disagree, the owner decides.
+What the owner wants is written in three files: `docs\agents\v1.md` (what V1 must do, the order of work, the vision), `docs\agents\owner-notes.md` and `owner-notes-2.md` (his standing wishes, binding) and `docs\architecture.md` (the heart after V1; topics in `docs\architecture\`). They say **what** and **why**. This file says **how to work here**. Where they disagree, the owner decides.
 
 Labels for facts: **[M]** measured (say where and when), **[D]** from documentation, not tried, **[U]** uncertain: measure before relying on it. Never turn a guess into [M].
 
