@@ -28,7 +28,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 ## 2. Speed: the rules that keep a small change small
 
-The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026: **one crate** of about 70,000 lines of Rust, the largest file 960 KB, 792 tests in one test program, about 550 KB of guide. Every edit recompiled all of it, no agent could read a file whole, and a simple change took about an hour. It is prevented from the first commit, not repaired later.
+The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026: **one crate** of about 70,000 lines of Rust, the largest file 960 KB, 792 tests in one test program, about 550 KB of guide. Every edit recompiled all of it, no agent could read a file whole, a simple change took an hour. It is prevented from the first commit, not repaired later.
 
 ### 2.1 Budgets (checked by `cargo xtask check`, section 6)
 
