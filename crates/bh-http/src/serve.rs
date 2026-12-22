@@ -1,0 +1,320 @@
+//! Accepting connections on both channels, with their limits, and answering what comes in.
+
+use std::convert::Infallible;
+use std::fmt;
+use std::io;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::task::JoinSet;
+use tokio::time::{sleep, timeout};
+
+use crate::access::Caller;
+use crate::adapter::{BodyError, Stream, Timer, drain, read_body};
+use crate::local::{LocalName, system};
+use crate::path::pairs;
+use crate::request::{Method, Request};
+use crate::response::Response;
+use crate::router::Router;
+
+const MAX_CONNECTIONS: usize = 256;
+const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
+/// Also ends a connection that is kept open and sends no further request.
+const HEAD_LIMIT: Duration = Duration::from_secs(10);
+const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+/// What running requests get after the stop.
+const GRACE: Duration = Duration::from_secs(10);
+/// The largest request line with all headers.
+const MAX_HEAD: usize = 64 * 1024;
+/// The pause after a failed accept: when the system has no handles left, trying again at once
+/// only burns a processor.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
+
+/// A local channel that could not be opened.
+#[derive(Debug)]
+pub struct ServeError {
+    name: LocalName,
+    reason: io::Error,
+}
+
+impl fmt::Display for ServeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "The local channel {} could not be opened ({}): stop the program that uses it \
+             already, and check that this one may create it.",
+            self.name, self.reason
+        )
+    }
+}
+
+impl std::error::Error for ServeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.reason)
+    }
+}
+
+/// Serves the routes over HTTPS until `stop` completes; running requests then get 10 seconds.
+/// Returns when every connection is closed.
+pub async fn serve_https(
+    listener: TcpListener,
+    acceptor: bh_tls::Acceptor,
+    router: Arc<Router>,
+    stop: impl Future<Output = ()> + Send + 'static,
+) {
+    let mut connections = Connections::new();
+    let mut stop = pin!(stop);
+    loop {
+        let next = async {
+            let room = connections.room().await;
+            (room, listener.accept().await)
+        };
+        let (room, accepted) = tokio::select! {
+            () = &mut stop => break,
+            next = next => next,
+        };
+        match accepted {
+            Ok((tcp, addr)) => {
+                let secure = secured(
+                    tcp,
+                    addr,
+                    acceptor.clone(),
+                    Arc::clone(&router),
+                    connections.stopping(),
+                );
+                connections.add(room, secure);
+            }
+            Err(error) => {
+                bh_log::warn!("A network connection could not be accepted: {error}");
+                sleep(ACCEPT_PAUSE).await;
+            }
+        }
+    }
+    drop(listener);
+    connections.finish().await;
+}
+
+/// Serves the routes to programs on this computer until `stop` completes; running requests then
+/// get 10 seconds. Returns when every connection is closed, or at once when the channel cannot
+/// be opened.
+pub async fn serve_local(
+    name: &LocalName,
+    router: Arc<Router>,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
+    let mut listener = system::Listener::bind(name.path())
+        .await
+        .map_err(|reason| ServeError {
+            name: name.clone(),
+            reason,
+        })?;
+    let mut connections = Connections::new();
+    let mut stop = pin!(stop);
+    loop {
+        let next = async {
+            let room = connections.room().await;
+            (room, listener.accept().await)
+        };
+        let (room, accepted) = tokio::select! {
+            () = &mut stop => break,
+            next = next => next,
+        };
+        match accepted {
+            Ok(stream) => {
+                let local = identified(stream, Arc::clone(&router), connections.stopping());
+                connections.add(room, local);
+            }
+            Err(error) => {
+                bh_log::warn!("A local connection could not be accepted: {error}");
+                sleep(ACCEPT_PAUSE).await;
+            }
+        }
+    }
+    drop(listener);
+    connections.finish().await;
+    Ok(())
+}
+
+/// The connections of one listener: how many there may be, and their end.
+struct Connections {
+    room: Arc<Semaphore>,
+    tasks: JoinSet<()>,
+    stopping: watch::Sender<bool>,
+}
+
+impl Connections {
+    fn new() -> Self {
+        Self {
+            room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            tasks: JoinSet::new(),
+            stopping: watch::Sender::new(false),
+        }
+    }
+
+    /// Waits until there is room for one more. `None` never happens, because the semaphore is
+    /// never closed.
+    async fn room(&mut self) -> Option<OwnedSemaphorePermit> {
+        while self.tasks.try_join_next().is_some() {}
+        Arc::clone(&self.room).acquire_owned().await.ok()
+    }
+
+    fn stopping(&self) -> watch::Receiver<bool> {
+        self.stopping.subscribe()
+    }
+
+    fn add(
+        &mut self,
+        room: Option<OwnedSemaphorePermit>,
+        connection: impl Future<Output = ()> + Send + 'static,
+    ) {
+        self.tasks.spawn(async move {
+            connection.await;
+            drop(room);
+        });
+    }
+
+    async fn finish(mut self) {
+        self.stopping.send_replace(true);
+        let all = async { while self.tasks.join_next().await.is_some() {} };
+        if timeout(GRACE, all).await.is_err() {
+            bh_log::warn!(
+                "{} connections were still busy at the stop and are cut off.",
+                self.tasks.len()
+            );
+            self.tasks.shutdown().await;
+        }
+    }
+}
+
+/// One network connection from its handshake to its end.
+async fn secured(
+    tcp: TcpStream,
+    addr: std::net::SocketAddr,
+    acceptor: bh_tls::Acceptor,
+    router: Arc<Router>,
+    stopping: watch::Receiver<bool>,
+) {
+    // Answers are small and written whole; waiting to fill a packet only delays them.
+    let _ = tcp.set_nodelay(true);
+    match timeout(HANDSHAKE_LIMIT, acceptor.accept(tcp)).await {
+        Ok(Ok((stream, fingerprint))) => {
+            let caller = Caller::Network { addr, fingerprint };
+            connection(stream, caller, router, stopping).await;
+        }
+        Ok(Err(error)) => bh_log::debug!("The TLS handshake with {addr} failed: {error}"),
+        Err(_) => bh_log::debug!("The TLS handshake with {addr} took too long."),
+    }
+}
+
+/// One local connection from the question who it is to its end.
+async fn identified(
+    stream: system::ServerStream,
+    router: Arc<Router>,
+    stopping: watch::Receiver<bool>,
+) {
+    match system::caller_is_admin(&stream).await {
+        Ok(admin) => connection(stream, Caller::Local { admin }, router, stopping).await,
+        Err(error) => bh_log::debug!("A local connection sent nothing: {error}"),
+    }
+}
+
+async fn connection<S>(
+    stream: S,
+    caller: Caller,
+    router: Arc<Router>,
+    mut stopping: watch::Receiver<bool>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let service = service_fn(move |request: hyper::Request<Incoming>| {
+        let router = Arc::clone(&router);
+        let caller = caller.clone();
+        async move { Ok::<_, Infallible>(answer(&router, caller, request).await.into_http()) }
+    });
+    let mut builder = http1::Builder::new();
+    builder
+        .timer(Timer)
+        .header_read_timeout(HEAD_LIMIT)
+        .max_buf_size(MAX_HEAD);
+    let mut connection = pin!(builder.serve_connection(Stream::new(stream), service));
+    let ended = tokio::select! {
+        ended = connection.as_mut() => ended,
+        () = stopped(&mut stopping) => {
+            connection.as_mut().graceful_shutdown();
+            connection.await
+        }
+    };
+    if let Err(error) = ended {
+        bh_log::debug!("A connection ended early: {error}");
+    }
+}
+
+async fn stopped(stopping: &mut watch::Receiver<bool>) {
+    // An error means that the listener is gone, which is a stop too.
+    let _ = stopping.wait_for(|stop| *stop).await;
+}
+
+async fn answer(router: &Router, caller: Caller, request: hyper::Request<Incoming>) -> Response {
+    match timeout(REQUEST_LIMIT, handle(router, caller, request)).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            bh_log::warn!(
+                "A request was given up after {} s.",
+                REQUEST_LIMIT.as_secs()
+            );
+            Response::error(
+                503,
+                "The request took too long and was given up: try it again.",
+            )
+        }
+    }
+}
+
+async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incoming>) -> Response {
+    let (head, mut body) = request.into_parts();
+    let path = head.uri.path();
+    // Everything that can refuse comes before the body is kept.
+    let accepted = router
+        .find(Method::parse(head.method.as_str()), path, &caller)
+        .and_then(|found| match pairs(head.uri.query().unwrap_or("")) {
+            Some(query) => Ok((found, query)),
+            None => Err(Response::error(
+                400,
+                "The query of the request is not valid.",
+            )),
+        });
+    let ((route, values), query) = match accepted {
+        Ok(accepted) => accepted,
+        Err(refusal) => {
+            drain(&mut body).await;
+            return refusal;
+        }
+    };
+    let content = match read_body(&mut body).await {
+        Ok(content) => content,
+        Err(BodyError::TooLarge) => {
+            drain(&mut body).await;
+            return Response::error(413, "The body of the request is larger than 1 MiB.");
+        }
+        Err(BodyError::Broken(_)) => {
+            return Response::error(400, "The body of the request could not be read to its end.");
+        }
+    };
+    let request = Request {
+        method: route.method(),
+        path: path.to_owned(),
+        values,
+        query,
+        headers: head.headers,
+        body: content,
+        caller,
+    };
+    route.run(request).await
+}

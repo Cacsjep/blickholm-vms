@@ -1,6 +1,6 @@
 # Blickholm VMS: guide for agents and contributors
 
-> **State of the repository: empty.** Nothing below is built yet. This guide is the plan the first changes make true. Where a command or a file does not exist yet, the change that creates it follows this guide, and corrects the guide where reality differs.
+> **State of the repository: the base is being built.** Section 3 says for each part whether it exists. A change that creates a planned part corrects the guide where reality differs.
 
 > **Firm rule 1: the loop stays fast.** A small change is checked and tested in seconds, not minutes. Section 2 says how, with numbers. A change that breaks a budget is not done.
 
@@ -28,7 +28,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 ## 2. Speed: the rules that keep a small change small
 
-The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026, its tree: **one crate** of about 70,000 lines of Rust in 84 files, the largest file 960 KB, 301 packages in the lock file, 792 tests in one test program, about 550 KB of guide. Every edit recompiled and relinked all of it, no agent could read a file whole, and a simple change took about an hour. None of that is repaired later. It is prevented from the first commit.
+The earlier project (OpenXClient) is the measurement this section answers. [M] December 2026, its tree: **one crate** of about 70,000 lines of Rust in 84 files, the largest file 960 KB, 301 packages in the lock file, 792 tests in one test program, about 550 KB of guide. Every edit recompiled and relinked all of it, no agent could read a file whole, and a simple change took about an hour. It is prevented from the first commit, not repaired later.
 
 ### 2.1 Budgets (checked by `cargo xtask check`, section 6)
 
@@ -41,16 +41,16 @@ The earlier project (OpenXClient) is the measurement this section answers. [M] D
 | Warm `cargo check -p <crate>` after a one-line edit | 5 seconds | Find out why (2.4), then split or cut the dependency |
 | Warm `cargo test -p <crate>` after a one-line edit | 20 seconds | The same |
 
-The numbers are the owner's to change; they are not exceeded with an exception in the script. The two time limits are measured with `cargo xtask timing` on the owner's machine, and the result is kept in `docs\agents\timing.md` [U until first measured].
+The numbers are the owner's to change, not excepted in the script. The two time limits are measured with `cargo xtask timing` on the owner's machine, and the result is kept in `docs\agents\timing.md` [U until first measured].
 
 ### 2.2 Structure
 
 - **A workspace of small crates in layers** (section 3). A crate uses only crates of a lower layer. An edit rebuilds that crate and what lies above it, so most of the code lies in leaves.
-- **A heavy dependency lives in exactly one crate.** Postgres, TLS, the HTTP server, later FFmpeg, ONNX Runtime, MQTT, OPC UA: each is wrapped by one adapter crate that shows our own types. No other crate names the outside crate. Whoever works on registration never compiles FFmpeg.
+- **A heavy dependency lives in exactly one crate.** Postgres, TLS, the HTTP server, later FFmpeg, ONNX Runtime, MQTT, OPC UA: each is wrapped by one adapter crate that shows our own types. No other crate names the outside crate.
 - **`bh-model` knows no I/O**: no async runtime, no network, no database. Types, rules and `serde`.
 - **Logic apart from I/O.** A decision (is this registration valid, what does this setting mean) is a plain function over plain values, with its tests beside it, which run in milliseconds. The code that talks to the socket or the database is thin and calls it.
 - **A program's `main.rs` only wires.** Everything else is in a library crate, so tests do not link the whole service.
-- **No central file that every feature edits.** A feature is a module with its own routes, its own SQL and its own tests. One short list per service names the modules. (OpenXClient's `api.rs` is how a file reaches 960 KB.)
+- **No central file that every feature edits.** A feature is a module with its own routes, its own SQL and its own tests. One short list per service names the modules.
 - **A feature grows by a new module or crate**, not by a longer file.
 
 ### 2.3 What is not used, because it costs build time
@@ -62,17 +62,17 @@ The numbers are the owner's to change; they are not exceeded with an exception i
 
 ### 2.4 While working
 
-- **Who builds.** The lead (the product owner, skill `blickleader` in `.claude\skills\`) cuts the work into sprints and gives each programmer agent files of its own. **A programmer agent never runs cargo, tests, npm or an installer build**: it writes and reads. The lead reads every change, then builds **once** for all of them, in one build folder, and sends each finding back to the programmer who owns the file. The lead writes no code. The next line is for a person working alone and for the lead looking for a cause.
-- Run **what the change touches**: `cargo check -p <crate>`, `cargo test -p <crate> <words of the test names>`. Clippy and the whole workspace run **once**, on the final state. Several fixes are made first, then built and tested together.
+- **Who builds.** The lead (the product owner, skill `blickleader` in `.claude\skills\`) cuts the work into sprints and gives each programmer agent files of its own. **A programmer agent never runs cargo, tests, npm or an installer build**: it writes and reads. The lead reads every change, then builds **once** for all of them, in one build folder, and sends each finding back to the programmer who owns the file. The lead writes no code.
+- Run **what the change touches**: `cargo check -p <crate>`, `cargo test -p <crate> <words of the test names>`. Clippy and the whole workspace run **once**, on the final state.
 - **The page needs no build.** `web\` is plain ES modules; a debug build reads it from disk, so an edit is a reload. A page's states are built against fake data without any service running (the model is acapkit's gallery). UI work compiles no Rust.
 - Tests that need Postgres or the network are apart (`tests\` of the adapter crate) and run with `cargo xtask test-db`, not with every `cargo test -p`.
 - One tree, one build folder. Do not run cargo while a programmer agent still writes.
 - When a limit of 2.1 is passed: `cargo build --timings` and `cargo tree -p <crate>` say what grew. Say it in the pull request; do not just wait longer.
-- [U] To try in the first change and record in `timing.md`: `debug = "line-tables-only"` in the dev profile, and a faster linker on Windows and Linux.
+- [U] To try and record in `timing.md`: a faster linker on Windows and Linux.
 
 ### 2.5 For the agent's own reading
 
-- Read the crate you change, not the workspace: `cargo xtask map` prints every crate with the first paragraph of its head comment (`//!`): what it is for, what it may use. That map is generated, never written by hand.
+- Read the crate you change, not the workspace: `cargo xtask map` prints every crate with the first paragraph of its head comment (`//!`): what it is for, what it may use.
 - Files are small enough to read whole (2.1). A file you cannot read whole is a finding.
 
 ---
@@ -80,30 +80,37 @@ The numbers are the owner's to change; they are not exceeded with an exception i
 ## 3. Layout
 
 ```
-crates\bh-model\        layer 0  the one data model: devices, streams, objects, events, registrations
-crates\bh-log\          layer 1  log lines and files
-crates\bh-config\       layer 1  the settings a service reads before it can reach the database
-crates\bh-tls\          layer 1  self-signed certificates at install, exchange while running, fingerprints
-crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
-crates\bh-http\         layer 1  HTTPS server and client with certificates on both sides
-crates\bh-local\        layer 1  the same API over a named pipe or a Unix socket, for the tray app
-crates\bh-service\      layer 1  running as a Windows service or a systemd unit: start, stop, restart
-crates\bh-management\   layer 2  management server (library and program)
-crates\bh-recording\    layer 2  recording server, also in the failover role (library and program)
-crates\bh-tray\         layer 2  tray app, one code base for every service
+crates\bh-model\        layer 0  the one data model: ids, fingerprints, service info, registrations, kinds of source
+crates\bh-log\          layer 1  log lines and files (standard library only); text from outside goes through scrub()
+crates\bh-tls\          layer 1  the service's certificate as files, made when missing, exchanged while running;
+                                 connections in which each side is recognised by its fingerprint
+crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand; stop and restart
+crates\bh-config\       layer 1  (planned) the settings a service reads before it can reach the database
+crates\bh-db\           layer 1  (planned) Postgres: connection, migrations, the queries
+crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local channel (named pipe, Unix socket),
+                                 routes with who may call them, the two clients
+crates\bh-management\   layer 3  (planned) management server (library and program)
+crates\bh-recording\    layer 3  (planned) recording server, also in the failover role (library and program)
+crates\bh-tray\         layer 3  (planned) tray app, one code base for every service
 xtask\                  the checks and helpers of section 6; standard library only
-web\                    the page: plain ES modules, web\kit\ is acapkit's UI
-installer\              WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
+web\                    (planned) the page: plain ES modules, web\kit\ is acapkit's UI
+installer\              (planned) WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
+.github\                ci.yml (every pull request and push to main, Windows and Linux; require `ci-success`),
+                        dependencies.yml (cargo audit, what a pull request adds to Cargo.lock), dependabot.yml
 docs\agents\            topic files of this guide, made when a topic outgrows this file
 ```
 
-The concept's `core` is `bh-model` (a crate cannot well be named `core`: Rust has one), and its `service-kit` is the layer 1 crates, split so that each heavy dependency stays in one place (2.2). Layer 1 crates use `bh-model` and `bh-log` only. What comes after V1 (video pipeline, vision layers, event layer, connectors, agent, MCP) arrives as new crates in the same layers.
+- `cargo xtask map` prints what each crate is for, from its head comment; this list only says where things are.
+- A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layer 2 and 3 use any lower layer.
+- Outside crates that more than one of our crates may name are listed in the root `Cargo.toml` (`[workspace.metadata.bh] shared`); every other outside crate has one home (2.2).
+- The concept's `core` is `bh-model` (Rust has a `core` already), and its `service-kit` is the crates of layer 1 and 2.
+- What comes after V1 (video pipeline, vision layers, event layer, connectors, agent, MCP) arrives as new crates in the same layers.
 
 ---
 
 ## 4. The page and the tray app
 
-- **acapkit is the UI**: its design tokens, elements and components, the way OpenXClient carries them in `web\kit\`. The look to follow is OpenXClient, closest its XP Remote.
+- **acapkit is the UI**: its design tokens, elements and components, the way OpenXClient carries them in `web\kit\`. The look to follow is OpenXClient for pages and XP Remote (the owner's tray app, a product of its own) for the tray window. All of it is written down in the skill `blickdesign` (`.claude\skills\`): load it for every task with UI, and before judging one.
 - acapkit's rules hold here: nothing loaded from another host, system fonts, inline SVG icons; no UI framework, no helper library, no build step; no inline scripts, event attributes or styles; sizes and colours from tokens, never typed numbers; every component shows every state (loading, empty, error, not allowed) with fake data; a state is a `.badge` with a tone; a destructive action never happens on one click; texts are plain sentences that say what happened and what to do; no em dashes anywhere.
 - **When the kit lacks something or is wrong, fix it in acapkit**, not here, and never copy and change kit code in this repository.
 - Text reaches the page as text, never through `innerHTML`. What the page hides the service refuses too.
@@ -160,22 +167,20 @@ Never in the repository, a commit message, an issue, a screenshot or a prompt: p
 
 ## 6. Build, run, test
 
-These are the commands the first changes create (step 1 of the concept's order of work).
-
 ```powershell
 cargo check -p <crate> --locked                 # while working
 cargo test  -p <crate> --locked <words>         # while working
 cargo xtask check                               # budgets of 2.1, layers of 3, the guide, files that never belong in the tree
 cargo xtask map                                 # every crate and what it is for
-cargo xtask timing                              # the two time limits of 2.1, for every crate
-cargo xtask test-db                             # the tests that need Postgres
+cargo xtask timing [--write]                    # the two time limits of 2.1, for every crate; --write: docs\agents\timing.md
+cargo xtask test-db                             # the tests that need Postgres; BH_TEST_DB names a database made for tests
 
-cargo clippy --workspace --all-targets --locked # once, at the end: no warning
-cargo test --workspace --locked                 # once, at the end
-cargo fmt --all --check
+cargo fmt --all --check                         # once, at the end
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
 
-`xtask` is a small program in the workspace with no dependency, so the same checks run on Windows and Linux without another runtime. CI runs format, clippy, tests and a build on both systems for every commit; a tag builds the installers.
+`xtask` has no dependency, so the same checks run on Windows and Linux. The toolchain is pinned in `rust-toolchain.toml`. CI runs format, `xtask check`, clippy, the tests and a build on both systems; a tag will build the installers (planned).
 
 **Done means:** the commands of the last block pass on the final state, `cargo xtask check` passes, a change with UI was seen in the page in dark and light, a change of service or installer behaviour was tried on the system it concerns (or the report says it was not), and the guide is updated.
 
@@ -183,7 +188,7 @@ cargo fmt --all --check
 
 ## 7. What V1 decides for everything after it
 
-V1 has no feature, so its only product is the pattern every later service and feature repeats. Get these right once: how a service starts, stops, logs, reads its settings and is updated; how two services trust each other; how the tray app talks to its service; how a feature module is laid out (routes, SQL, tests, page); how the installer puts things in place and takes all of it away. The data model already knows the ways video will come in and go out (ONVIF, generic RTSP, RTMP in, RTSP out, data of other systems), so that nothing is bolted on later.
+V1 has no feature, so its only product is the pattern every later service and feature repeats. These are got right once: how a service starts, stops, logs, reads its settings and is updated; how two services trust each other; how the tray app talks to its service; how a feature module is laid out (routes, SQL, tests, page); how the installer puts things in place and takes all of it away. The data model already knows the ways video will come in and go out (ONVIF, generic RTSP, RTMP in, RTSP out, data of other systems), so that nothing is bolted on later.
 
 ---
 
@@ -197,8 +202,16 @@ V1 has no feature, so its only product is the pattern every later service and fe
 | --- | --- | --- | --- |
 | Language of the page | TypeScript, types generated with ts-rs or specta | Plain ES modules as in acapkit; the shapes of the API written once in `bh-model` and checked by a test against the page's fake data | acapkit has no build step, and a generator is a procedural macro in the lowest crate |
 | Tray app | Tauri | Decide after measuring: Tauri's build time and number of packages [U] against a small native tray icon whose window is the service's local page | The tray app must not become the slowest crate of a workspace whose services are small |
-| Database crate | sqlx | Any, but without build-time query checks (2.3) | A build must not need a database |
+| Database crate | sqlx | tokio-postgres, no build-time query checks (2.3) | A build must not need a database |
+| HTTP | axum | hyper with a small router of our own, in `bh-http` | Fewer packages; routes carry who may call them |
 | How `web\kit\` gets here | not said | A copy with its licence, as OpenXClient has it, or a submodule | Owner's choice |
+
+**How the base works** (decided while building it):
+
+- A caller is recognised by the fingerprint of its certificate, not by a chain or a name. Whoever calls `accept` or `connect` of `bh-tls` sets the time limit.
+- The tray app reaches its service only over the local channel. A route there is for everybody at the computer or for an administrator; the router checks it, not the handler.
+- A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
+- In V1 the database is reached without TLS, so only on the same computer.
 
 **Open in the concept** (not to be settled by a change): open source or not; how the management server is made redundant; how the archive of a failed recording server stays reachable; the schema of objects and events (ONVIF Profile M or our own); video to the client through the management server or also directly; which layers and connectors come first; what the agent may change by itself.
 

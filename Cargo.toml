@@ -12,11 +12,17 @@ repository = "https://github.com/Cacsjep/blickholm-vms"
 [workspace.dependencies]
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
+tokio = { version = "1", default-features = false }
+windows-sys = { version = "0.61", default-features = false }
 bh-model = { path = "crates/bh-model" }
+bh-log = { path = "crates/bh-log" }
+bh-tls = { path = "crates/bh-tls" }
+bh-service = { path = "crates/bh-service" }
+bh-http = { path = "crates/bh-http" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
 [workspace.metadata.bh]
-shared = ["serde", "serde_json", "tokio"]
+shared = ["serde", "serde_json", "tokio", "windows-sys"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"

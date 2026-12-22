@@ -1,0 +1,36 @@
+//! The one way every Blickholm interface speaks: HTTP/1.1 with JSON, served with the same routes
+//! over HTTPS and over a local channel (a named pipe on Windows, a Unix socket on Linux), and the
+//! two clients for it. It may use `hyper`, `http-body-util`, `tokio`, `windows-sys`, `bh-model`,
+//! `bh-log` and `bh-tls`; no other crate names `hyper`, and no type of it is shown here.
+//!
+//! A service builds one [`Router`] and hands it to [`serve_https`] and [`serve_local`]. Who may
+//! call a route is declared with the route ([`Access`]) and checked in one place, before the
+//! handler runs.
+
+mod access;
+mod adapter;
+mod client;
+mod local;
+mod path;
+mod request;
+mod response;
+mod router;
+mod serve;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod win;
+
+#[cfg(test)]
+mod tests;
+
+pub use access::{Access, Caller};
+pub use client::{Client, ClientError, LocalClient};
+pub use local::LocalName;
+pub use request::{Method, Request};
+pub use response::Response;
+pub use router::{RouteDescription, Router};
+pub use serve::{ServeError, serve_https, serve_local};
+
+/// The largest body of a request or an answer that is read, in bytes.
+pub const MAX_BODY: usize = 1024 * 1024;

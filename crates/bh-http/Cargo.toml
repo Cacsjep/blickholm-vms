@@ -1,0 +1,37 @@
+[package]
+name = "bh-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 2
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+bh-tls = { workspace = true }
+http-body-util = "0.1"
+# HTTP/1.1 only, both sides of it.
+hyper = { version = "1", default-features = false, features = ["http1", "server", "client"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# net: TCP, pipes and Unix sockets; rt: a task for each connection; time: the limits;
+# sync: the connection limit and the stop signal; macros: select! and the tests.
+tokio = { workspace = true, features = ["net", "io-util", "rt", "time", "sync", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+# The security descriptor of the pipe and the question whether its client is an administrator.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }

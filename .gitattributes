@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.wxs text eol=lf
+*.ico binary
+*.png binary
+*.pfx binary
+*.p12 binary

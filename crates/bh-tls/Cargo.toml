@@ -1,0 +1,31 @@
+[package]
+name = "bh-tls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 1
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+# Makes the self-signed certificate; its PEM output is not needed (src/pem.rs writes every file).
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+# SHA-256 for the fingerprint; rustls brings the crate anyway.
+ring = { version = "0.17", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Reads PFX files; pbes1 is the encryption older Windows versions write them with.
+p12-keystore = { version = "0.4", default-features = false, features = ["pbes1"] }
+tokio = { workspace = true, features = ["net", "io-util", "fs", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# Reads subject, names and validity.
+x509-parser = { version = "0.18", default-features = false }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
