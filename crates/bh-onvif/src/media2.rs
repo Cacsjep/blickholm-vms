@@ -173,18 +173,6 @@ pub(crate) fn set_encoder(encoder: &Encoder) -> Question {
     change("SetVideoEncoderConfiguration", inside).about(encoder.setting())
 }
 
-pub(crate) fn instances(source: &str) -> Question {
-    let inside = element("q:ConfigurationToken", source);
-    ask("GetVideoEncoderInstances", inside)
-}
-
-/// How many encoders run at once for one sensor.
-pub(crate) fn read_instances(answer: Node<'_, '_>) -> Read<Option<u32>> {
-    Ok(child(answer, MEDIA2, "Info")
-        .and_then(|info| child_text(info, MEDIA2, "Total"))
-        .and_then(|total| total.parse().ok()))
-}
-
 /// A profile that shows this source and has no encoder yet.
 pub(crate) fn create_profile(name: &str, source: &str) -> Question {
     let part = configuration("VideoSource", source);

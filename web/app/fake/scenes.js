@@ -1,7 +1,7 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
 import { camera } from './cameras.js';
-import { deviceId, Recording, refused, rule, sensorId, storage } from './devices.js';
+import { deviceId, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
 import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
@@ -128,6 +128,8 @@ export const SCENES = {
     for (let number = 20; number < 1000; number += 1) all.add(idOf(1), number, `CAM-${String(number).padStart(4, '0')}`);
   }),
   device: recording(`#/device/${deviceId(1)}`),
+  'device-notices': recording(`#/device/${deviceId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
+  'camera-notices': recording(`#/sensor/${sensorId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'device-refused': recording(`#/device/${deviceId(3)}`),
   'device-unprotected': recording(`#/device/${deviceId(7)}`),
   'device-missing': recording(`#/device/${deviceId(999)}`),

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::Value;
 use crate::choice::Choice;
-use crate::error::ModelError;
+use crate::error::{ApiError, ModelError};
 use crate::fingerprint::Fingerprint;
 use crate::id::{DeviceId, SensorId, ServerId, StorageId, StreamId};
 use crate::name::DisplayName;
@@ -57,6 +57,9 @@ pub struct DeviceSeen {
     /// How it was signed in to. A weaker way is taken only after a person confirmed it.
     pub way: Option<SignInWay>,
     pub open: Unprotected,
+    /// What did not stop the device but the technician should know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<ApiError>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

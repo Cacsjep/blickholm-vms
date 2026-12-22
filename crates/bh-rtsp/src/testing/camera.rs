@@ -3,7 +3,9 @@
 
 mod serve;
 
+use std::io;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bh_driver::{DigestSession, Login, offers};
 use bh_rtp::base64;
@@ -81,6 +83,38 @@ impl Default for Script {
     }
 }
 
+/// Pictures in place of the few bytes that only look like some. `Script::sends` does not matter
+/// then.
+pub trait Pictures: Send + Sync {
+    /// SPS and PPS.
+    fn sets(&self) -> [Vec<u8>; 2];
+
+    /// The time from one picture to the next.
+    fn every(&self) -> Duration;
+
+    /// For one connection.
+    fn begin(&self) -> Box<dyn Show>;
+}
+
+pub trait Show: Send {
+    /// The next picture, one unit. After a start and when the client asked for one, `key_asked`
+    /// is set and it has to be a key frame.
+    fn next(&mut self, key_asked: bool) -> Vec<u8>;
+}
+
+/// What a camera has that is more than a test of its protocol needs.
+pub struct Own {
+    pub login: Login,
+    pub pictures: Arc<dyn Pictures>,
+}
+
+/// What all connections of a camera share.
+struct Model {
+    script: Script,
+    login: Login,
+    pictures: Option<Arc<dyn Pictures>>,
+}
+
 const MORE_TRACKS: &str = "m=audio 0 RTP/AVP 0\r\na=control:track=2\r\n\
     m=application 0 RTP/AVP 98\r\na=rtpmap:98 vnd.onvif.metadata/90000\r\na=control:track=3\r\n";
 
@@ -92,6 +126,8 @@ pub fn login() -> Login {
 }
 
 type Seen = Arc<Mutex<Vec<String>>>;
+/// Far more than a test looks at.
+const MAX_SEEN: usize = 10_000;
 
 pub struct Camera {
     pub port: u16,
@@ -107,23 +143,44 @@ impl Drop for Camera {
 
 impl Camera {
     pub async fn new(script: Script) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let model = Model {
+            script,
+            login: login(),
+            pictures: None,
+        };
+        Self::listen(0, model).await.unwrap()
+    }
+
+    /// `port` 0 is any free one.
+    pub async fn open(port: u16, script: Script, own: Own) -> io::Result<Self> {
+        let model = Model {
+            script,
+            login: own.login,
+            pictures: Some(own.pictures),
+        };
+        Self::listen(port, model).await
+    }
+
+    async fn listen(port: u16, model: Model) -> io::Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+        let port = listener.local_addr()?.port();
+        let model = Arc::new(model);
         let seen = Seen::default();
         let log = Arc::clone(&seen);
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             let tunnels = Tunnels::default();
             while let Ok((stream, _)) = listener.accept().await {
+                while connections.try_join_next().is_some() {}
                 connections.spawn(serve(
                     stream,
-                    script,
+                    Arc::clone(&model),
                     Arc::clone(&log),
                     Arc::clone(&tunnels),
                 ));
             }
         });
-        Self { port, seen, task }
+        Ok(Self { port, seen, task })
     }
 
     /// The methods asked for, and `RR`, `PLI` or `HOLE` (an empty one) for a packet.
@@ -145,27 +202,43 @@ fn header<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Digest without `qop` has no random part, so the right answer is always the same.
-fn is_signed(challenge: &str, method: &str, text: &str) -> bool {
-    let given = header(text, "Authorization");
+fn is_signed(model: &Model, challenge: &str, method: &str, text: &str) -> bool {
+    let Some(given) = header(text, "Authorization") else {
+        return false;
+    };
     let expected = match offers([challenge]).digest.pop() {
         Some(digest) => {
             let uri = text.split(' ').nth(1).unwrap();
             DigestSession::new(digest)
                 .unwrap()
-                .sign(&login(), method, uri)
+                .sign(&model.login, method, uri)
         }
-        None => "Basic dm1zOmh1bnRlcjI=".to_owned(),
+        None => {
+            let both = format!("{}:{}", model.login.user, model.login.password);
+            format!("Basic {}", base64::encode(both.as_bytes()))
+        }
     };
-    given == Some(expected.as_str())
+    // Other clients put the parts of a digest in another order.
+    let response = |text: &str| {
+        Some(
+            text.split_once("response=\"")?
+                .1
+                .split('"')
+                .next()?
+                .to_owned(),
+        )
+    };
+    given == expected || response(given).is_some_and(|given| Some(given) == response(&expected))
 }
 
 /// `ports` are its own for UDP, when that was asked for and is to be used.
-fn answer(script: &Script, method: &str, text: &str, ports: Option<(u16, u16)>) -> String {
+fn answer(model: &Model, method: &str, text: &str, ports: Option<(u16, u16)>) -> String {
+    let script = &model.script;
     let cseq = header(text, "CSeq").unwrap();
     let with = |status: &str, more: &str| format!("RTSP/1.0 {status}\r\nCSeq: {cseq}\r\n{more}");
     if let Some(challenge) = script.challenge
         && method != "OPTIONS"
-        && !is_signed(challenge, method, text)
+        && !is_signed(model, challenge, method, text)
     {
         let more = format!("WWW-Authenticate: {challenge}\r\n\r\n");
         return with("401 Unauthorized", &more);
@@ -184,7 +257,11 @@ fn answer(script: &Script, method: &str, text: &str, ports: Option<(u16, u16)>) 
     match method {
         "OPTIONS" => with("200 OK", &format!("Public: {}\r\n\r\n", script.public)),
         "DESCRIBE" => {
-            let sets = [h264_sps(640, 360), H264_PPS.to_vec()].map(|set| base64::encode(&set));
+            let sets = match &model.pictures {
+                Some(pictures) => pictures.sets(),
+                None => [h264_sps(640, 360), H264_PPS.to_vec()],
+            };
+            let sets = sets.map(|set| base64::encode(&set));
             let more_tracks = if script.more_tracks { MORE_TRACKS } else { "" };
             let body = format!(
                 "v=0\r\na=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n\

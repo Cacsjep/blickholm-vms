@@ -24,15 +24,17 @@ export function exec(program, args, { limit = 30_000, cleaning = false } = {}) {
 
 /**
  * Starts a program that stays. Its output goes to the file `log`, so that it can outlive this one.
- * `detached`: it does.
+ * `detached`: it does. `input`: it has a standard input that stays open, `child.stdin`.
  */
-export function start(name, program, args, { log, env = process.env, detached = false }) {
+export function start(name, program, args, { log, env = process.env, detached = false, input = false }) {
   const out = openSync(log, 'w');
-  const child = spawn(program, args, { env, detached, stdio: ['ignore', out, out], windowsHide: true });
+  const child = spawn(program, args, { env, detached, stdio: [input ? 'pipe' : 'ignore', out, out], windowsHide: true });
   closeSync(out);
   const running = { name, child, log, ended: null };
   child.on('error', (problem) => { running.ended = problem.message; });
   child.on('exit', (code, signal) => { running.ended = `it ended with ${signal ?? `exit code ${code}`}`; });
+  // It may end first; that is told by `ended`.
+  child.stdin?.on('error', () => {});
   if (detached) child.unref();
   return running;
 }

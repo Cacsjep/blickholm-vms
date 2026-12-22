@@ -16,6 +16,12 @@ export const sensorId = (number) => idOf(SENSOR + number);
 export const refused = () => failure('driver.auth.wrong_password', 'The device refused the user viewer or the password.', { user: 'viewer', address: '192.0.2.99', device: 'Gate', step: 'sign_in' });
 const unreachable = (address) => failure('driver.net.unreachable', `Nothing answers at ${address}.`, { address, server: 'REC-01', device: address, step: 'find' });
 
+/** What a device tells although it works: one the page has a text for, and one of a newer service that it does not know. */
+export const notices = () => [
+  failure('driver.stream.profile_not_created', 'No stream of our own could be made: the device has no free profile. In use: Profile_1 as large and Profile_2 as small stream.', { reason: 'the device has no free profile', large: 'Profile_1', small: 'Profile_2', address: '198.51.100.9', device: 'Entrance' }),
+  failure('driver.not_known_here', 'The page has no text for this one, so it shows the sentence of the service.'),
+];
+
 export const storage = (server, number, given = {}) => ({
   id: idOf(30_000 + number), server, name: 'Recordings', path: 'D:\\Recordings', keep: { days: 30, limit_gb: null }, reserve_gb: 20, is_default: true, ...given,
 });
@@ -42,7 +48,7 @@ export class Recording {
   add(server, number, name, { state = { state: 'applied' }, below = { state: 'applied' }, cameras = [name], ...given } = {}) {
     const id = deviceId(number);
     this.devices.push({
-      id, server, name, driver: 'onvif', settings: {}, address: `198.51.100.${number % 250 + 1}`, port: null, login: 'viewer', is_on: true,
+      id, server, name, driver: 'onvif', settings: {}, address: `198.51.100.${number % 250 + 1}`, port: null, login: 'viewer', is_on: true, notices: [],
       seen: { maker: 'Example', model: 'EX-3215', firmware: '11.8.61', serial: `EX00${number}`, mac: null, certificate: null, way: { encrypted: true, method: 'digest' }, open: { password: false, control: false, video: false } },
       ...given,
     });

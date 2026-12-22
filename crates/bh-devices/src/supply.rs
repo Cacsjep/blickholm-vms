@@ -28,6 +28,8 @@ use crate::with;
 
 /// Shorter than the 30 s after which the client of a recording server gives up.
 const WAIT: Duration = Duration::from_secs(25);
+/// Of one device. More than these nobody reads.
+const MAX_NOTICES: usize = 20;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const HOUR: Duration = Duration::from_secs(60 * 60);
 /// A server that was away for longer is sent everything.
@@ -65,6 +67,9 @@ struct Seen {
     device: DeviceId,
     #[serde(default)]
     facts: DeviceSeen,
+    /// What did not stop the camera, but a technician should know. All there is now.
+    #[serde(default)]
+    notices: Vec<ApiError>,
     #[serde(default)]
     sensors: Vec<SeenSensor>,
 }
@@ -305,10 +310,18 @@ async fn store_seen(config: &Config, server: &ServerId, seen: Seen) -> Result<()
             tree.check().map_err(|broken| broken.api_error())?;
             save(&db, &tree, &Password::Keep).await?;
         }
-        let saved = db.save_seen(&tree.device.id, &seen.facts, &offers).await;
+        let facts = with_notices(seen.facts, seen.notices);
+        let saved = db.save_seen(&tree.device.id, &facts, &offers).await;
         saved.map_err(|why| query_error(&why))
     };
     config.change(work).await
+}
+
+/// The notices are kept with the facts, and those of the report before are gone.
+fn with_notices(mut facts: DeviceSeen, mut notices: Vec<ApiError>) -> DeviceSeen {
+    notices.truncate(MAX_NOTICES);
+    facts.notices = notices;
+    facts
 }
 
 /// Adds the cameras and streams that are not known yet, and gives back what each stream offers.
@@ -388,6 +401,14 @@ mod tests {
         assert_eq!(usual_name(&device, 1, true), device);
         let second = usual_name(&device, 2, false);
         assert!(second.as_str().ends_with(" 2"), "{second:?}");
+    }
+
+    #[test]
+    fn the_first_notices_of_a_report_are_kept() {
+        let notices = |count| vec![ApiError::new("a.b", "No."); count];
+        let kept = with_notices(DeviceSeen::default(), notices(MAX_NOTICES + 1));
+        assert_eq!(kept.notices, notices(MAX_NOTICES));
+        assert!(with_notices(kept, Vec::new()).notices.is_empty());
     }
 
     #[test]

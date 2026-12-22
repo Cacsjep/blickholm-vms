@@ -123,13 +123,6 @@ impl Camera {
         self.either(asked, nothing, nothing).await
     }
 
-    /// How many encoders the sensor runs at once. `None` when the camera does not say.
-    pub(crate) async fn encoder_limit(&self, source: &str) -> Option<u32> {
-        let asked = (media1::instances(source), media2::instances(source));
-        let limit = self.either(asked, media1::read_instances, media2::read_instances);
-        limit.await.ok().flatten()
-    }
-
     /// The token of a new profile. In the older service it does not show the source yet.
     pub(crate) async fn create_profile(&self, name: &str, source: &str) -> Result<String, Failure> {
         let newer = media2::create_profile(name, source);

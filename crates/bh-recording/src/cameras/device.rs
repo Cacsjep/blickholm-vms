@@ -17,7 +17,8 @@ use tokio::sync::Notify;
 use tokio::time::sleep;
 
 use super::setup::is_through_http;
-use super::{Cameras, Connection, LineState, driver, lock, seen};
+use super::{Cameras, Connection, LineState, driver, lock, profiles, seen};
+use crate::config::Seen;
 
 /// For signing in, and again for reading what the device is.
 const LIMIT: Duration = Duration::from_secs(30);
@@ -165,9 +166,12 @@ async fn connect(
         let world = lock(&cameras.0.world);
         let password = world.passwords.get(id.as_str()).cloned();
         let device = world.devices.get(id.as_str()).cloned();
-        device.map(|device| (device, password))
+        device.map(|device| {
+            let is_new = profiles::is_new(&world, &device);
+            (device, password, is_new)
+        })
     };
-    let Some((device, password)) = known else {
+    let Some((device, password, is_new)) = known else {
         return Ok(None);
     };
     // The semaphore is never closed.
@@ -196,8 +200,17 @@ async fn connect(
     let driver = (cameras.0.drivers)(&device)?;
     let known = seen::known(&device.seen);
     let connected = driver.connect(call, &target, &known).await?;
-    let description = connected.device.describe(call).await?;
-    let found = seen::seen(id, &connected, description);
+    let mut description = connected.device.describe(call).await?;
+    // A report replaces the notices of the one before, and our profiles are not tried again.
+    let mut notices = device.seen.notices.clone();
+    if is_new && connected.device.settings().is_some() {
+        notices = profiles::make(call, &connected, &description).await;
+        description = connected.device.describe(call).await?;
+    }
+    let found = Seen {
+        notices,
+        ..seen::seen(id, &connected, description)
+    };
     cameras.outbox().seen(found);
     Ok(Some(Connection {
         device: connected.device,

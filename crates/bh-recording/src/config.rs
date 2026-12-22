@@ -12,6 +12,7 @@ use std::num::NonZeroU16;
 
 use bh_model::change::{Applied, ConfigChange};
 use bh_model::device::DeviceSeen;
+use bh_model::error::ApiError;
 use bh_model::id::DeviceId;
 use bh_model::name::DisplayName;
 use bh_model::stream::{Profile, StreamOffer};
@@ -69,6 +70,9 @@ pub(crate) struct Seen {
     pub(crate) device: DeviceId,
     pub(crate) facts: DeviceSeen,
     pub(crate) sensors: Vec<SeenSensor>,
+    /// What a person should know although the device works.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) notices: Vec<ApiError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

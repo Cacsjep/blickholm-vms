@@ -163,8 +163,20 @@ async fn a_camera_is_found_set_and_removed() {
             "seen": [found(&device)]
         }))
         .await;
-        // Said twice, it is still one camera.
-        peer.report(json!({ "seen": [found(&device)] })).await;
+        // Said twice, it is still one camera. The notices are those of the last report.
+        let notices = json!([{ "code": "a.b", "values": { "x": "1" }, "error": "No." }]);
+        let id = json!(server.id);
+        for expected in [notices, json!([])] {
+            let mut seen = found(&device);
+            seen["notices"] = expected.clone();
+            peer.report(json!({ "seen": [seen] })).await;
+            let rows = done(&mut browser, "server.children", &id, json!({})).await;
+            assert_eq!(rows["things"][0]["notices"], expected);
+            let rows = done(&mut browser, "device.children", &device, json!({})).await;
+            let sensor = &rows["things"][0]["id"];
+            let shown = done(&mut browser, "sensor.show", sensor, json!({})).await;
+            assert_eq!(shown["value"]["notices"], expected);
+        }
 
         let rows = done(&mut browser, "device.children", &device, json!({})).await;
         assert_eq!(rows["things"].as_array().unwrap().len(), 1);

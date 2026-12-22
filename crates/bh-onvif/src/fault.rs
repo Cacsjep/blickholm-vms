@@ -64,8 +64,13 @@ impl Failure {
                 "the user needs the right {}",
                 right.as_deref().unwrap_or("to change it")
             ),
-            (Fault::StreamEncodersFull { .. }, _) => "no video encoder is free".to_owned(),
+            (Fault::StreamEncodersFull { .. }, _) => {
+                "the camera has no free encoder configuration: each one belongs to a profile \
+                 already, and changing it would change that profile too"
+                    .to_owned()
+            }
             (_, Some(soap)) => soap.said(),
+            (Fault::Unexpected { answer, .. }, None) => answer.clone(),
             (Fault::AnswerNotUnderstood { asked, .. }, _) => {
                 format!("its answer to {asked} was not understood")
             }

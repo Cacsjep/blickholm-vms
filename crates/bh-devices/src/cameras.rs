@@ -178,6 +178,9 @@ struct Row<'a, T> {
     #[serde(flatten)]
     thing: &'a T,
     state: State,
+    /// Of a device only: what did not stop it, but a technician should know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notices: Option<&'a [ApiError]>,
 }
 
 /// What one rule makes of a camera.
@@ -225,6 +228,7 @@ async fn devices(this: Config, order: Order<After>) -> Result<Done, ApiError> {
             kind: Kind::Device,
             thing: device,
             state: states.device(part, device),
+            notices: Some(&device.seen.notices),
         })
         .collect();
     Done::giving(&rows)
@@ -248,6 +252,7 @@ async fn sensors(this: Config, order: Order<NoInputs>) -> Result<Done, ApiError>
             kind: Kind::Sensor,
             thing: sensor,
             state: states.sensor(part, sensor),
+            notices: None,
         })
         .collect();
     Done::giving(&rows)
@@ -292,6 +297,7 @@ async fn show(this: Config, order: Order<NoInputs>) -> Result<Done, ApiError> {
         "server": { "id": server.id, "name": server.name },
         "state": states.sensor(part, sensor),
         "device_state": states.of(Kind::Device, device.id.as_str()),
+        "notices": device.seen.notices,
         "sensitivity": settings::sensitivity(device, sensor.id.as_str()),
         "streams": shown,
         "does": does,

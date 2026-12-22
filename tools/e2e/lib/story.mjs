@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { cameraStory } from './camera-story.mjs';
 import { Failure } from './wait.mjs';
 
 const NAME = 'admin';
@@ -83,6 +84,7 @@ export async function story({ page, system, web }) {
       await page.seesText(t('server.state.accepted'), row);
     } },
     { name: 'the recording server knows it is accepted', work: () => system.linkIs('accepted') },
+    ...cameraStory({ page, system, t, button }),
   ];
 }
 

@@ -82,6 +82,17 @@ mod tests {
     }
 
     #[test]
+    fn pieces_give_the_unit_they_are_of() {
+        let unit: Vec<u8> = (0..100).map(|byte| byte | 0x61).collect();
+        for most in [10, 99, 100] {
+            let payloads = crate::testing::h264_payloads(&unit, most);
+            assert!(payloads.iter().all(|payload| payload.len() <= most));
+            let payloads: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+            assert_eq!(unpacked(&payloads).unwrap()[4..], unit, "{most}");
+        }
+    }
+
+    #[test]
     fn broken_packets_spoil_the_picture() {
         let broken: [&[&[u8]]; 9] = [
             &[&[0x78, 0]],

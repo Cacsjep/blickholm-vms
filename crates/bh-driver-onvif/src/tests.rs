@@ -4,6 +4,7 @@
 mod connecting;
 mod control;
 mod events;
+mod profiles;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,7 +31,7 @@ const SPACES: &str = "xmlns:t=\"http://www.onvif.org/ver10/schema\" \
     xmlns:a=\"http://www.w3.org/2005/08/addressing\"";
 const REFUSED: &str = "<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode>\
     <s:Value xmlns:ter=\"http://www.onvif.org/ver10/error\">ter:ActionNotSupported</s:Value>\
-    </s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">no</s:Text></s:Reason></s:Fault>";
+    </s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">It says no</s:Text></s:Reason></s:Fault>";
 
 /// In place of the prefix: the call is refused, like one the camera does not know.
 const NO: &str = "";

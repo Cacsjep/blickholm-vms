@@ -100,7 +100,7 @@ pub enum StreamUse {
 }
 
 /// The stream of a sensor that serves a use. `streams` are those of this sensor only. `None`
-/// when there is no stream, or when the chosen one is not among them.
+/// when the chosen one is not among them, or when none can be chosen automatically.
 pub fn serving<'a>(
     wanted: StreamUse,
     choice: &Choice<StreamId>,
@@ -115,22 +115,46 @@ pub fn serving<'a>(
     }
 }
 
-/// The first of several equal ones. A stream of unknown size counts as smaller than any other.
+/// Among equally large ones the preferred one. A stream of unknown size counts as smaller than
+/// any other.
 fn largest(streams: &[Stream]) -> Option<&Stream> {
-    streams
-        .iter()
-        .min_by_key(|stream| Reverse(stream.offer.size.map_or(0, PictureSize::area)))
+    usable(streams).min_by_key(|stream| {
+        let area = stream.offer.size.map_or(0, PictureSize::area);
+        (Reverse(area), preference(stream))
+    })
 }
 
 /// When none is known to be large enough, the largest is the best there is.
 fn smallest_enough(streams: &[Stream]) -> Option<&Stream> {
-    streams
-        .iter()
+    usable(streams)
         .filter_map(|stream| Some((stream, stream.offer.size?)))
         .filter(|(_, size)| size.is_large_enough())
-        .min_by_key(|(_, size)| size.area())
+        .min_by_key(|(stream, size)| (size.area(), preference(stream)))
         .map(|(stream, _)| stream)
         .or_else(|| largest(streams))
+}
+
+/// What may be chosen automatically: not JPEG, which we do not handle. A codec the device does
+/// not name gets its chance.
+fn usable(streams: &[Stream]) -> impl Iterator<Item = &Stream> {
+    streams
+        .iter()
+        .filter(|stream| stream.offer.codec != Some(Codec::Mjpeg))
+}
+
+/// The lower one is taken among streams of the same size, and the first of several equal ones:
+/// ours before the camera's, because we may change it, then H.264, which every browser plays.
+fn preference(stream: &Stream) -> (u8, u8) {
+    let profile = match stream.profile {
+        Profile::Ours => 0,
+        Profile::Camera => 1,
+    };
+    let codec = match stream.offer.codec {
+        Some(Codec::H264) => 0,
+        Some(Codec::H265) => 1,
+        Some(Codec::Av1 | Codec::Mjpeg) | None => 2,
+    };
+    (profile, codec)
 }
 
 #[cfg(test)]

@@ -15,20 +15,13 @@ fn encoder(tag: &str, token: &str, encoding: &str, width: u32, rate: u32, gop: u
     )
 }
 
-/// One profile of the camera with the encoder `e1`.
-fn profiles() -> String {
+/// One profile of the camera with the encoder `e1`, and `ours`.
+fn profiles(ours: &str) -> String {
     soap(&format!(
         "<m:GetProfilesResponse><m:Profiles token=\"p1\"><m:Name>Theirs</m:Name>\
          <m:Configurations><m:VideoSource token=\"vc\"><t:SourceToken>v0</t:SourceToken>\
-         </m:VideoSource>{}</m:Configurations></m:Profiles></m:GetProfilesResponse>",
+         </m:VideoSource>{}</m:Configurations></m:Profiles>{ours}</m:GetProfilesResponse>",
         encoder("VideoEncoder", "e1", "H264", 1920, 25, 50)
-    ))
-}
-
-fn instances(total: u32) -> String {
-    soap(&format!(
-        "<m:GetVideoEncoderInstancesResponse><m:Info><m:Total>{total}</m:Total></m:Info>\
-         </m:GetVideoEncoderInstancesResponse>"
     ))
 }
 
@@ -75,35 +68,6 @@ fn existing(own: &Own) -> &str {
 }
 
 #[tokio::test]
-async fn without_a_free_encoder_the_existing_one_stays_untouched() {
-    let theirs = || encoders(&encoder("Configurations", "e1", "H264", 1920, 25, 50));
-    let mut steps = open_camera();
-    steps.extend([
-        ("GetProfiles", profiles()),
-        ("GetVideoEncoderInstances", instances(3)),
-        ("Blickholm 1 large", made("new")),
-        ("GetVideoEncoderConfigurations", theirs()),
-        ("<q:Token>new</q:Token>", done("DeleteProfile")),
-        (
-            "CreateProfile",
-            fault("400 Bad Request", "ter:MaxNVTProfiles"),
-        ),
-    ]);
-    let fake = fake(steps).await;
-    let camera = fake.connect().await;
-    let wanted = WantedStream::default();
-    let own = camera
-        .own_profiles(&source(), 1, &wanted, &wanted)
-        .await
-        .unwrap();
-    assert!(existing(&own.large).contains("no video encoder is free"));
-    assert_eq!(existing(&own.small), "It says no");
-    for question in fake.asked().await {
-        assert!(!question.contains("SetVideoEncoderConfiguration"));
-    }
-}
-
-#[tokio::test]
 async fn a_free_encoder_is_set_and_read_back() {
     let options = soap(
         "<m:GetVideoEncoderConfigurationOptionsResponse><m:Options GovLengthRange=\"1 300\" \
@@ -111,24 +75,37 @@ async fn a_free_encoder_is_set_and_read_back() {
          <t:Width>3840</t:Width><t:Height>2160</t:Height></t:ResolutionsAvailable></m:Options>\
          </m:GetVideoEncoderConfigurationOptionsResponse>",
     );
-    let both = encoder("Configurations", "e1", "H264", 1920, 25, 50)
+    // The camera counts a user of `e3` that it does not name.
+    let used = encoder("Configurations", "e3", "H264", 640, 25, 50);
+    let used = used.replace("<t:Encoding>", "<t:UseCount>1</t:UseCount><t:Encoding>");
+    let all = encoder("Configurations", "e1", "H264", 1920, 25, 50)
+        + &used
         + &encoder("Configurations", "e2", "H264", 640, 25, 50);
+    let ours = format!(
+        "<m:Profiles token=\"new\"><m:Name>Blickholm 1 large</m:Name><m:Configurations>{}\
+         </m:Configurations></m:Profiles>",
+        encoder("VideoEncoder", "e2", "H265", 3840, 15, 15)
+    );
     // It takes another rate than it was asked to, so the length has to follow.
     let changed = encoder("Configurations", "e2", "H265", 3840, 15, 25);
     let right = encoder("Configurations", "e2", "H265", 3840, 15, 15);
     let set = || done("SetVideoEncoderConfiguration");
     let mut steps = open_camera();
     steps.extend([
-        ("GetProfiles", profiles()),
-        ("GetVideoEncoderInstances", instances(1)),
+        ("GetProfiles", profiles("")),
         ("<q:Token>vc</q:Token>", made("new")),
-        ("<q:ProfileToken>new<", encoders(&both)),
+        ("GetProfiles", profiles("")),
+        ("<q:ProfileToken>new<", encoders(&all)),
         ("<q:ConfigurationToken>e2<", options),
         ("<q:Configuration token=\"e2\" GovLength=\"25\"", set()),
         ("<q:Token>e2</q:Token>", done("AddConfiguration")),
         ("<q:ConfigurationToken>e2<", encoders(&changed)),
         ("<q:Configuration token=\"e2\" GovLength=\"15\"", set()),
         ("<q:ConfigurationToken>e2<", encoders(&right)),
+        ("Blickholm 1 small", made("odd")),
+        ("GetProfiles", profiles(&ours)),
+        ("<q:ProfileToken>odd<", encoders(&all)),
+        ("<q:Token>odd</q:Token>", done("DeleteProfile")),
     ]);
     let fake = fake(steps).await;
     let camera = fake.connect().await;
@@ -146,6 +123,6 @@ async fn a_free_encoder_is_set_and_read_back() {
     );
     let encoder = large.encoder.as_ref().unwrap();
     assert_eq!((encoder.codec, encoder.gop), (Some(Codec::H265), Some(15)));
-    assert!(existing(&own.small).contains("one encoder"));
+    assert!(existing(&own.small).contains("no free encoder configuration"));
     fake.asked().await;
 }

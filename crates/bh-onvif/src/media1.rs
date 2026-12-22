@@ -5,7 +5,7 @@ use bh_driver::Transport;
 use crate::profile::{
     Encoder, Multicast, Options, Profile, Rest, VideoSource, codec, range, size, write_size,
 };
-use crate::read::{Node, Read, child, child_text, children, value};
+use crate::read::{Node, Read, child, children, value};
 use crate::soap::{MEDIA1, OPERATOR, Purpose, Question, Service, TT};
 use crate::write::{element, escape};
 
@@ -175,15 +175,6 @@ pub(crate) fn set_encoder(encoder: &Encoder) -> Question {
         element("q:ForcePersistence", true),
     );
     change("SetVideoEncoderConfiguration", inside).about(encoder.setting())
-}
-
-pub(crate) fn instances(source: &str) -> Question {
-    let inside = element("q:ConfigurationToken", source);
-    ask("GetGuaranteedNumberOfVideoEncoderInstances", inside)
-}
-
-pub(crate) fn read_instances(answer: Node<'_, '_>) -> Read<Option<u32>> {
-    Ok(child_text(answer, MEDIA1, "TotalNumber").and_then(|total| total.parse().ok()))
 }
 
 /// An empty profile.

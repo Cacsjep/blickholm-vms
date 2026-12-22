@@ -3,7 +3,7 @@
 import { constants } from 'node:fs';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { exec, freePort, mustRun, start, stop } from './processes.mjs';
+import { exec, ended, freePort, mustRun, output, start, stop } from './processes.mjs';
 import { Failure, until } from './wait.mjs';
 
 const IMAGE = 'postgres:16-alpine';
@@ -15,6 +15,13 @@ const DATABASE = { name: 'blickholm', user: 'postgres', password: 'test' };
 const NO_ANSWER = 3;
 /** Where the services open their local channel on Linux. */
 const SOCKETS = '/run/blickholm-vms';
+
+/**
+ * The simulated camera ends when its standard input closes. One that is kept outlives this program, so another one
+ * holds the input open: it starts what its arguments say and ends with it.
+ */
+const HOLDER = `const [program, ...args] = process.argv.slice(1);
+require('node:child_process').spawn(program, args, { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true }).on('exit', (code) => process.exit(code ?? 1));`;
 
 const isWindows = process.platform === 'win32';
 const samePath = (a, b) => path.relative(a, b) === '';
@@ -39,9 +46,9 @@ export class System {
 
   /** Everything that can be known to be missing before something is started. */
   async check() {
-    for (const name of ['bh-management', 'bh-recording', 'bh-ctl']) {
+    for (const name of ['bh-management', 'bh-recording', 'bh-ctl', 'bh-sim-device']) {
       await access(this.#program(name)).catch(() => {
-        throw new Failure(`the debug build ${this.#program(name)}`, 'no such file', 'Build it: cargo build --locked -p bh-management -p bh-recording -p bh-ctl. Another build folder is given with --target or CARGO_TARGET_DIR.');
+        throw new Failure(`the debug build ${this.#program(name)}`, 'no such file', 'Build it: cargo build --locked -p bh-management -p bh-recording -p bh-ctl -p bh-sim-device. Another build folder is given with --target or CARGO_TARGET_DIR.');
       });
     }
     if (!isWindows) {
@@ -98,6 +105,28 @@ export class System {
       if (!samePath(place.folder, path.join(folder, 'log'))) throw new Failure(`${running.name} of this test to answer`, `another one, with its log in ${place.folder}`);
     });
     await this.#partsOk(service, ['listener']);
+  }
+
+  /** Starts a camera that does not exist, with this login. Its port is `ports.camera`. */
+  async startCamera({ user, password }) {
+    const name = 'the simulated camera';
+    const program = this.#program('bh-sim-device');
+    const args = ['--login', `${user}:${password}`, '--port', '0', '--motion-every', '5'];
+    const log = path.join(this.#data, 'camera.out');
+    const running = this.#keep
+      ? start(name, process.execPath, ['-e', HOLDER, program, ...args], { log, detached: true })
+      : start(name, program, args, { log, input: true });
+    this.running.push(running);
+    this.#defer(name, async () => {
+      running.child.stdin?.end();
+      if (!await ended(running, 5_000)) await stop(running);
+    });
+    this.ports.camera = await until(`${name} to say its port`, 15_000, () => {
+      const port = /^port (\d+)\r?\n/m.exec(output(running))?.[1];
+      if (port) return Number(port);
+      mustRun(running);
+      throw new Error('it has not said it yet');
+    });
   }
 
   async setDatabase() {

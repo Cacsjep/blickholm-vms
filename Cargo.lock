@@ -448,6 +448,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-sim-device"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-media",
+ "bh-rtp",
+ "bh-rtsp",
+ "tokio",
+]
+
+[[package]]
 name = "bh-tls"
 version = "0.1.0"
 dependencies = [

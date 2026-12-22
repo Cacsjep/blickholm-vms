@@ -9,7 +9,7 @@ use std::env;
 use std::time::{Duration, Instant};
 
 use bh_driver::{Login, Transport};
-use bh_onvif::{Camera, Target};
+use bh_onvif::{Camera, Element, Service, Target, USER, element};
 use tokio::time::timeout;
 
 const LISTEN: Duration = Duration::from_secs(30);
@@ -90,4 +90,62 @@ async fn what_the_camera_reports() {
         }
     }
     subscription.end().await.unwrap();
+}
+
+/// As it came, without namespaces. Answers about media hold no login.
+fn show(one: &Element, depth: usize) {
+    let mut line = format!("{}{}", "  ".repeat(depth), one.name);
+    for (name, value) in &one.attributes {
+        line += &format!(" {name}={value:?}");
+    }
+    if let Some(text) = &one.text {
+        line += &format!(": {text}");
+    }
+    println!("{line}");
+    one.children.iter().for_each(|child| show(child, depth + 1));
+}
+
+/// Asks and prints; what fails is printed too.
+async fn raw(camera: &Camera, service: Service, name: &'static str, inside: String) {
+    println!("--- {name} {inside}");
+    match camera.call(service, name, inside, USER).await {
+        Ok(answer) => show(&answer, 0),
+        Err(failure) => println!("{failure}\n{}", failure.detail),
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn raw_encoder_facts() {
+    let Some(target) = target() else { return };
+    let camera = Camera::connect(&target).await.unwrap();
+    let profiles = camera.profiles().await.unwrap();
+    let (service, instances, inside) = if camera.uses_media1() {
+        let instances = "GetGuaranteedNumberOfVideoEncoderInstances";
+        (Service::Media1, instances, String::new())
+    } else {
+        let instances = "GetVideoEncoderInstances";
+        (Service::Media2, instances, element("q:Type", "All"))
+    };
+    raw(&camera, service, "GetProfiles", inside).await;
+    let sources = profiles.iter().filter_map(|one| one.source.as_ref());
+    let mut sources: Vec<&str> = sources.map(|one| one.configuration.as_str()).collect();
+    sources.sort_unstable();
+    sources.dedup();
+    for source in sources {
+        let inside = element("q:ConfigurationToken", source);
+        raw(&camera, service, instances, inside).await;
+    }
+    let ask = "GetVideoEncoderConfigurations";
+    raw(&camera, service, ask, String::new()).await;
+    let ask = "GetVideoEncoderConfigurationOptions";
+    raw(&camera, service, ask, String::new()).await;
+    let encoders = profiles.iter().filter_map(|one| one.encoder.as_ref());
+    let mut encoders: Vec<&str> = encoders.map(|one| one.token.as_str()).collect();
+    encoders.sort_unstable();
+    encoders.dedup();
+    for encoder in encoders {
+        let inside = element("q:ConfigurationToken", encoder);
+        raw(&camera, service, ask, inside).await;
+    }
 }

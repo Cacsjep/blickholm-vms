@@ -5,7 +5,7 @@ import { caption, failure, loading, pill, pocket } from '../../../js/ui.js';
 import { readOf } from '../act.js';
 import { doesText, doesWarning } from '../does.js';
 import { follow } from '../follow.js';
-import { unprotected } from '../states.js';
+import { noticeTexts, unprotected } from '../states.js';
 import { cameraLive } from './camera-live.js';
 import { cameraMotion } from './camera-motion.js';
 import { cameraStreams } from './camera-streams.js';
@@ -52,7 +52,7 @@ export function cameraView(app, { id }) {
     paintLive(value);
     // Without its device a camera gives nothing, so what is wrong there comes first.
     state.update(value.device_state.state === 'applied' ? value.state : value.device_state);
-    notes.update([...value.does.map(doesWarning).filter(Boolean), ...unprotected(value.device)]);
+    notes.update([...noticeTexts(value.notices), ...value.does.map(doesWarning).filter(Boolean), ...unprotected(value.device)]);
     paintDoes(value.does);
     motion.update(value.sensitivity);
     streams.update(value.streams, value.does);

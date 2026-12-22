@@ -203,8 +203,8 @@ export class Things {
 
   /** Reads a camera and the device it belongs to. */
   async learn(id) {
-    const { sensor, device, state, device_state: deviceState } = await readOf('sensor.show', id);
-    this.put('device', { state: deviceState, ...device });
+    const { sensor, device, state, device_state: deviceState, notices } = await readOf('sensor.show', id);
+    this.put('device', { state: deviceState, notices, ...device });
     this.put('sensor', { ...sensor, state });
   }
 

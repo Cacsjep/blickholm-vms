@@ -20,7 +20,7 @@ function show(it, sensor) {
   const storages = it.storages.filter((one) => one.server === device.server);
   const reaching = it.rules.filter((one) => one.is_on && (one.cameras.which === 'any' || one.cameras.sensors.includes(sensor.id)) && !one.but_not.includes(sensor.id));
   return {
-    sensor, device, server: { id: device.server, name: 'REC-01' }, state: it.stateOf(sensor.id), device_state: it.stateOf(device.id),
+    sensor, device, server: { id: device.server, name: 'REC-01' }, state: it.stateOf(sensor.id), device_state: it.stateOf(device.id), notices: device.notices,
     sensitivity: setting(device, `sensitivity.${sensor.id}`, 50),
     streams: streams.map((stream, at) => ({ stream, transport: setting(device, `transport.${stream.id}`, 'udp'), uses: at ? ['live_small', 'analysis'] : ['live'], state: it.stateOf(stream.id) })),
     does: reaching.map((one) => {

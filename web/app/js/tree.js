@@ -37,6 +37,8 @@ export class Tree {
   #from = 0;
   #to = 0;
   #drawn = null;
+  /** The drawn lines by key, see `line`. */
+  #lines = new Map();
   #line = LINE;
   /** The key of the line that the keyboard is on. */
   #active = null;
@@ -170,7 +172,7 @@ export class Tree {
     if (drawn === this.#drawn) return;
     this.#drawn = drawn;
     const focused = this.#hasFocus();
-    fill(this.#list, this.#above, lines.map((row) => this.#paint(row)), this.#below);
+    this.#place(lines);
     // While the line of the keyboard is out of sight, the tree itself holds its place.
     const active = this.#row(this.#active);
     this.#list.tabIndex = active ? -1 : 0;
@@ -213,23 +215,32 @@ export class Tree {
     if (isOpen) for (const child of children) this.#collect(child, level + 1, key);
   }
 
-  #paint(row) {
-    const chosen = row.key === this.#current;
-    const el = h('div', {
-      class: 'node', role: 'treeitem', draggable: this.#carries(row.node) ? 'true' : null, 'data-key': row.key, tabindex: row.key === this.#active ? '0' : '-1',
-      'aria-level': row.level, 'aria-posinset': row.place, 'aria-setsize': row.among, 'aria-selected': String(chosen), 'aria-expanded': row.open === null ? null : String(row.open),
-      'aria-label': row.state && t('tree.name', { name: row.label, state: row.state.text }), 'data-tip': row.state?.text, 'data-tip-side': 'right',
-    },
-    h('span', { class: 'twist' }, row.open !== null && h('ak-icon', { name: 'next' })),
-    sign(row.icon, row.state?.tone),
-    h('span', { class: 'label', title: row.state ? null : row.label },
-      pieces(row.label, row.match ? this.#term : '').map(([text, found]) => (found ? h('mark', {}, text) : text))));
-    el.style.setProperty('--level', row.level - 1);
-    return el;
+  /**
+   * Puts the lines into the page. One that stays is never taken out, not even for a moment: the browser would say that
+   * the resting pointer came to it anew, and its tooltip would open over the page.
+   */
+  #place(rows) {
+    if (!this.#above.parentNode) fill(this.#list, this.#above, this.#below);
+    const keys = new Set(rows.map(({ key }) => key));
+    for (const [key, { el }] of this.#lines) {
+      if (keys.has(key)) continue;
+      // The kit takes a tooltip away when the pointer leaves, which it never does from a line that is gone.
+      if (el.hasAttribute('aria-describedby')) el.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+      el.remove();
+      this.#lines.delete(key);
+    }
+    let next = this.#above.nextSibling;
+    for (const row of rows) {
+      if (!this.#lines.has(row.key)) this.#lines.set(row.key, line());
+      const { el, update } = this.#lines.get(row.key);
+      update(row, { isChosen: row.key === this.#current, isActive: row.key === this.#active, isCarried: !!this.#carries(row.node), term: row.match ? this.#term : '' });
+      if (el === next) next = el.nextSibling;
+      else this.#list.insertBefore(el, next);
+    }
   }
 
   #row(key) {
-    return [...this.#list.children].find((el) => el.dataset.key === key);
+    return this.#lines.get(key)?.el;
   }
 
   #focus(key) {
@@ -316,6 +327,53 @@ export class Tree {
     e.stopPropagation();
     this.#endSearch();
     this.#field.focus();
+  }
+}
+
+/** One line of the tree. `update` changes only what is another one, so what lies under the pointer stays. */
+function line() {
+  const arrow = h('ak-icon', { name: 'next' });
+  const twist = h('span', { class: 'twist' });
+  const label = h('span', { class: 'label' });
+  const el = h('div', { class: 'node', role: 'treeitem', 'data-tip-side': 'right' }, twist, label);
+  let icon = null;
+  let drawnIcon = '';
+  let drawnLabel = '';
+  return {
+    el,
+    update(row, { isChosen, isActive, isCarried, term }) {
+      const { state } = row;
+      setAttributes(el, {
+        'data-key': row.key, draggable: isCarried ? 'true' : null, tabindex: isActive ? 0 : -1,
+        'aria-level': row.level, 'aria-posinset': row.place, 'aria-setsize': row.among, 'aria-selected': isChosen, 'aria-expanded': row.open,
+        'aria-label': state ? t('tree.name', { name: row.label, state: state.text }) : null, 'data-tip': state ? state.text : null,
+      });
+      el.style.setProperty('--level', row.level - 1);
+      if (row.open === null) arrow.remove();
+      else if (!arrow.parentNode) twist.append(arrow);
+
+      const nextIcon = `${row.icon} ${state?.tone ?? ''}`;
+      if (nextIcon !== drawnIcon) {
+        icon?.remove();
+        icon = sign(row.icon, state?.tone);
+        twist.after(icon);
+        drawnIcon = nextIcon;
+      }
+
+      setAttributes(label, { title: state ? null : row.label });
+      const nextLabel = JSON.stringify([row.label, term]);
+      if (nextLabel === drawnLabel) return;
+      drawnLabel = nextLabel;
+      fill(label, pieces(row.label, term).map(([text, found]) => (found ? h('mark', {}, text) : text)));
+    },
+  };
+}
+
+/** Null takes an attribute away. */
+function setAttributes(el, wanted) {
+  for (const [name, value] of Object.entries(wanted)) {
+    if (value === null || value === undefined) el.removeAttribute(name);
+    else if (el.getAttribute(name) !== String(value)) el.setAttribute(name, value);
   }
 }
 

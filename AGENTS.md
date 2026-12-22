@@ -85,7 +85,7 @@ crates\<name>\    one folder a crate; `cargo xtask map` says what each is for
   layer 2   bh-http, bh-action, bh-rtsp, bh-onvif, bh-archive
   layer 3   bh-node (what every service has in common), bh-devices, bh-pipeline, bh-session, bh-driver-rtsp, bh-driver-onvif
   layer 4   bh-management, bh-recording (also the failover role), bh-tray, bh-ctl,
-            bh-setup (what the installers run)
+            bh-setup (what the installers run), bh-sim-device (a simulated camera for tests, never installed)
 xtask\                  the checks and helpers of section 6; standard library only
 tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,

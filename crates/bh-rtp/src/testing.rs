@@ -1,5 +1,5 @@
 //! What the tests build: parameter sets, packets. The crates above use it in their tests through
-//! the feature `testing`; no program does.
+//! the feature `testing`; the only program that does is the simulated camera, `bh-sim-device`.
 
 /// 1280 x 720, as a common encoder writes it.
 pub const H265_SPS: [u8; 24] = [
@@ -31,6 +31,13 @@ impl Writer {
 
     pub fn zeros(&mut self, count: usize) -> &mut Self {
         self.bits.extend(vec![false; count]);
+        self
+    }
+
+    /// Zeros up to the next whole byte.
+    pub fn align(&mut self) -> &mut Self {
+        let whole = self.bits.len().next_multiple_of(8);
+        self.bits.resize(whole, false);
         self
     }
 
@@ -70,6 +77,23 @@ pub fn h264_sps(width: u32, height: u32) -> Vec<u8> {
     writer.ue(0).ue((across * 16 - width) / 2);
     writer.ue(0).ue((down * 16 - height) / 2);
     writer.bits(0, 1).unit()
+}
+
+/// The payloads of a unit, each of at most `most` bytes: the unit itself, or its pieces (FU-A).
+pub fn h264_payloads(unit: &[u8], most: usize) -> Vec<Vec<u8>> {
+    let Some((header, rest)) = unit.split_first().filter(|_| unit.len() > most) else {
+        return vec![unit.to_vec()];
+    };
+    let pieces = rest.chunks(most.saturating_sub(2).max(1));
+    let last = pieces.len() - 1;
+    let pieces = pieces.enumerate().map(|(at, piece)| {
+        let begins = u8::from(at == 0) << 7;
+        let ends = u8::from(at == last) << 6;
+        let mut payload = vec![(header & 0xe0) | 28, begins | ends | (header & 0x1f)];
+        payload.extend(piece);
+        payload
+    });
+    pieces.collect()
 }
 
 /// An RTP packet of payload type 96 from the source 7.

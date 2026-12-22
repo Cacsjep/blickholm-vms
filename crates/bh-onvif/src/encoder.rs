@@ -46,11 +46,10 @@ pub(crate) fn choose(
     large: Option<PictureSize>,
     now: &Encoder,
 ) -> Option<Encoder> {
-    let order = match (wanted.codec, part) {
-        (Some(codec), _) => vec![codec],
-        (None, Part::Large) => vec![Codec::H265, Codec::H264],
-        (None, Part::Small) => vec![Codec::H264, Codec::H265],
-    };
+    // Every browser plays H.264; whether it plays H.265 depends on the computer.
+    let order = wanted
+        .codec
+        .map_or_else(|| vec![Codec::H264, Codec::H265], |codec| vec![codec]);
     let options = order.into_iter().find_map(|wanted| {
         options
             .iter()
@@ -193,17 +192,20 @@ mod tests {
     }
 
     #[test]
-    fn without_a_wish_large_is_h265_and_small_h264() {
+    fn without_a_wish_both_are_h264() {
         let both = [options("H264"), options("H265")];
         let wanted = WantedStream::default();
         let large = choose(&both, &wanted, Part::Large, None, &now()).unwrap();
-        assert_eq!(large.encoding, "H265");
+        assert_eq!(large.encoding, "H264");
         assert_eq!(large.size, sizes(&[(3840, 2160)]).pop());
         assert_eq!(large.rate, Some(30.0));
         assert_eq!(large.gop, Some(20));
         assert_eq!(large.dynamic_gop, Some(false));
         assert_eq!(large.bitrate, Some(2000));
         assert_eq!(large.rest.level.as_deref(), Some("High"));
+
+        let only = choose(&both[1..], &wanted, Part::Large, None, &now()).unwrap();
+        assert_eq!(only.codec, Some(Codec::H265));
 
         let small = choose(&both, &wanted, Part::Small, large.size, &now()).unwrap();
         assert_eq!(small.codec, Some(Codec::H264));

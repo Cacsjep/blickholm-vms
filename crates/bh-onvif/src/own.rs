@@ -2,7 +2,7 @@
 //! one that is in no profile yet: changing any other would change a profile that is not ours.
 
 use bh_driver::{Fault, WantedStream};
-use bh_media::PictureSize;
+use bh_media::{Codec, PictureSize};
 
 use crate::camera::Camera;
 use crate::encoder::{Part, area, choose, from_small, gop, options_of};
@@ -42,8 +42,8 @@ struct Plan<'a> {
 
 impl Camera {
     /// A large and a small profile for one sensor, with a key frame each second. They are named
-    /// `Blickholm <number> large` and `small`; those found by their name are used again as they
-    /// are. An existing profile and its encoder are never changed. The error is only for a
+    /// `Blickholm <number> large` and `small`; those found by their name are used again. An
+    /// existing profile and its encoder are never changed. The error is only for a
     /// camera that could not be asked.
     pub async fn own_profiles(
         &self,
@@ -53,11 +53,6 @@ impl Camera {
         small: &WantedStream,
     ) -> Result<OwnProfiles, Failure> {
         let before = self.profiles().await?;
-        let limit = self.encoder_limit(&source.configuration).await;
-        let mut taken: Vec<String> = before
-            .iter()
-            .filter_map(|profile| Some(profile.encoder.as_ref()?.token.clone()))
-            .collect();
         let mut plan = Plan {
             source,
             name: own_name(number, Part::Large),
@@ -65,42 +60,30 @@ impl Camera {
             wanted: large,
             large: None,
         };
-        let large = self.own_profile(&plan, &before, &mut taken).await?;
+        let large = self.own_profile(&plan, &before).await?;
         if let Own::Made(profile) = &large {
             plan.large = profile.encoder.as_ref().and_then(|encoder| encoder.size);
         }
         plan.name = own_name(number, Part::Small);
         plan.part = Part::Small;
         plan.wanted = small;
-        let small = if limit == Some(1) {
-            let why = "the sensor runs only one encoder at a time".to_owned();
-            existing(&plan, &before, why, String::new())
-        } else {
-            self.own_profile(&plan, &before, &mut taken).await?
-        };
+        // How many encoders the camera guarantees to run at once is not asked: it is the least
+        // it promises for any settings, and most run more.
+        let small = self.own_profile(&plan, &before).await?;
         Ok(OwnProfiles { large, small })
     }
 
-    async fn own_profile(
-        &self,
-        plan: &Plan<'_>,
-        before: &[Profile],
-        taken: &mut Vec<String>,
-    ) -> Result<Own, Failure> {
+    async fn own_profile(&self, plan: &Plan<'_>, before: &[Profile]) -> Result<Own, Failure> {
         let found = before.iter().find(|profile| profile.name == plan.name);
-        if let Some(profile) = found.filter(|profile| profile.encoder.is_some()) {
-            return Ok(Own::Made(profile.clone()));
+        if let Some((profile, encoder)) = found.and_then(|one| Some((one, one.encoder.as_ref()?))) {
+            let encoder = self.refit(plan, encoder, &profile.token, before).await?;
+            return Ok(Own::Made(Profile {
+                encoder: Some(encoder),
+                ..profile.clone()
+            }));
         }
-        match self.make(plan, found, taken).await {
-            Ok(profile) => {
-                taken.extend(
-                    profile
-                        .encoder
-                        .as_ref()
-                        .map(|encoder| encoder.token.clone()),
-                );
-                Ok(Own::Made(profile))
-            }
+        match self.make(plan, found).await {
+            Ok(profile) => Ok(Own::Made(profile)),
             Err(failure) if failure.is_answer() || is_refusal(&failure) => {
                 Ok(existing(plan, before, failure.reason(), failure.detail))
             }
@@ -108,19 +91,39 @@ impl Camera {
         }
     }
 
-    /// `half` is one of ours that never got its encoder.
-    async fn make(
+    /// The encoder of a profile of ours from before, with another codec or distance of key frames
+    /// where they are not what is wanted now. It stays as it is when somebody else uses it too, or
+    /// the camera refuses.
+    async fn refit(
         &self,
         plan: &Plan<'_>,
-        half: Option<&Profile>,
-        taken: &[String],
-    ) -> Result<Profile, Failure> {
+        now: &Encoder,
+        profile: &str,
+        before: &[Profile],
+    ) -> Result<Encoder, Failure> {
+        let refitting = async {
+            let options = self.encoder_options(&now.token, profile).await?;
+            let wanted = choose(&options, plan.wanted, plan.part, plan.large, now)
+                .filter(|wanted| (wanted.codec, wanted.gop) != (now.codec, now.gop));
+            match wanted.filter(|_| is_free(now, profile, before)) {
+                Some(wanted) => self.apply(wanted, &options, None).await,
+                None => Ok(now.clone()),
+            }
+        };
+        match refitting.await {
+            Err(failure) if failure.is_answer() || is_refusal(&failure) => Ok(now.clone()),
+            encoder => encoder,
+        }
+    }
+
+    /// `half` is one of ours that never got its encoder.
+    async fn make(&self, plan: &Plan<'_>, half: Option<&Profile>) -> Result<Profile, Failure> {
         let source = &plan.source.configuration;
         let token = match half {
             Some(profile) => profile.token.clone(),
             None => self.create_profile(&plan.name, source).await?,
         };
-        match self.equip(plan, &token, taken).await {
+        match self.equip(plan, &token).await {
             Ok(encoder) => Ok(Profile {
                 token,
                 name: plan.name.clone(),
@@ -143,21 +146,22 @@ impl Camera {
         }
     }
 
-    /// Finds a free encoder, sets it, puts it into the profile and reads back what it became.
-    async fn equip(
-        &self,
-        plan: &Plan<'_>,
-        profile: &str,
-        taken: &[String],
-    ) -> Result<Encoder, Failure> {
+    /// Finds a free encoder and gives it to the profile.
+    async fn equip(&self, plan: &Plan<'_>, profile: &str) -> Result<Encoder, Failure> {
         self.add_source(profile, &plan.source.configuration).await?;
         let mut best: Option<(Encoder, Vec<Options>)> = None;
         let mut refused = None;
-        let free = self.encoders(profile).await?;
-        let free = free
+        // Read now: a camera may put an encoder into a new profile by itself.
+        let profiles = self.profiles().await?;
+        let encoders = self.encoders(profile).await?;
+        let free = encoders
             .iter()
-            .filter(|encoder| !taken.contains(&encoder.token));
+            .filter(|one| is_free(one, profile, &profiles));
         for encoder in free.take(MAX_FREE) {
+            refused = Some(Failure::new(Fault::Unexpected {
+                asked: "GetVideoEncoderConfigurationOptions".to_owned(),
+                answer: "no free encoder configuration can send the wanted codec".to_owned(),
+            }));
             let options = match self.encoder_options(&encoder.token, profile).await {
                 Err(failure) if failure.is_answer() => {
                     refused = Some(failure);
@@ -168,14 +172,20 @@ impl Camera {
             let Some(chosen) = choose(&options, plan.wanted, plan.part, plan.large, encoder) else {
                 continue;
             };
+            // Many cameras have a row of equal ones; the first two tell it.
+            if chosen.codec == Some(Codec::H264)
+                && best.as_ref().is_some_and(|(_, known)| *known == options)
+            {
+                break;
+            }
             if best
                 .as_ref()
-                .is_none_or(|(best, _)| is_better(plan.part, chosen.size, best.size))
+                .is_none_or(|(best, _)| is_better(plan.part, &chosen, best))
             {
                 best = Some((chosen, options));
             }
         }
-        let Some((mut wanted, options)) = best else {
+        let Some((wanted, options)) = best else {
             return Err(refused.unwrap_or_else(|| {
                 Failure::new(Fault::StreamEncodersFull {
                     running: None,
@@ -183,11 +193,23 @@ impl Camera {
                 })
             }));
         };
+        self.apply(wanted, &options, Some(profile)).await
+    }
+
+    /// Sets an encoder, puts it into a profile and reads back what it became.
+    async fn apply(
+        &self,
+        mut wanted: Encoder,
+        options: &[Options],
+        into: Option<&str>,
+    ) -> Result<Encoder, Failure> {
         self.set_encoder(&wanted).await?;
-        self.add_encoder(profile, &wanted.token).await?;
+        if let Some(profile) = into {
+            self.add_encoder(profile, &wanted.token).await?;
+        }
         let made = self.encoder(&wanted.token).await?;
         // The distance of key frames counts pictures, so another rate needs another length.
-        let length = options_of(&options, &made).and_then(|options| gop(made.rate, options));
+        let length = options_of(options, &made).and_then(|options| gop(made.rate, options));
         if made.rate.is_none() || length.is_none() || length == wanted.gop {
             return Ok(made);
         }
@@ -213,8 +235,26 @@ fn is_refusal(failure: &Failure) -> bool {
     )
 }
 
-fn is_better(part: Part, one: Option<PictureSize>, other: Option<PictureSize>) -> bool {
-    match (one, other, part) {
+/// Whether setting it changes nobody else's stream: no other profile has it, and the camera counts
+/// no user we do not know.
+fn is_free(encoder: &Encoder, own: &str, profiles: &[Profile]) -> bool {
+    let mut users = profiles.iter().filter(|profile| {
+        let used = profile.encoder.as_ref();
+        used.is_some_and(|used| used.token == encoder.token)
+    });
+    match users.next() {
+        None => encoder.rest.use_count == 0,
+        Some(user) => user.token == own && users.next().is_none() && encoder.rest.use_count <= 1,
+    }
+}
+
+/// H.264 comes before size, because every browser plays it.
+fn is_better(part: Part, one: &Encoder, other: &Encoder) -> bool {
+    let is_h264 = |encoder: &Encoder| encoder.codec == Some(Codec::H264);
+    if is_h264(one) != is_h264(other) {
+        return is_h264(one);
+    }
+    match (one.size, other.size, part) {
         (Some(one), Some(other), Part::Large) => area(one) > area(other),
         (Some(one), Some(other), Part::Small) => from_small(one) < from_small(other),
         (one, other, _) => one.is_some() && other.is_none(),

@@ -53,8 +53,13 @@ export class Page {
     });
   }
 
-  sees(target) {
-    return until('an element to be seen', LIMIT, () => this.#run((it) => { bhE2e.one(it); }, target));
+  /** Runs a function in the page and gives what it returns: only for looking, never for what a person does. */
+  read(work, ...args) {
+    return this.#run(work, ...args);
+  }
+
+  sees(target, { limit = LIMIT } = {}) {
+    return until('an element to be seen', limit, () => this.#run((it) => { bhE2e.one(it); }, target));
   }
 
   /** `within`: a target; without it the text may stand anywhere. */
@@ -65,12 +70,15 @@ export class Page {
     });
   }
 
-  async click(target) {
+  /** `times`: 2 for a double click. */
+  async click(target, { times = 1 } = {}) {
     const at = await until('an element that can be clicked', LIMIT, () => this.#run((it) => bhE2e.place(it), target));
-    const press = (type, buttons) => this.#send('Input.dispatchMouseEvent', { type, ...at, buttons, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
-    await press('mouseMoved', 0);
-    await press('mousePressed', 1);
-    await press('mouseReleased', 0);
+    const mouse = (type, buttons, clickCount) => this.#send('Input.dispatchMouseEvent', { type, ...at, buttons, button: clickCount ? 'left' : 'none', clickCount });
+    await mouse('mouseMoved', 0, 0);
+    for (let count = 1; count <= times; count += 1) {
+      await mouse('mousePressed', 1, count);
+      await mouse('mouseReleased', 0, count);
+    }
   }
 
   /** Puts `text` in the place of what the field holds. An error never repeats it. */

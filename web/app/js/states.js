@@ -21,6 +21,9 @@ export function thingState(state) {
   return { text: cause ? t('tree.state.cause', { state: text, cause }) : text, tone };
 }
 
+/** What a device tells beside its state, `[{ code, values, error }]`: it works, but somebody should know. */
+export const noticeTexts = (notices) => (notices ?? []).map(errorText);
+
 /** What anybody in the network could read of a device: a sentence for each, and nothing is stopped by it. */
 export function unprotected({ seen, driver }) {
   const open = seen?.open ?? {};

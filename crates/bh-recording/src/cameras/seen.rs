@@ -71,11 +71,14 @@ pub(super) fn seen(device: &DeviceId, connected: &Connected, found: Description)
                 control: has(|one| matches!(one, Warning::OpenControl { .. })),
                 video: has(|one| matches!(one, Warning::OpenVideo { .. })),
             },
+            // They go beside the facts, and the management server puts them in here.
+            notices: Vec::new(),
         },
         sensors: sensors
             .zip(found.sensors)
             .filter_map(|(number, sensor)| seen_sensor(number, sensor, is_single))
             .collect(),
+        notices: Vec::new(),
     }
 }
 

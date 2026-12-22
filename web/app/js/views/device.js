@@ -6,7 +6,7 @@ import { addressing, again as tryAgain, PLACES } from '../devices.js';
 import { follow } from '../follow.js';
 import { editor } from '../form.js';
 import { keyOf } from '../nodes/registry.js';
-import { unprotected } from '../states.js';
+import { noticeTexts, unprotected } from '../states.js';
 import { rowList } from './server-row.js';
 import { fact, linkRow, stateStrip, warnings } from './strips.js';
 
@@ -51,7 +51,7 @@ export function deviceView(app, { id }) {
     update() {
       device = things.device(id);
       state.update(device.state);
-      open.update(device.is_on ? unprotected(device) : []);
+      open.update([...noticeTexts(device.notices), ...(device.is_on ? unprotected(device) : [])]);
       form.update({ ...device, port: device.port ?? 0, login: device.login ?? '', password: '', path: device.settings?.path ?? '' });
       const next = JSON.stringify(device.seen);
       if (next !== seen) fill(facts, SEEN.filter((key) => device.seen?.[key]).map((key) => fact(t(`device.seen.${key}`), device.seen[key])));

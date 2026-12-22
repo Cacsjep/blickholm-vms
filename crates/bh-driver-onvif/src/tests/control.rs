@@ -2,6 +2,12 @@
 
 use super::*;
 
+const OPTIONS: &str = "<m:Options GovLengthRange=\"1 100\" FrameRatesSupported=\"25 12 6\">\
+                   <t:Encoding>H264</t:Encoding><t:QualityRange><t:Min>1</t:Min><t:Max>9</t:Max>\
+                   </t:QualityRange><t:ResolutionsAvailable><t:Width>1920</t:Width>\
+                   <t:Height>1080</t:Height></t:ResolutionsAvailable><t:BitrateRange>\
+                   <t:Min>100</t:Min><t:Max>9000</t:Max></t:BitrateRange></m:Options>";
+
 #[tokio::test]
 async fn a_pulse_ends_even_when_its_call_is_dropped() {
     let fake = Fake::new(|port| usual(port, 1)).await;
@@ -35,11 +41,6 @@ async fn a_changed_setting_is_read_back() {
             encoder(1920, 1080, rate)
         )
     };
-    let options = "<m:Options GovLengthRange=\"1 100\" FrameRatesSupported=\"25 12 6\">\
-                   <t:Encoding>H264</t:Encoding><t:QualityRange><t:Min>1</t:Min><t:Max>9</t:Max>\
-                   </t:QualityRange><t:ResolutionsAvailable><t:Width>1920</t:Width>\
-                   <t:Height>1080</t:Height></t:ResolutionsAvailable><t:BitrateRange>\
-                   <t:Min>100</t:Min><t:Max>9000</t:Max></t:BitrateRange></m:Options>";
     let fake = Fake::new(|port| {
         let mut answers = usual(port, 1);
         let get = "GetVideoEncoderConfigurations";
@@ -49,7 +50,7 @@ async fn a_changed_setting_is_read_back() {
         answers.push((
             "GetVideoEncoderConfigurationOptions",
             "m",
-            options.to_owned(),
+            OPTIONS.to_owned(),
         ));
         answers.push(("SetVideoEncoderConfiguration", "m", String::new()));
         answers
@@ -82,4 +83,36 @@ async fn a_changed_setting_is_read_back() {
     assert_eq!(fake.count("<q:SetVideoEncoderConfiguration>"), 1);
     // The device itself has none.
     assert_eq!(settings.read(call(&at), None).await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn a_stream_of_ours_that_shares_an_encoder_is_not_changed() {
+    let fake = Fake::new(|port| {
+        let mut answers = usual(port, 1);
+        for (name, _, inside) in &mut answers {
+            if *name == "GetProfiles" {
+                *inside = inside.replace("e-p2", "e-p1");
+            }
+        }
+        let configuration = format!(
+            "<m:Configurations token=\"e-p1\" GovLength=\"25\">{}</m:Configurations>",
+            encoder(1920, 1080, 25)
+        );
+        answers.push(("GetVideoEncoderConfigurations", "m", configuration));
+        let ask = "GetVideoEncoderConfigurationOptions";
+        answers.push((ask, "m", OPTIONS.to_owned()));
+        answers
+    })
+    .await;
+    let at = at();
+    let device = connected(&fake, &at).await.device;
+    let changes = [("stream.rate".to_owned(), SettingValue::Decimal(12.0))];
+    let settings = device.settings().unwrap();
+    let changed = settings.change(call(&at), Some("p2"), &changes).await;
+    let changed = changed.unwrap().remove(0);
+    let Changed::Failed(error) = &changed else {
+        panic!("{changed:?}");
+    };
+    assert_eq!(error.fault().code(), "driver.setting.refused");
+    assert_eq!(fake.count("<q:SetVideoEncoderConfiguration>"), 0);
 }

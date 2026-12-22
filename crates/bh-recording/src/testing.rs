@@ -2,12 +2,14 @@
 
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use bh_driver::{
-    About, Answer, Call, Connected, Description, Device, Driver, DriverError, Fault, Found, Health,
-    KeyFrameWay, Known, Probe, Running, Search, Sensor, Session, SignIn, Sink, StartFacts,
-    StartWay, Step, StreamFacts, Target, Transport, Way,
+    About, Answer, Call, Changed, Connected, Description, Device, Driver, DriverError, Fault,
+    Found, Health, KeyFrameWay, Known, Probe, ProfileMade, ProfilesMade, Running, Search, Sensor,
+    Session, Setting, SettingValue, Settings, SignIn, Sink, StartFacts, StartWay, Step,
+    StreamFacts, Target, Transport, WantedProfiles, Way,
 };
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
 use bh_model::change::{ConfigChange, Put, Revision};
@@ -33,6 +35,8 @@ const RULE: &str = "00000000-0000-4000-8000-000000000007";
 pub(crate) const PASSWORD: &str = "only for the tests";
 /// The device at this address refuses the login.
 pub(crate) const LOCKED_OUT: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 66);
+/// The one at this address takes no stream profiles of ours.
+pub(crate) const FULL: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 67);
 
 /// A camera with a large and a small stream, a storage and the rule that comes with the system.
 pub(crate) fn puts() -> Vec<Put> {
@@ -92,15 +96,23 @@ pub(crate) struct Rig {
     pub(crate) cameras: Cameras,
     pub(crate) node: Node,
     pub(crate) folder: Folder,
+    /// How often a device was asked for profiles of ours.
+    pub(crate) asked: Arc<AtomicU32>,
 }
 
 impl Rig {
     pub(crate) fn new() -> Self {
         let (node, folder) = node(ServiceKind::Recording);
+        let played = Fake::default();
+        let asked = played.asked.clone();
+        let driver = move |_: &bh_model::device::Device| -> Result<Box<dyn Driver>, ApiError> {
+            Ok(Box::new(played.clone()))
+        };
         Self {
-            cameras: Cameras::new(&node, Arc::new(fake)),
+            cameras: Cameras::new(&node, Arc::new(driver)),
             node,
             folder,
+            asked,
         }
     }
 
@@ -111,7 +123,7 @@ impl Rig {
 }
 
 pub(crate) fn fake(_: &bh_model::device::Device) -> Result<Box<dyn Driver>, ApiError> {
-    Ok(Box::new(Fake))
+    Ok(Box::new(Fake::default()))
 }
 
 /// 25 pictures a second, a start point each second.
@@ -133,7 +145,11 @@ pub(crate) fn frame_at(arrival: i64, number: u32) -> Arc<Frame> {
     Arc::new(Frame::new(config, start, time, arrival, 0, data).unwrap())
 }
 
-pub(crate) struct Fake;
+#[derive(Clone, Default)]
+pub(crate) struct Fake {
+    asked: Arc<AtomicU32>,
+    is_full: bool,
+}
 
 impl Driver for Fake {
     fn about(&self) -> About {
@@ -174,7 +190,10 @@ impl Driver for Fake {
                 return Err(DriverError::new(fault, Step::SignIn, call.at));
             }
             Ok(Connected {
-                device: Arc::new(Fake),
+                device: Arc::new(Self {
+                    is_full: call.at.address == FULL.to_string(),
+                    ..self.clone()
+                }),
                 way: Way {
                     encrypted: false,
                     sign_in: SignIn::Digest,
@@ -196,10 +215,15 @@ impl Device for Fake {
             rate: None,
             gop: None,
         };
+        let mut streams = vec![stream("large"), stream("small")];
+        if self.asked.load(Ordering::Relaxed) > 0 && !self.is_full {
+            streams.push(stream("Blickholm 1 large"));
+            streams.push(stream("Blickholm 1 small"));
+        }
         let sensor = Sensor {
             key: "cam".to_owned(),
             name: "cam".to_owned(),
-            streams: vec![stream("large"), stream("small")],
+            streams,
             ptz: false,
         };
         Box::pin(async move {
@@ -210,6 +234,10 @@ impl Device for Fake {
                 ..Description::default()
             })
         })
+    }
+
+    fn settings(&self) -> Option<&dyn Settings> {
+        Some(self)
     }
 
     fn health<'a>(&'a self, _: Call<'a>) -> Answer<'a, Health> {
@@ -225,6 +253,50 @@ impl Device for Fake {
     ) -> Answer<'a, Box<dyn Session>> {
         let session: Box<dyn Session> = Box::new(Playing { sink, task: None });
         Box::pin(async move { Ok(session) })
+    }
+}
+
+impl Settings for Fake {
+    fn read<'a>(&'a self, _: Call<'a>, _: Option<&'a str>) -> Answer<'a, Vec<Setting>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn change<'a>(
+        &'a self,
+        _: Call<'a>,
+        _: Option<&'a str>,
+        _: &'a [(String, SettingValue)],
+    ) -> Answer<'a, Vec<Changed>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn create_profiles<'a>(
+        &'a self,
+        call: Call<'a>,
+        _: &'a WantedProfiles,
+    ) -> Answer<'a, ProfilesMade> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let made = |stream: &str| {
+            if !self.is_full {
+                return ProfileMade::Created {
+                    stream: format!("Blickholm 1 {stream}"),
+                };
+            }
+            let fault = Fault::StreamProfileNotCreated {
+                reason: Some("no room".to_owned()),
+                large: "large".to_owned(),
+                small: "small".to_owned(),
+            };
+            ProfileMade::Existing {
+                stream: stream.to_owned(),
+                why: DriverError::new(fault, Step::SetUp, call.at),
+            }
+        };
+        let made = ProfilesMade {
+            large: made("large"),
+            small: made("small"),
+        };
+        Box::pin(async move { Ok(made) })
     }
 }
 

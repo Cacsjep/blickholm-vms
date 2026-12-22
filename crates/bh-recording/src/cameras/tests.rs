@@ -1,13 +1,17 @@
+use std::net::Ipv4Addr;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bh_model::change::Put;
 use bh_model::id::DeviceId;
+use bh_model::stream::Profile;
+use bh_model::text::DeviceText;
 use bh_node::testing::soon;
 use tokio::time::sleep;
 
 use super::*;
 use crate::config::Report;
-use crate::testing::{DEVICE, LARGE, LOCKED_OUT, Rig, SENSOR, handed};
+use crate::testing::{DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, handed};
 
 const OTHER: &str = "00000000-0000-4000-8000-0000000000a3";
 const OTHER_SENSOR: &str = "00000000-0000-4000-8000-0000000000a4";
@@ -100,6 +104,70 @@ async fn a_failed_camera_does_not_stop_the_others() {
     assert!(matches!(line, LineState::Off));
     rig.cameras.apply(World::default()).await;
     assert!(rig.cameras.camera(&sensor).is_none() && rig.cameras.shelves().is_empty());
+    rig.cameras.end().await;
+}
+
+#[tokio::test]
+async fn a_new_device_gets_streams_of_ours_once() {
+    let rig = Rig::new();
+    let asked = || rig.asked.load(Ordering::Relaxed);
+    let at = |address: Ipv4Addr, has_streams: bool| {
+        let mut puts = rig.puts();
+        puts.retain(|put| has_streams || !matches!(put, Put::Stream(_)));
+        for put in &mut puts {
+            if let Put::Device(device) = put {
+                device.address = address;
+            }
+        }
+        let mut world = World::default();
+        // Each change has a revision of its own; what is said twice of one is sent once.
+        let revision = u64::from(address.octets()[3]);
+        world.take(handed(revision, true, puts));
+        world
+    };
+    let is_seen = |report: &Report| !report.seen.is_empty();
+
+    rig.cameras
+        .apply(at(Ipv4Addr::new(192, 0, 2, 20), false))
+        .await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(asked(), 1);
+    let streams = &report.seen[0].sensors[0].streams;
+    let ours = streams.iter().filter(|one| one.profile == Profile::Ours);
+    assert_eq!((ours.count(), streams.len()), (2, 4));
+    assert!(report.seen[0].notices.is_empty());
+
+    // Another address is a new connection to a device that is known.
+    rig.cameras
+        .apply(at(Ipv4Addr::new(192, 0, 2, 21), true))
+        .await;
+    reported(&rig.cameras, is_seen).await;
+    assert_eq!(asked(), 1);
+    // So is one that was seen, whatever became of its streams.
+    let mut seen = at(Ipv4Addr::new(192, 0, 2, 22), false);
+    let device = seen.devices.get_mut(DEVICE).unwrap();
+    device.seen.model = Some(DeviceText::new("Fake 1"));
+    let notice = ApiError::new("a.b", "No.");
+    device.seen.notices = vec![notice.clone()];
+    rig.cameras.apply(seen).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(report.seen[0].notices, [notice]);
+    assert_eq!(asked(), 1);
+
+    // One that refuses works with its own, and says why.
+    rig.cameras.apply(at(FULL, false)).await;
+    let report = reported(&rig.cameras, |report| {
+        is_seen(report) && last(report, DEVICE) == Some(&AppliedState::Applied)
+    })
+    .await;
+    assert_eq!(asked(), 2);
+    let codes: Vec<&str> = report.seen[0]
+        .notices
+        .iter()
+        .map(|why| why.code.as_str())
+        .collect();
+    assert_eq!(codes, ["driver.stream.profile_not_created"]);
+    assert_eq!(report.seen[0].sensors[0].streams.len(), 2);
     rig.cameras.end().await;
 }
 

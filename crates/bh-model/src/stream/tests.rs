@@ -64,6 +64,41 @@ fn without_a_small_one_the_largest_serves_and_without_sizes_the_first() {
     }
 }
 
+fn profile(number: u8, whose: Profile, codec: Codec, offers: (i64, i64)) -> Stream {
+    let mut stream = stream(number, Some(offers));
+    stream.profile = whose;
+    stream.offer.codec = Some(codec);
+    stream
+}
+
+#[test]
+fn among_equal_ones_ours_comes_first_then_h264_and_jpeg_never() {
+    let full = (1920, 1080);
+    let mut streams = vec![
+        profile(1, Profile::Camera, Codec::Mjpeg, full),
+        profile(2, Profile::Camera, Codec::H265, full),
+        profile(3, Profile::Camera, Codec::H264, full),
+        profile(4, Profile::Ours, Codec::H264, full),
+        profile(5, Profile::Ours, Codec::H264, (640, 360)),
+    ];
+    for (wanted, name) in [
+        (StreamUse::Recording, "Stream 4"),
+        (StreamUse::Live, "Stream 4"),
+        (StreamUse::LiveSmall, "Stream 5"),
+        (StreamUse::Analysis, "Stream 5"),
+    ] {
+        assert_eq!(automatic(wanted, &streams), Some(name), "{wanted:?}");
+    }
+    // Without ours, for every use: H.264, then H.265, and nothing when only JPEG is left.
+    for left in [Some("Stream 3"), Some("Stream 2"), None] {
+        streams.truncate(streams.len().min(3));
+        for wanted in [StreamUse::Recording, StreamUse::Analysis] {
+            assert_eq!(automatic(wanted, &streams), left, "{wanted:?}");
+        }
+        streams.pop();
+    }
+}
+
 #[test]
 fn a_chosen_stream_counts_whatever_its_size() {
     let streams = [stream(1, Some((3840, 2160))), stream(2, Some((320, 180)))];

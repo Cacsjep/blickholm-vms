@@ -6,13 +6,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bh_rtp::base64;
-use bh_rtp::testing::rtp;
+use bh_rtp::testing::{h264_payloads, rtp};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::mpsc;
-use tokio::time::{interval, sleep};
+use tokio::time::{MissedTickBehavior, interval, sleep};
 
-use super::{Pause, Script, Seen, Sends, Udp, answer, header, is_signed};
+use super::{MAX_SEEN, Model, Pause, Script, Seen, Sends, Show, Udp, answer, header, is_signed};
 use crate::message::packet;
 
 /// Where the requests of a POST go: to the GET with the same cookie.
@@ -67,12 +67,41 @@ fn name(data: &[u8]) -> &'static str {
     }
 }
 
+/// What fits into a packet of every network.
+const MAX_PAYLOAD: usize = 1_200;
+
+/// The pictures of a camera that has its own. Numbers and times go on after a pause.
+struct Film {
+    show: Box<dyn Show>,
+    every: Duration,
+    sequence: u16,
+    time: u32,
+}
+
+impl Film {
+    /// The packets of the next picture, each with its number.
+    fn next(&mut self, key_asked: bool) -> Vec<(u16, Vec<u8>)> {
+        let step = u32::try_from(self.every.as_millis() * 90).unwrap();
+        self.time = self.time.wrapping_add(step);
+        let payloads = h264_payloads(&self.show.next(key_asked), MAX_PAYLOAD);
+        let last = payloads.len() - 1;
+        let numbered = payloads.iter().enumerate().map(|(at, payload)| {
+            self.sequence = self.sequence.wrapping_add(1);
+            let packet = rtp(self.sequence, self.time, at == last, payload);
+            (self.sequence, packet)
+        });
+        numbered.collect()
+    }
+}
+
 /// What one connection knows.
 struct Serving {
     stream: TcpStream,
     /// The requests, when they come by another connection.
     tunnel: Option<mpsc::UnboundedReceiver<Vec<u8>>>,
     script: Script,
+    model: Arc<Model>,
+    film: Option<Film>,
     seen: Seen,
     /// Of the track that was set up: 1 is video, 2 sound, 3 metadata.
     track: u8,
@@ -86,10 +115,11 @@ struct Serving {
 
 pub(super) async fn serve(
     mut stream: TcpStream,
-    script: Script,
+    model: Arc<Model>,
     seen: Seen,
     tunnels: Tunnels,
 ) -> io::Result<()> {
+    let script = model.script;
     let mut buffer = Vec::new();
     while buffer.len() < 5 {
         if stream.read_buf(&mut buffer).await? == 0 {
@@ -111,7 +141,7 @@ pub(super) async fn serve(
         let cookie = header(&request, "x-sessioncookie").unwrap().to_owned();
         let signed = script
             .challenge
-            .is_none_or(|challenge| is_signed(challenge, method, &request));
+            .is_none_or(|challenge| is_signed(&model, challenge, method, &request));
         if method == "POST" {
             let to = tunnels.lock().unwrap().get(&cookie).cloned();
             if let Some(to) = to.filter(|_| signed) {
@@ -134,10 +164,18 @@ pub(super) async fn serve(
         tunnels.lock().unwrap().insert(cookie, to);
         tunnel = Some(from);
     }
+    let film = model.pictures.as_ref().map(|pictures| Film {
+        show: pictures.begin(),
+        every: pictures.every(),
+        sequence: 0,
+        time: 0,
+    });
     let serving = Serving {
         stream,
         tunnel,
         script,
+        model,
+        film,
         seen,
         track: 1,
         ports: None,
@@ -170,7 +208,15 @@ async fn hand_on(
 
 impl Serving {
     async fn run(mut self, mut buffer: Vec<u8>) -> io::Result<()> {
-        let mut tick = interval(Duration::from_millis(2));
+        let mut tick = match &self.film {
+            Some(film) => {
+                let mut tick = interval(film.every);
+                // The pictures of a pause are not made up for.
+                tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                tick
+            }
+            None => interval(Duration::from_millis(2)),
+        };
         loop {
             while let Some(text) = next(&mut buffer) {
                 if !self.request(text).await? {
@@ -194,7 +240,10 @@ impl Serving {
 
     fn note(&mut self, text: String) {
         self.key_frame_asked |= text == "PLI";
-        self.seen.lock().unwrap().push(text);
+        let mut seen = self.seen.lock().unwrap();
+        if seen.len() < MAX_SEEN {
+            seen.push(text);
+        }
     }
 
     /// `false`: the connection is over.
@@ -213,7 +262,7 @@ impl Serving {
             None
         };
         let own = ports.as_ref().map(Ports::own);
-        let answer = answer(&self.script, method, &text, own);
+        let answer = answer(&self.model, method, &text, own);
         let done = answer.starts_with("RTSP/1.0 200");
         if method == "SETUP" && done {
             let url = text.split(' ').nth(1).unwrap_or_default();
@@ -226,7 +275,11 @@ impl Serving {
         }
         self.stream.write_all(answer.as_bytes()).await?;
         match method {
-            "PLAY" if done => self.playing = Some(0),
+            "PLAY" if done => {
+                self.playing = Some(0);
+                // Without pictures of its own the first one is a key frame or not, as `Sends` says.
+                self.key_frame_asked |= self.film.is_some();
+            }
             "PAUSE" | "TEARDOWN" if done => {
                 self.playing = None;
                 self.held = None;
@@ -243,6 +296,12 @@ impl Serving {
     async fn tick(&mut self) -> io::Result<()> {
         let number = self.playing.unwrap_or(0);
         self.playing = Some(number.wrapping_add(1));
+        if let Some(film) = &mut self.film {
+            for (number, packet) in film.next(std::mem::take(&mut self.key_frame_asked)) {
+                self.send(number, packet).await?;
+            }
+            return Ok(());
+        }
         let key = match self.script.sends {
             Sends::KeyFrames => number.is_multiple_of(5),
             Sends::OnRequest => std::mem::take(&mut self.key_frame_asked),
