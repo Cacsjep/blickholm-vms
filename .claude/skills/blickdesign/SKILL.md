@@ -1,0 +1,244 @@
+---
+name: blickdesign
+description: The Blickholm look and how UI is built in it - the cut out border shapes (strips, pockets, notches, badges with an arc), the acapkit tokens and ak- components, page structure, states, texts, motion, brand, and a review checklist. Load it for any task that creates or changes a page, a component, CSS, a tray window, an installer dialog, an icon or a screenshot review in Blickholm VMS, and before judging whether UI matches the Blickholm design.
+---
+
+# Blickholm design
+
+Sources: `acapkit` (the kit: rules, CSS, components), `OpenXClient` (a product built from it), and XP Remote (a tray app in the same look, a separate product). Where they differ, acapkit counts.
+
+Read `components.md` beside this file when you use an `ak-` tag beyond the examples here (attributes, events, traps, icon names), or build a tray window or installer dialog (measures of XP Remote).
+
+## 1. Principles
+
+- **Steps of colour, not lines.** Page (`--bg`), pane (`--panel`), strip (`--label`, `--strip`), control (`--field`) are told apart by a small step. No border or shadow on them; only what floats (dialog, open list, toast) has `--shadow`.
+- **Things are cut in, not put on.** A control lies in a pocket cut into a strip's end, a title or main button in a notch cut into a pane's corner. A control never floats on a surface.
+- **Everything is round** (pills, discs). **Labels are quiet** (`--sec`), **values strong** (`--text`).
+- **One fill colour** (`--fill`, yellow) for what is on or primary. Green, orange, red only for states.
+- **One strip, one thing.** Strips of a kind stand in a group, 4 px apart, caption above.
+- **Say it once.** No sentence that introduces a control, no second status text.
+- **No dot chips eg indicators** No dot inidcators we acapkit has nice solution for that so never do it
+- **No emdash in ui or docs** Never use emdashes
+- 
+## 2. The signature shape: the cut out border
+
+A **strip** (`.row`) is a rounded bar with `overflow: hidden`. At its end the colour of the pane below (`--panel`) is painted into it, so the strip seems cut away: the **pocket**. No line is drawn; the edge you see is the step between `--label` and `--panel`.
+
+| Part | Built as |
+|---|---|
+| Strip `.row` | `min-height: var(--row)`, radius `--r`, padding `0 16px`, gap 12px, background `--label` (`--strip` when pressable: `button.row`, `a.row`, hover `--strip-hover`) |
+| Pocket | background `--panel`, height `var(--row)` at the strip's **top edge**, flush with its right end, start corners `calc(var(--row) / 2)`, end corners square (the strip clips them), padding `0 5px` |
+| Control in the pocket | `calc(var(--row) - 10px)` high, so 5 px of pocket all round; pill radius; background `--field`, no ring; focus is `inset 0 0 0 2px var(--accent)` |
+| Label | left in `.grow`, grey; with a second line `.title` and `.sub` in `.grow` |
+
+**You write no pocket for one control**: a `.pill`, `.badge` or `ak-select/field/number/color/date/switch/check/slider/menu/seg/event-picker` as the **last direct child** of a `.row` gets it from the kit. Wrapped in a span it gets none. `ak-meter` and `.val` lie on the strip without one. For several things write `.pocket` yourself. Never a pocket in the middle.
+
+**Labelled field, group, value, badge, own pocket, pressable strip**
+
+```html
+<div class="cap">Recording</div>
+<div class="group">
+  <div class="row"><span class="grow">Name</span><ak-field label="Name" value="Entrance"></ak-field></div>
+  <div class="row"><span class="grow"><span class="title">Record sound</span><span class="sub">Only while something moves</span></span><ak-switch label="Record sound" checked></ak-switch></div>
+  <div class="row"><span class="grow">Address</span><span class="val">This server</span></div>
+  <div class="row"><span class="grow">Recorder</span><span class="badge on">Running</span></div>
+  <div class="row"><span class="grow">Clip</span><span class="pocket"><button class="pill" type="button">Rename</button><button class="pill icon" type="button" aria-label="Copy"><ak-icon name="copy"></ak-icon></button></span></div>
+  <button class="row" type="button"><span class="cut start"><span class="go"><ak-icon name="folder"></ak-icon></span></span><span class="grow"><span class="title">Entrance</span></span><span class="cut end"><span class="go"><ak-icon name="next"></ak-icon></span></span></button>
+</div>
+```
+
+`label` on the control is still needed: hidden in a row, it names it for screen readers. Outside a row `<ak-field label="Name">` shows it as a caption above a box `--ctl` high with a 1 px `--sep` ring (the kit draws it). A caption with a button: `.caprow` holding `.cap` and a `button.round`.
+
+**Pane with notches**
+
+```html
+<div class="screen"><div class="pane">
+  <div class="surface"><div class="scroll pad"><main>...</main></div></div>
+  <div class="notch tl"><span class="pill lead">Servers</span></div>
+  <div class="notch tr"><button class="pill primary" type="button">Save</button></div>
+</div></div>
+```
+
+`.surface` has `--panel` and radius `--pr`. A `.notch` is `--bg` painted over a corner, padding `--inset`, inner corner `calc(var(--pr) + var(--inset))`; `::before` and `::after` (14 px) round the surface into the cut. Places: `tl tr bl br tc bc`; small: add `xs`. It is a **sibling** of `.surface` inside `.pane`. `.pad` leaves room for it. Side pane: `.pane.side`.
+
+**Badge with its arc.** A state is a neutral pill, `--ctl-xs` high, face `--surface`, with a 2 px border that is transparent except at the start, where it has the tone; the round end thins it to an arc. Words stay `--text`. Its pocket is `(--row - --ctl-xs) / 2` wide all round.
+
+Tones: none (neutral), `on` green, `warn` orange, `bad` red. Arc elsewhere, for a badge that belongs to what lies there: `arc-end`, `arc-top`, `arc-bottom`. Never a dot, an icon beside the word, or a coloured fill.
+
+**Buttons** (`.pill`): plain, `primary` (one per view), `danger`, `aria-pressed="true"` (chosen), `lead` (name in a notch), `icon` (round, needs `aria-label`); sizes default `--ctl`, `small` `--ctl-s`, `tiny` `--ctl-xs`. `.round` is a disc button. Always `type="button"`.
+
+**Toolbar.** The kit has no toolbar class. Actions of a view go into a notch (OpenXClient: title `tl`, actions `bc`), an action on a list into `.caprow`, search and filters into a wrapping flex line above the list (`.bar` in OpenXClient, 8 px gap).
+
+**Dialog**
+
+```html
+<ak-dialog label="Rename"><ak-field label="Name"></ak-field>
+<button slot="foot" class="pill" type="button" data-close>Cancel</button>
+<button slot="foot" class="pill primary" type="button" data-close="save">Save</button></ak-dialog>
+```
+
+480 px, `wide` up to 1400. Cancel left of the primary. A `data-close` button closes at once: for a save that can fail leave it off, do the work, show the error in the dialog (`error` on the field, or `<ak-banner kind="bad">`), then `dialog.close('save')`.
+
+**Messages.** Passing: `toast('Deleted role “Guard”', { kind: 'ok' })`. True for a while: `<ak-banner kind="warn">`. In place of content: `<ak-empty>`. The kit puts toasts at the bottom centre; OpenXClient moved them to the top right.
+
+**Table**: `<ak-table selectable icon="camera" label="Cameras">` draws each row as a strip, 4 px apart, with the discs in cuts at both ends.
+
+## 3. Tokens (`web\kit\design\tokens.css`)
+
+**Never type a number or colour where a token exists.**
+
+| Token | Dark | Light | For |
+|---|---|---|---|
+| `--bg` | #000 | #e9e9ee | page, notches |
+| `--panel` | #09090a | #f4f4f7 | pane, **pocket**, dialog |
+| `--label`, `--strip` | #0c0c0c | #fff | strip read, strip pressable (`--strip-hover` #141416, #f0f0f4) |
+| `--field`, `--group` | #141416 | #fff | face of a control; box of its own (`--group-hover` #1c1c1f, #f0f0f4) |
+| `--surface` | #1c1c1e | #fff | pill, badge, banner, toast, open list (`--surface-hover` #2c2c2e, #f4f4f7) |
+| `--sep` | #26262a | #dedee3 | ring of a free field |
+| `--text`, `--sec` | #fff, #a1a1a8 | #000, #636368 | value, label |
+| `--on-bg`, `--on-fg` | #fff, #000 | #1c1c1e, #fff | chosen thing and its text |
+| `--fill`, `--fill-hover`, `--on-fill` | #ffcc33, #ffd75c, #000 | same | primary, switch on |
+| `--accent` | #ffcc33 | #8a6500 | focus ring, yellow **as text or line** |
+| `--danger`, `--on-danger` | #c4001a, #fff | same | destructive button |
+| `--green` | #5ed88a | #1a7f4b | on, ok |
+| `--orange` | #ff9f0a | #a84e00 | warning |
+| `--red` | #ff6961 | #c4001a | bad |
+| `--blue` | #64d2ff | #0058b8 | information |
+
+`--chart-1` to `--chart-8`: series, in this order. Other: `--gap` 12px (between panes), `--inset` 5px, `--r` 14px (strip, card), `--pr` 22px (pane, dialog), `--shadow`, `--font` (system fonts), `--mono`.
+
+Density, by attribute on any element, for everything inside:
+
+| `density=` | `--ctl` | `--ctl-s` | `--ctl-xs` | `--row` | `--ctl-pad` |
+|---|---|---|---|---|---|
+| `default` | 44px | 36px | 28px | 48px | 20px |
+| `comfortable` | 40px | 32px | 26px | 42px | 18px |
+| `compact` | 32px | 28px | 24px | 34px | 14px |
+
+OpenXClient sets `compact` on `<body>`; XP Remote uses default. `contrast="default|strong|high"` lifts strips and control faces from the pocket, in the dark theme only. Dark is the default, light is `data-theme="light"` on the root. Other distances have no token: the kit's classes carry them.
+
+Text sizes (kit): body 15, `h1` 26, `h2` 17, `.cap` 13, `.sub` and `.hint` 12, badge 12. **Decided by the owner for this product: the look is OpenXClient's.** So: `compact` on `<body>`; no text above 13 px but headings and big figures; `.cap` in `--accent` (as in XP Remote); toasts top right. These few rules live in the product's own CSS on top of the unchanged kit.
+
+## 4. The kit's parts
+
+`import './kit/kit.js'` registers every tag.
+
+| Tag | For; attributes; events |
+|---|---|
+| `ak-switch` | on or off, at once; `checked label`; `change` |
+| `ak-check` | tick saved with a form; `checked label`; `change` |
+| `ak-seg` | one of 2 to 5 visible choices; `value label`, `<option>`; `change` |
+| `ak-radio` | one of a few with long names; as `ak-seg` |
+| `ak-tabs` | views in one place; `<section name label>`; `change` |
+| `ak-field` | text, password, search, lines; `type value label placeholder hint error rows unit`; `input change` |
+| `ak-number` | typed or stepped; `value min max step unit`; `change` |
+| `ak-slider` | by feel; `value min max step unit`; `input change` |
+| `ak-select` | one of many; `value label placeholder`, `<option>`; `change open close` |
+| `ak-menu` | things to do; `label icon text align`, `<option value icon danger>`; `select` |
+| `ak-color`, `ak-date` | colour; day, time or both (`type min max`); `change` |
+| `ak-crop` | picture into a square; `size shape`; `loaded change` |
+| `ak-dialog` | must be answered first; `label open fixed wide`; `open close` |
+| `ak-icon` | one icon; `name label` |
+| `ak-spinner`, `ak-progress` | unknown time; how far (`value max`), both `label` |
+| `ak-meter` | figure in a range; `value low high unit good` |
+| `ak-tiles` | a few figures; `<li data-value data-unit data-kind>`, `set()` |
+| `ak-table` | sortable rows; `sort empty selectable icon`, props `columns rows`; `sort rowclick` |
+| `ak-split` | two panes, movable bar; `value min max orientation store`; `change` |
+| `ak-chart` | bars, lines; `type time stacked unit zoom loading`, prop `data` |
+| `ak-empty` | nothing, reading, failed, not allowed; `kind heading text icon` |
+| `ak-banner` | message while it is true; `kind closable`; `close` |
+| `ak-theme` | dark or light button; `store`; `change` |
+| `ak-status` | app version and what is missing; `src device` |
+| `ak-params` | settings form from the service's list; `src readonly`; `change error` |
+| `ak-files` | files of the user; `src readonly`; `change error` |
+| `ak-log`, `ak-event-log` | log lines; one event as it happens; `src` |
+| `ak-license` | licence key state; `src readonly` |
+| `ak-live`, `ak-ptz`, `ak-draw` | live picture, PTZ, shapes over it |
+| `ak-event-picker` | choose a camera event; `src keys` |
+
+From `ak-status` down the tags speak acapkit's routes or a camera's own addresses: check the contract in `components.md` first.
+
+**Helpers.** From `kit.js`: `get(path)`, `send(method, path, data)`, `getAllowed(path)` (falls to a lower user level), `watch(path, onEvent, onState)` (server-sent events, returns a stop function), `setFake(fn)` (answers from fake data), `toast`, `confirmDialog(question, { title, ok, cancel, danger })`, `openPopup(panel, anchor, options)`, `icon(name)` (SVG text). From `kit/core/dom.js`: `sheet(css)` (stylesheet for a shadow root), `define`, `fire`, `esc`. By attribute: `data-tip="..."`, `data-confirm="Really delete?"` (second press acts).
+
+`h(tag, props, ...kids)` and `fill(el, ...kids)`, which turn text into text nodes, are **not in the kit** but in OpenXClient's `web/js/util.js`: look for this repository's version before writing one. `get()` says "The camera did not answer", which is wrong here. OpenXClient has its own request module (`api.js`), but `setFake()` reaches only requests made through the kit.
+
+Icon names are in `components.md`. A new one is a 24 x 24 filled path in `currentColor` (the kit's are Material Design Icons) and goes into acapkit.
+
+## 5. How a page is built
+
+- `index.html` loads `theme.js` (plain script in the head: the kept theme before the first paint), `kit/design/kit.css`, `app.css` and one `<script type="module">`. No build step, framework, helper library or CDN; system fonts; inline SVG.
+- No inline script, `style=""` or `on...=""` in markup. A measured value is set from code (`el.style.setProperty`).
+- The kit sits in cascade layer `acapkit`; `app.css` wins without `!important` and holds only layout the kit lacks.
+- A page is `mount(box, { chrome, param })`. It calls `chrome({ title, icon, actions })`, fills `box`, reads, and returns `{ update, dirty, save, stop }` as needed (model: OpenXClient, `web/js/idp.js`).
+- **`stop()` ends everything**: timers, `watch()`, sockets, observers, waiting searches. After every `await` check `box.isConnected` before painting.
+- Names and answers reach the page as text (`textContent`, `h()`), never `innerHTML`. Only fixed icon strings may.
+- **States**, each reachable with fake data: loading `<ak-empty kind="loading" heading="Reading">`; empty (heading, and the button that adds the first one); error `kind="error"`, what failed, the service's sentence, "Try again"; not allowed (401, 403). New data does not wipe what is typed or replace a button under the pointer.
+- Edits in place show a bar with Discard and Save; leaving asks. A running job disables its button and keeps its dialog open until it is done.
+- Destructive: `data-confirm` or `confirmDialog(..., { danger: true })` that names the thing and what is lost. OpenXClient always asks with a dialog, focus on Cancel.
+- Keyboard: Tab reaches everything, Enter or Space acts, Escape closes the topmost, the focus ring stays visible.
+
+**A small tool window (tray)** follows XP Remote: no system title bar, the window itself is `--panel`; notches `xs` with mark and name (left) and a round close button that hides to the tray (right); a narrow column of page names; then `h1` with one grey line, the overall state as a badge, one primary button, captions with groups of strips. **Installer**: the standard WiX dialogs with two own pictures, and the text rules below. Measures for both: `components.md`.
+
+## 6. Texts
+
+- Whole plain sentences. What happened, why, what to do. No codes, jargon, exclamation marks, "please", "successfully", and no em dashes anywhere, comments included.
+- Buttons are verbs ("Save", "Add hardware"). Sentence case. "…" on a button or entry that asks more first.
+- One term per thing: "sign in", never "log in"; "Delete" for what ceases to exist, "Remove" for taking out of a list. British spelling ("licence").
+- Question: title "Delete role “Guard”?", text says what is lost, button repeats the verb. Done: "Deleted role “Guard”".
+
+From OpenXClient (1, 2) and XP Remote (3):
+1. "The service does not answer. Is it running?"
+2. "Remove its claims first: Milestone deletes no identity provider that has claims."
+3. "You can see the status. Linking, settings and renewals need administrator rights."
+
+## 7. Motion
+
+Every change a user causes is animated and shows where a thing comes from or went. Only `--t1` 120ms (press, hover), `--t2` 200ms (appears), `--t3` 320ms (a whole view), with `--ease`, `--ease-out`, `--ease-spring`. Move and fade (`transform`, `opacity`), never a size that pushes other things. Ready: `.in`, `.pop`, `.stagger`; dialogs, lists and toasts do it themselves. The tokens drop to 0.01ms under `prefers-reduced-motion` and `motion="off"`; only waiting signs keep moving.
+
+## 8. Brand
+
+Maker: Blickholm. The main logo is four hexagons set as a diamond (one on top, two in the middle, one below), white on black. Its master is an SVG from the owner in `web\brand\`, possibly not there yet; tray icon, installer, page and favicon come from it. Never redraw, recolour or reshape it, never draw a stand-in: while it is missing leave its place out and say so. Do not use the marks of OpenXClient or XP Remote.
+
+## 9. Review checklist
+
+Screenshots in dark and light first, then the code. Every "no" is a finding.
+
+1. Is every control an `ak-` tag or a kit class, none drawn by hand?
+2. Do settings and facts stand as `.row` in `.group` with a `.cap`?
+3. Does every control in a strip lie in a pocket at its end?
+4. Do title and main actions lie in notches with clean inner corners, covering no content?
+5. Is there no own border, line, shadow or gradient on a pane, strip or card?
+6. Is every state a `.badge` with the right tone, without dot, icon or fill?
+7. Does the CSS use only tokens for colours, control heights, radii and times?
+8. Does `app.css` hold only layout and restyle no kit part?
+9. Is there at most one primary button in a view, and yellow only for on, primary, focus or captions?
+10. Are loading, empty, error and not allowed all there, each shown with fake data?
+11. Does the error say what happened and what to do, with a way to try again?
+12. Are both themes readable, `--accent` and not `--fill` used for yellow text?
+13. Does it hold in `compact` and `default` density, and in a narrow window?
+14. Do long names break or end in "…" without widening their place?
+15. Can everything be reached and used by keyboard, with a visible focus ring?
+16. Has every icon button an `aria-label`, every control in a row a `label`?
+17. Does no destructive action happen on one click, and does the question name the thing?
+18. Are texts plain sentences, one term per thing, no em dash, nothing said twice?
+19. Do motions use the tokens and only move and fade?
+20. Is there no inline script, style or event attribute, nothing from another host, no foreign text through `innerHTML`?
+21. Does `stop()` end every timer, stream and observer?
+22. Is the logo the owner's file, unchanged, or left out?
+23. Is `web\kit\` untouched?
+
+## 10. Where the kit lives
+
+`web\kit\` is a copy of acapkit's `ui\` (`design`, `core`, `elements`, `components`, `fake`, `kit.js`). Never change it here, and never copy a part out to change it. What is missing or wrong is fixed in acapkit and copied again: report the exact fault. acapkit's `node tools/acap.mjs gallery` shows every part in every state.
+
+## Wizards (owner's rule)
+
+Guide the user where a task has several steps or a right order: add hardware, first set-up of a server, join a site, set up a detector. Nobody should have to find the places.
+
+- Use a wizard when the task has three or more steps, a right order, or choices that depend on earlier ones. A single setting is never a wizard.
+- Each step asks one thing, says why in one sentence, has sensible defaults, and can go back without losing what was entered.
+- The steps and where the user is are always visible. Work the system does in a step shows its progress and, when it fails, the cause and what to do; the user stays in the step and can try again.
+- The end is a summary of what will be done, then the result per item (many cameras: each with its own state). Nothing is changed before the summary is confirmed, unless the step said so.
+- Everything a wizard does can also be done and changed afterwards in the normal pages, and exists as a route (and MCP tool) without the wizard.
+- A wizard that is left can be picked up again or leaves nothing half done.
+- Built from the kit's parts and the cut out border shapes like every page; texts through the language files.

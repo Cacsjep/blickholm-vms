@@ -93,4 +93,49 @@ Decided by the owner: video, audio and archive are not always routed through the
 - **The measure is Milestone**: with plain motion detection on, its recording server runs a lot of cameras on one machine and takes very little of it. For the simple tasks (recording, motion detection) we reach that.
 - What follows for the design, to be measured and not guessed: recording never decodes (the stream is written as it comes); motion detection works on the sub stream (point 4) and does not decode every frame when key frames or a lower rate are enough; the cost of a camera is known as a number (processor, memory, disk per camera) and is part of the statistics (point 9); a test with hundreds of simulated cameras exists before the feature is called done; lists, pages and queries are built for thousands of entries from the first version.
 
+## 13. The central data model, and several sites as one system
+
+How to decide what the owner leaves to the lead: look at how the enterprise systems do it (Milestone first), take the parts that work and make life easier, leave the bad parts. The storage format, the event layer and the vision layers are the lead's to design against these notes; the owner wants one that works for enterprise use and does not care which.
+
+**The model, in the shape from day zero** (like Milestone's, one level higher):
+
+- A **site** holds servers and devices.
+- A **device** has one or more **camera sensors**; a sensor has one or more **streams**.
+- A stream is **used for** something, and the uses are chosen apart: one for live, one for recording, one for analysis (the vision layers).
+- **Recording profiles**: more than one per camera, for example one that keeps 24 hours and one that keeps much longer, each with its stream and its time.
+- A device also has **inputs**, **outputs** and a **metadata stream**; all of them are in the model from the start, not added later.
+- **Failover** is set in the page: this recording server uses that failover server, or a failover group as in Milestone. Recording servers and failover servers are seen side by side.
+
+**Several sites, one installation.** It must never feel as if multi-site was added later.
+
+- Another Blickholm management server can be added as a **child site** under a parent. Everything is then configured from one page: one tree, the local site first, the remote sites beside it.
+- **One set of users.** A child site is managed from the parent: users, roles and rights exist once, at the parent. Nobody keeps four users per site.
+- Rights reach down to the part: an administrator gives a sub-administrator one site, or one recording server of a site and not the other.
+
+**Reuse.** The byte format of Milestone's image server protocol can be used for video to the client instead of inventing one, and OpenXClient has Rust code for that side that can be taken over. Copy what works, not what hurts.
+
+## 14. The archive plays from any moment, in any codec
+
+- Recording works the same for every codec the product takes (H.264, H.265, AV1 and what comes), with long and short GOPs.
+- Playback starts at **any** time asked for: never "cannot start here because there is no key frame". The player goes back to the key frame before that moment by itself and shows the picture of the moment asked for.
+- Moving through the archive works in every way: forward and backward, fast, slow, frame by frame, jumps, across the border of two files and across a gap.
+- This is tested for each codec and with long GOPs before recording is called done; a long GOP may make a jump slower, and then the page says what it is doing (point 2), it never fails.
+
+## 15. Changes on many devices at once, and an MCP tool for everything
+
+- **Many at once.** A setting is changed on many cameras in one action: the frame rate of stream 1 on all chosen devices, a profile, a layer. Chosen by hand, by folder, by site or by model (point 16). Each device shows its own progress and result, and one that failed says why and can be tried again (points 1 and 2).
+- **MCP from day zero.** Everything a user can do in the page exists as an MCP tool from the day it is built, not later. The agent and MCP are then the last ten percent, not a second product.
+- What this asks of every route, from now on: it is described where it is defined (what it does, what it takes, what it gives, who may call it), in a form a tool list is generated from; it works without the page (no step that only the page knows); a change on many things is one call with a list and an answer per item; what must not run without a person's consent says so in the same description.
+
+## 16. Groups of users, folders of cameras
+
+- **User groups**: rights are given to a group, and a user is in one or more groups.
+- **Camera folders**: cameras lie in folders, a camera can be in several, and folders can be nested: by building (building A, building C), by site, or as the customer likes.
+- **Rights and actions go on folders**: a group may see a folder; a change is sent to a folder (point 15).
+- **Chosen by property too**: by site and by camera model, without filing them by hand, so "all cameras of this model" is a thing a right or a change can name.
+
+## 17. Wizards: the page guides
+
+Where a task has several steps or a right order, the page leads through it instead of leaving the user to find the places: add hardware, first set-up of a server, join a site, set up a detector. It should feel natural that such a wizard is there. The rules for building one are in the skill `blickdesign` ("Wizards").
+
 End of the guide.

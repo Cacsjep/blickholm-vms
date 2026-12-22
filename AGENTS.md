@@ -22,7 +22,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 - Service to service: HTTPS, both sides show their certificate. Tray app to service: the same API over a named pipe (Windows) or a Unix socket (Linux), no open port.
 - A recording server joins in two steps: type the management server's address in its tray app, accept the registration once on the management server, which then remembers the certificate.
 - Names: `Blickholm VMS` (what a person reads), `blickholm-vms` (repository), `bh-` (prefix of every crate), `BH_` (environment variables).
-- **Maker and mark.** The product is made by Blickholm (`https://blickholm.com/`, "Software for AXIS & Milestone"). The main logo is four hexagons set as a diamond (one on top, two in the middle, one below), white on black. Its master file belongs in `web\brand\` as an SVG from the owner and is **not in the tree yet**: until it is, nothing draws a stand-in. Tray icon, installer, page and favicon are made from that one file; an agent never redraws or recolours it.
+- **Maker and mark.** The product is made by Blickholm (`https://blickholm.com/`, "Software for AXIS & Milestone"). The main logo is four hexagons set as a diamond (one on top, two in the middle, one below), white on black. Its master files are in `web\brand\` (`blickholm-diamond-white.svg`, `favicon.svg` on black). Tray icon, installer, page and favicon are made from them; an agent never redraws or recolours it.
 
 ---
 
