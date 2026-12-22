@@ -21,6 +21,19 @@ fn not_set() -> ApiError {
     )
 }
 
+pub(super) fn address_not_ipv4(given: &str) -> ApiError {
+    let given: String = given.chars().take(100).collect();
+    ApiError::new(
+        "management.address_not_ipv4",
+        format!(
+            "{given:?} is not an IPv4 address with a port, and servers are not addressed by \
+             name: enter the IPv4 address and the port of the management server in the tray app \
+             of this recording server, such as 192.0.2.10:7443."
+        ),
+    )
+    .with("given", given)
+}
+
 pub(super) fn refused(target: &Target, registration: &Registration) -> ApiError {
     let (address, name) = (&target.address, registration.name.as_str());
     ApiError::new(
@@ -178,10 +191,11 @@ mod tests {
     fn every_problem_has_a_code_and_a_sentence_that_says_what_to_do() {
         let every = [
             not_set(),
+            address_not_ipv4("vms.example:7443"),
             refused(&target(), &registration(RegistrationState::Rejected)),
             other_certificate(&target(), &fingerprint("cd")),
-            other_address(&target(), "new.example:7443"),
-            not_management("vms.example:7443", "it is a recording server"),
+            other_address(&target(), "192.0.2.11:7443"),
+            not_management("192.0.2.10:7443", "it is a recording server"),
         ];
         for problem in every {
             assert!(is_code(&problem.code), "{problem:?}");
@@ -207,16 +221,16 @@ mod tests {
 
     #[test]
     fn a_failed_contact_keeps_its_cause() {
-        let why = contact("vms.example:7443", &unreachable());
+        let why = contact("192.0.2.10:7443", &unreachable());
         assert_eq!(why.code, "client.unreachable");
-        assert_eq!(why.values["address"], "vms.example:7443");
+        assert_eq!(why.values["address"], "192.0.2.10:7443");
         assert!(why.error.contains("refused by the test"), "{}", why.error);
 
         let page = ClientError::Refused {
             status: 404,
             error: ApiError::new("", "it gave no reason."),
         };
-        let why = contact("vms.example:80", &page);
+        let why = contact("192.0.2.10:80", &page);
         assert_eq!(why.code, "management.not_a_management_server");
         assert!(why.error.contains("404"), "{}", why.error);
     }

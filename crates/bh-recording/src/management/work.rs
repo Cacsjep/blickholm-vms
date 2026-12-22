@@ -48,7 +48,7 @@ pub(super) async fn keep(shared: Shared, pauses: Pauses) {
         problem::report(shared.node.health(), &link);
         let next = async {
             sleep(link.pause(&pauses)).await;
-            match &link.target {
+            match link.to_ask() {
                 Some(target) => Some((target, ask(&shared.node, target).await)),
                 None => None,
             }
@@ -99,7 +99,7 @@ mod tests {
     use bh_node::PartState;
 
     use super::super::LinkState;
-    use super::super::testing::{Fake, Linked, soon};
+    use super::super::testing::{Fake, Linked, fast, fingerprint, soon};
     use super::*;
 
     #[tokio::test]
@@ -174,6 +174,15 @@ mod tests {
         assert_eq!(view.why.unwrap().values["shown"], shown.to_string());
         assert_ne!(view.fingerprint.unwrap(), shown);
         linked.part_has("management.other_certificate").await;
+    }
+
+    #[tokio::test]
+    async fn a_host_name_in_the_settings_is_shown_as_the_reason() {
+        let linked = Linked::with(fast());
+        linked
+            .remember_at("vms.example:7443", &fingerprint("ab"))
+            .await;
+        linked.part_has("management.address_not_ipv4").await;
     }
 
     #[tokio::test]

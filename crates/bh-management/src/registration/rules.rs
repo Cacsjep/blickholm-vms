@@ -1,6 +1,8 @@
 //! What a registration becomes and why a server is turned away: plain functions over the types of
 //! `bh-model`, without the database.
 
+use std::net::IpAddr;
+
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::ServerId;
@@ -23,6 +25,27 @@ pub(super) fn check_version(version: &str) -> Result<(), ApiError> {
          without spaces."
     );
     Err(ApiError::new("registration.version_invalid", sentence).with("given", given))
+}
+
+/// The address to store for a server: the IPv4 address its request came from, with the port it
+/// says it listens on. What it says about its own host does not count.
+pub(super) fn seen_address(from: Option<IpAddr>, reported: &str) -> Result<String, ApiError> {
+    match from.map(|address| address.to_canonical()) {
+        Some(IpAddr::V4(address)) => {
+            // `bh-model` has checked that there is a port, and checks the result again.
+            let port = reported.rsplit_once(':').map_or("", |(_, port)| port);
+            Ok(format!("{address}:{port}"))
+        }
+        other => {
+            let from = other.map_or_else(|| "this computer".to_owned(), |ip| ip.to_string());
+            let sentence = format!(
+                "The registration came from {from}, which is not an IPv4 address, and recording \
+                 servers are reached by IPv4 only: enter the IPv4 address of the management \
+                 server in the tray app of the recording server."
+            );
+            Err(ApiError::new("registration.not_ipv4", sentence).with("from", from))
+        }
+    }
 }
 
 pub(super) fn created(
@@ -160,6 +183,24 @@ mod tests {
     }
 
     #[test]
+    fn the_address_is_where_the_request_came_from_with_the_reported_port() {
+        let seen = |from: &str, reported| seen_address(Some(from.parse().unwrap()), reported);
+        for (from, reported) in [
+            ("192.0.2.7", "198.51.100.1:7444"),
+            ("192.0.2.7", "rec-01:7444"),
+            ("192.0.2.7", "[2001:db8::1]:7444"),
+            ("::ffff:192.0.2.7", "192.0.2.7:7444"),
+        ] {
+            let expected = Ok("192.0.2.7:7444".to_owned());
+            assert_eq!(seen(from, reported), expected, "{from} {reported}");
+        }
+        let refusal = seen("2001:db8::1", "192.0.2.7:7444").unwrap_err();
+        assert_eq!(refusal.code, "registration.not_ipv4");
+        assert_eq!(refusal.values["from"], "2001:db8::1");
+        assert!(seen_address(None, "192.0.2.7:7444").is_err());
+    }
+
+    #[test]
     fn a_new_registration_is_pending_with_the_certificate_that_was_shown() {
         let request = request("rec-01.vms.example", RecordingRole::Active, "0.1.0");
         assert_eq!(
@@ -238,6 +279,7 @@ mod tests {
             not_found(&id()),
             too_many(3),
             check_version("").unwrap_err(),
+            seen_address(None, "192.0.2.7:7444").unwrap_err(),
             admit(None, &shown).unwrap_err(),
             admit(Some(registration(RegistrationState::Pending)), &shown).unwrap_err(),
             admit(Some(registration(RegistrationState::Rejected)), &shown).unwrap_err(),

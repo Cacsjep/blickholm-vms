@@ -13,6 +13,7 @@ use bh_model::registration::{Decision, Registration, RegistrationRequest};
 use bh_node::{Node, Service};
 
 use crate::database::Database;
+use crate::session;
 use crate::with;
 use queue::Queue;
 
@@ -87,8 +88,12 @@ impl Registrations {
 
 async fn post(this: Registrations, request: Request) -> Result<Response, Response> {
     let shown = shown(&request)?;
-    let wanted: RegistrationRequest = request.json()?;
-    rules::check_version(wanted.version()).map_err(|why| Response::from_error(400, why))?;
+    let said: RegistrationRequest = request.json()?;
+    rules::check_version(said.version()).map_err(|why| Response::from_error(400, why))?;
+    let address = rules::seen_address(session::address(request.caller()), said.address())
+        .map_err(|why| Response::from_error(400, why))?;
+    let version = said.version().to_owned();
+    let wanted = RegistrationRequest::new(said.name().clone(), said.role(), address, version)?;
 
     // A waiting server asks again and again. While nothing changes, that needs no turn.
     let known = steps::find(&this.database.get()?, &shown).await?;

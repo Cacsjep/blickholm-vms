@@ -30,7 +30,7 @@ pub(super) fn fingerprint(pair: &str) -> Fingerprint {
 
 pub(super) fn target() -> Target {
     Target {
-        address: "vms.example:7443".to_owned(),
+        address: "192.0.2.10:7443".to_owned(),
         fingerprint: fingerprint("ab"),
     }
 }
@@ -40,7 +40,7 @@ pub(super) fn registration(state: RegistrationState) -> Registration {
         id: ServerId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
         name: HostName::parse("rec.vms.example").unwrap(),
         role: RecordingRole::Active,
-        address: "rec.vms.example:7444".to_owned(),
+        address: "192.0.2.20:7444".to_owned(),
         version: "1.2.3".to_owned(),
         fingerprint: fingerprint("ef"),
         state,
@@ -289,9 +289,13 @@ impl Linked {
 
     /// Only in the settings.
     pub(super) async fn remember(&self, fake: &Fake) {
+        self.remember_at(&fake.address, &fake.fingerprint).await;
+    }
+
+    pub(super) async fn remember_at(&self, address: &str, fingerprint: &Fingerprint) {
         let management = Management {
-            address: fake.address.clone(),
-            fingerprint: Some(fake.fingerprint.clone()),
+            address: address.to_owned(),
+            fingerprint: Some(fingerprint.clone()),
         };
         self.shared
             .node

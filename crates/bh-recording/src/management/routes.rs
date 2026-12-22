@@ -8,7 +8,7 @@ use bh_node::settings_refused;
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 
-use super::{LinkState, LinkView, Shared, Target, problem, work};
+use super::{LinkState, LinkView, Shared, Target, check_address, problem, work};
 
 const PATH: &str = "/local/management";
 /// How long a change waits for the first word on the registration. After it the answer says that
@@ -19,7 +19,7 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManagementChange {
-    /// `host:port`.
+    /// The IPv4 address and the port, such as `192.0.2.10:7443`.
     pub address: String,
     /// The confirmation that a management server at another address, or with another certificate
     /// than the remembered one, takes the place of the current one.
@@ -79,18 +79,14 @@ async fn put(shared: Shared, request: Request) -> Result<Response, Response> {
 async fn set(shared: &Shared, wanted: &ManagementChange) -> Result<LinkView, Response> {
     let node = &shared.node;
     let address = wanted.address.trim().to_owned();
-    let mut settings = node.settings();
+    check_address(&address).map_err(|problem| Response::from_error(400, problem))?;
     // Replacing needs a confirmation only where there is something to replace.
-    let current = Target::of(&settings).filter(|_| !wanted.replace);
-    settings.management = Some(Management {
-        address: address.clone(),
-        fingerprint: None,
-    });
-    settings
-        .check(node.kind())
-        .map_err(|problem| settings_refused(&problem))?;
+    let current = Target::of(&node.settings()).filter(|_| !wanted.replace);
+    // A host name from before has to give way to an address; the certificate below still tells
+    // whether it is the same server.
     if let Some(current) = &current
-        && !current.address.eq_ignore_ascii_case(&address)
+        && check_address(&current.address).is_ok()
+        && current.address != address
     {
         let problem = problem::other_address(current, &address);
         return Err(Response::from_error(409, problem));
@@ -99,10 +95,11 @@ async fn set(shared: &Shared, wanted: &ManagementChange) -> Result<LinkView, Res
     let shown = work::contact(node, &address)
         .await
         .map_err(|problem| Response::from_error(502, problem))?;
-    if let Some(current) = &current
+    if let Some(current) = current
         && current.fingerprint != shown
     {
-        let problem = problem::other_certificate(current, &shown);
+        let asked = Target { address, ..current };
+        let problem = problem::other_certificate(&asked, &shown);
         return Err(Response::from_error(409, problem));
     }
 
@@ -208,9 +205,11 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_address_is_400_and_a_failed_contact_502_and_nothing_is_saved() {
         let linked = Linked::with(fast());
-        let (status, problem) = refusal(&linked, "vms.example").await;
-        assert_eq!(status, 400);
-        assert_eq!(problem.code, "settings.bad_management_address");
+        for wrong in ["vms.example:7443", "[2001:db8::1]:7443", "192.0.2.10"] {
+            let (status, problem) = refusal(&linked, wrong).await;
+            assert_eq!(status, 400);
+            assert_eq!(problem.code, "management.address_not_ipv4");
+        }
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let closed = listener.local_addr().unwrap().to_string();
@@ -244,6 +243,23 @@ mod tests {
         let view = view.unwrap();
         assert_eq!(view.address.as_ref(), Some(&new.address));
         assert_eq!(view.fingerprint.as_ref(), Some(&new.fingerprint));
+    }
+
+    #[tokio::test]
+    async fn an_address_takes_the_place_of_a_host_name_of_the_same_server() {
+        let fake = Fake::start(ServiceKind::Management).await;
+        let other = Fake::start(ServiceKind::Management).await;
+        let linked = Linked::with(fast());
+        linked
+            .remember_at("vms.example:7443", &fake.fingerprint)
+            .await;
+        let (status, problem) = refusal(&linked, &other.address).await;
+        assert_eq!(status, 409);
+        assert_eq!(problem.code, "management.other_certificate");
+        assert_eq!(problem.values["address"], other.address);
+
+        let view = soon(set(&linked.shared, &change(&fake.address, false))).await;
+        assert_eq!(view.unwrap().state, LinkState::Pending);
     }
 
     #[tokio::test]
@@ -298,10 +314,14 @@ mod tests {
     #[test]
     fn replace_is_left_out_or_said() {
         let read = |json| serde_json::from_str::<ManagementChange>(json);
-        let plain = read(r#"{"address":"vms.example:7443"}"#).unwrap();
-        assert_eq!(plain, change("vms.example:7443", false));
-        assert!(read(r#"{"address":"a:1","replace":true}"#).unwrap().replace);
-        assert!(read(r#"{"address":"a:1","force":true}"#).is_err());
+        let plain = read(r#"{"address":"192.0.2.10:7443"}"#).unwrap();
+        assert_eq!(plain, change("192.0.2.10:7443", false));
+        assert!(
+            read(r#"{"address":"192.0.2.10:1","replace":true}"#)
+                .unwrap()
+                .replace
+        );
+        assert!(read(r#"{"address":"192.0.2.10:1","force":true}"#).is_err());
     }
 
     #[tokio::test]

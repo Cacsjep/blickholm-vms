@@ -5,7 +5,8 @@
 //!
 //! A service builds one [`Router`] and hands it to [`serve_https`] and [`serve_local`]. Who may
 //! call a route is declared with the route ([`Access`]) and checked in one place, before the
-//! handler runs.
+//! handler runs. In a debug build only, `BH_TEST_LOCAL_ADMIN=1` at the start of [`serve_local`]
+//! makes every local caller an administrator, for automatic tests; a release build has no such code.
 
 mod access;
 mod adapter;

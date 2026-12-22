@@ -119,6 +119,15 @@ pub async fn serve_local(
             name: name.clone(),
             reason,
         })?;
+    #[cfg(debug_assertions)]
+    let test_admin = local_admin(std::env::var_os("BH_TEST_LOCAL_ADMIN").as_deref(), false);
+    #[cfg(debug_assertions)]
+    if test_admin {
+        bh_log::warn!(
+            "BH_TEST_LOCAL_ADMIN is set, a setting of test builds: every local caller of {name} \
+             counts as an administrator."
+        );
+    }
     let mut connections = Connections::new();
     let mut stop = pin!(stop);
     loop {
@@ -132,7 +141,13 @@ pub async fn serve_local(
         };
         match accepted {
             Ok(stream) => {
-                let local = identified(stream, Arc::clone(&router), connections.stopping());
+                let local = identified(
+                    stream,
+                    Arc::clone(&router),
+                    connections.stopping(),
+                    #[cfg(debug_assertions)]
+                    test_admin,
+                );
                 connections.add(room, local);
             }
             Err(error) => {
@@ -217,14 +232,26 @@ async fn secured(
     }
 }
 
+/// Whether a local caller counts as an administrator, given the value of `BH_TEST_LOCAL_ADMIN`
+/// and what the system says about the caller. Only test builds have it.
+#[cfg(debug_assertions)]
+fn local_admin(variable: Option<&std::ffi::OsStr>, real: bool) -> bool {
+    real || variable.is_some_and(|value| value == "1")
+}
+
 /// One local connection from the question who it is to its end.
 async fn identified(
     stream: system::ServerStream,
     router: Arc<Router>,
     stopping: watch::Receiver<bool>,
+    #[cfg(debug_assertions)] test_admin: bool,
 ) {
     match system::caller_is_admin(&stream).await {
-        Ok(admin) => connection(stream, Caller::Local { admin }, router, stopping).await,
+        Ok(admin) => {
+            #[cfg(debug_assertions)]
+            let admin = test_admin || admin;
+            connection(stream, Caller::Local { admin }, router, stopping).await;
+        }
         Err(error) => bh_log::debug!("A local connection sent nothing: {error}"),
     }
 }
@@ -371,4 +398,20 @@ async fn accept<'a>(
         query,
         user,
     })
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::local_admin;
+
+    #[test]
+    fn a_test_build_can_count_every_local_caller_as_administrator() {
+        assert!(local_admin(Some(OsStr::new("1")), false));
+        for unset in [None, Some(OsStr::new("")), Some(OsStr::new("0"))] {
+            assert!(!local_admin(unset, false), "{unset:?}");
+            assert!(local_admin(unset, true), "{unset:?}");
+        }
+    }
 }

@@ -8,6 +8,7 @@ mod routes;
 mod testing;
 mod work;
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -35,7 +36,8 @@ pub enum LinkState {
     Accepted,
     /// Somebody rejected this server there.
     Refused,
-    /// It did not answer, or could not take the registration.
+    /// It did not answer, could not take the registration, or its address in the settings is not
+    /// one that is contacted.
     Unreachable,
     /// Something answers at its address with another certificate than the remembered one.
     OtherCertificate,
@@ -80,6 +82,20 @@ impl Target {
     }
 }
 
+/// Servers are addressed by IPv4 address and port, never by a name: `192.0.2.10:7443`.
+fn check_address(address: &str) -> Result<(), ApiError> {
+    let valid = address.split_once(':').is_some_and(|(host, port)| {
+        // The number parser alone would take a leading `+`.
+        let digits = port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit());
+        host.parse::<Ipv4Addr>().is_ok() && digits && matches!(port.parse::<u16>(), Ok(1..))
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err(problem::address_not_ipv4(address))
+    }
+}
+
 /// How long the link rests before the management server is asked again.
 #[derive(Debug, Clone, Copy)]
 struct Pauses {
@@ -116,18 +132,29 @@ struct Link {
 
 impl Link {
     fn new(target: Option<Target>, now: u64) -> Self {
-        let state = match target {
-            Some(_) => LinkState::Contacting,
-            None => LinkState::None,
+        let (state, why) = match &target {
+            Some(target) => match check_address(&target.address) {
+                Ok(()) => (LinkState::Contacting, None),
+                // A settings file from before, or one changed by hand.
+                Err(why) => (LinkState::Unreachable, Some(why)),
+            },
+            None => (LinkState::None, None),
         };
         Self {
             target,
             state,
             since: now,
             registration: None,
-            why: None,
+            why,
             failures: 0,
         }
+    }
+
+    /// The management server to ask, unless there is none or its address is not valid.
+    fn to_ask(&self) -> Option<&Target> {
+        self.target
+            .as_ref()
+            .filter(|target| check_address(&target.address).is_ok())
     }
 
     /// Takes what came of asking `asked`. When that is no longer the management server of this
@@ -165,10 +192,13 @@ impl Link {
 
     /// How long to wait before the next question.
     fn pause(&self, pauses: &Pauses) -> Duration {
+        if self.to_ask().is_none() {
+            // This only looks at the settings again.
+            return pauses.settled;
+        }
         match self.state {
             LinkState::Contacting => Duration::ZERO,
             LinkState::Pending => pauses.pending,
-            // Without a management server this only looks at the settings again.
             LinkState::None
             | LinkState::Accepted
             | LinkState::Refused
@@ -329,7 +359,7 @@ mod tests {
     #[test]
     fn an_answer_of_a_former_management_server_changes_nothing() {
         let former = Target {
-            address: "old.example:7443".to_owned(),
+            address: "192.0.2.11:7443".to_owned(),
             ..target()
         };
         for current in [Some(target()), None] {
@@ -339,6 +369,49 @@ mod tests {
             link.answered(&former, Ok(accepted), 1);
             assert_eq!(link.view(), before);
         }
+    }
+
+    #[test]
+    fn only_an_ipv4_address_with_a_port_is_an_address() {
+        for good in ["192.0.2.10:7443", "127.0.0.1:1", "198.51.100.7:65535"] {
+            assert_eq!(check_address(good), Ok(()), "{good}");
+        }
+        for bad in [
+            "",
+            "192.0.2.10",
+            "192.0.2.10:",
+            "192.0.2.10:0",
+            "192.0.2.10:65536",
+            "192.0.2.10:+80",
+            "192.0.2.10:7443/",
+            "192.0.2:7443",
+            "192.0.2.256:7443",
+            " 192.0.2.10:7443",
+            "vms.example:7443",
+            "localhost:7443",
+            "[2001:db8::1]:7443",
+            "2001:db8::1",
+            "https://192.0.2.10:7443",
+        ] {
+            let problem = check_address(bad).unwrap_err();
+            assert_eq!(problem.code, "management.address_not_ipv4", "{bad}");
+            assert_eq!(problem.values["given"], bad);
+        }
+    }
+
+    #[test]
+    fn a_host_name_in_the_settings_is_never_asked() {
+        let named = Target {
+            address: "vms.example:7443".to_owned(),
+            ..target()
+        };
+        let link = Link::new(Some(named), 0);
+        assert_eq!(link.state, LinkState::Unreachable);
+        assert_eq!(link.to_ask(), None);
+        assert_eq!(link.pause(&Pauses::default()), Pauses::default().settled);
+        let view = link.view();
+        assert_eq!(view.address.unwrap(), "vms.example:7443");
+        assert_eq!(view.why.unwrap().code, "management.address_not_ipv4");
     }
 
     #[test]

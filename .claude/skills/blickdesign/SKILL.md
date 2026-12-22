@@ -259,3 +259,18 @@ How a date, a time or a number is written follows the **region** of the user's s
 - One place formats: `web\js\lang.js`. It builds the `Intl` locale from the chosen language and the system's region (`navigator.language`, in the tray the region the tray program reports): English on an Austrian system is `en-AT`, so 24 hours. No component calls `Intl` or formats by hand.
 - A service never formats for a person: it sends times as numbers or ISO text in UTC, and the page shows them in the user's time zone, saying the zone where it matters (recordings, events).
 - The gallery has a way to set the region, so 12 and 24 hours are both seen.
+
+## What this product's pages never have (owner's rules)
+
+- **No fingerprint of a certificate anywhere in the UI**: not in the tray, not in lists, not in details. Trust is decided by accepting a server by its name and address.
+- **No chips or badges in a tree.** A tree is icon and name. **State in a tree is the colour of the node's icon and a hover tooltip** that says the state and its cause in a short sentence; a group takes the most urgent state of its children. No dot, no number. Badges belong in lists and detail views.
+- **No icon rail at the left** (OpenXClient has one, this product does not). The tree is the navigation; the mark and the product name stand above it.
+- **No set-up code and no extra step** where the technician is at the system anyway.
+
+## The tree of the system (owner's rules)
+
+- Levels: system, site, servers (management, recording, failover), then under a recording server its **devices** (the hardware) and under a device its **cameras** (the sensors), and beside them a device's inputs and outputs when they exist.
+- **Streams are never shown in the tree**: that is one level too many. Streams, their uses and the recording profiles are in the detail view of the camera.
+- Every kind has an icon of its own in one family, in the kit's style: the servers share one base shape; a device (the hardware box) and a camera (a CCTV camera) are told apart at 16 px without colour.
+- State is the icon's colour and a hover tooltip (see "What this product's pages never have").
+- Built for thousands of nodes: children load when a node is opened, a long level is searched and scrolled, never rendered whole.

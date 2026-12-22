@@ -185,6 +185,8 @@ async fn a_recording_server_joins_and_is_taken_away_again() {
         let first = peer.ask(&request("rec-01.vms.example", "0.1.0")).await;
         assert_eq!(first.state, RegistrationState::Pending);
         assert_eq!(first.fingerprint, peer.node.fingerprint());
+        // Where the request came from, not the 192.0.2.7 that the server said.
+        assert_eq!(first.address, "127.0.0.1:7444");
         let again = peer.ask(&request("rec-01.vms.example", "0.1.0")).await;
         assert_eq!(again, first);
         assert_eq!(peer.get(own).await.unwrap(), first);

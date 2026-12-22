@@ -153,4 +153,14 @@ Where a task has several steps or a right order, the page leads through it inste
 - A fresh management server needs no set-up code: the first administrator is created in the web page right after installation.
 - Everything in the web page can be tested without a person at the computer (a browser driven by a script, the command-line tool, a database made for the run).
 
+## 20. Addresses are IPv4, the UI stays plain
+
+- **Servers are addressed by IPv4 address, never by host name**: what a technician types, what a server remembers of another, what the page shows. A name is only the display name of a server. The management server takes a recording server's address from the connection itself.
+- **Never in the UI**: a certificate fingerprint; chips in a tree; an icon rail at the left; a set-up code. (The skill `blickdesign` holds these with the other UI rules: icon switches for theme and language, dates by region, wizards.)
+- **Servers work in UTC**; the page shows times in the user's zone and in the format of the user's region.
+
+## 21. The recording servers page becomes a status overview
+
+For later: the page of the recording servers, today a list to accept and remove them, becomes a real overview of their state, as OpenXClient has one for its servers: per server at a glance whether it is well, its load, storage and how far the archive reaches, its cameras and what is wrong, its failover. It grows out of the list that exists (same page, same rows), fed by the statistics of point 9. Before building it, look at OpenXClient's status views and take their structure.
+
 End of the guide.
