@@ -63,4 +63,21 @@ Code signing of the installers and programs is set aside until the product is ne
 - **Our own RTSP client**, not a ready-made crate: it must hold connections ready without playing, pause and play, ask for key frames, carry encrypted video and give every error its code. It is tested against broken and hostile input. The RTSP part is built just before the ONVIF driver, which stays the first real driver.
 - The test camera the owner lends is an Axis; its address and login are given at run time only.
 
+## 29. Answers to the later design questions (22 December 2026)
+
+- **Tokens live at most about an hour.** The permission a recording server accepts without asking back is short; a cut-off recording server serves the people already signed in for that long. A cut-off child site keeps signing its own operators in from its copy of the users (lead's proposal, not objected to: up to 30 days).
+- **Users**: our own first, later sign-in through the company's identity system (OpenID Connect).
+- **An update file is signed with a key of our own** and refused otherwise; built with central update. This is not the code signing of point 26.
+- **Child sites**: a change made at the parent while the site is away is refused with the reason. One level of sites under a parent first.
+- **Privacy mask**: the camera masks where it can. Where it cannot, the mask is applied when the video is shown and analysed, there is a right "see without mask", and without it no unmasked stream leaves the server.
+- **Failover: the recordings come back.** When the recording server returns, it asks the failover server, and what was recorded there is filled back into its own archive; then the failover server frees its copy. The page shows the backfill and playback works throughout. The older archive of a failed server is away until it returns.
+- **No licence check in the product for now.** The business model is open (device licences later, or paid enterprise support in the way of Red Hat). The repository stays public.
+- **A failing management server is not ours to solve**: that is left to the platform (virtual machines, a load balancer, a hot standby outside the product). The management server restarts cleanly and recording servers carry on without it.
+- **No defaults node and no default recording profile.** A newly added camera gets the default storage of its recording server (one storage is marked default where there are several), and that is all. **Rules decide what happens with a camera**: recording is something a rule starts. The system comes with a global rule "when motion is detected on any camera, record that camera", which a person can change.
+- **At a power cut** anything under 30 seconds of loss is fine.
+- **The recording server's clock counts.** The camera's own clock time is not stored with the recording: it is often wrong and not needed. (The stream's own frame spacing is used for smooth timing; a driver reads the camera's clock only where a function needs it at that moment.)
+- **The server may decode single pictures**, and nothing is decoded twice: a picture comes from the frames a vision layer decodes anyway; only where nothing decodes, one key frame is decoded on request. A stream is decoded once on a server and shared.
+- **The word is "vision layer".**
+- **Drivers are ours and ship with the product's updates.** No mechanism for drivers by other people; nobody else comes into the project. What is wanted is a framework of building blocks that makes writing a driver easy for us, without reinventing the wheel each time. Not overcomplicated.
+
 End of the guide.
