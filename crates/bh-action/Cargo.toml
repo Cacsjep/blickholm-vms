@@ -1,0 +1,22 @@
+[package]
+name = "bh-action"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 2
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-model = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# The tests only: the crate itself starts no task and needs no runtime.
+tokio = { workspace = true, features = ["macros", "rt"] }
