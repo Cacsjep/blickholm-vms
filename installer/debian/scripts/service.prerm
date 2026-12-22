@@ -1,0 +1,25 @@
+#!/bin/sh
+# @PACKAGE@: at an update the service runs on until postinst starts the new program.
+set -e
+
+[ "$1" = remove ] || exit 0
+
+service=@SERVICE@
+menu=/usr/share/applications/@PACKAGE@.desktop
+autostart=/etc/xdg/autostart/@PACKAGE@.desktop
+
+if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop "blickholm-$service.service"
+fi
+
+if [ "$(readlink "$autostart" 2>/dev/null)" = "$menu" ]; then
+    rm -f "$autostart"
+fi
+
+# A purge comes after the files of every package are gone, also those of the shared one. It needs
+# bh-setup, so a copy waits for it, in a folder that only root can write to.
+kept=/var/lib/blickholm-vms/purge-@PACKAGE@
+if ! install -D -m 0700 /usr/lib/blickholm-vms/bh-setup "$kept"; then
+    rm -f "$kept"
+    echo "@PACKAGE@: no copy of bh-setup could be kept: a later purge leaves the database." >&2
+fi

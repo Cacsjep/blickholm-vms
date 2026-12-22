@@ -1,0 +1,17 @@
+#!/bin/sh
+# @PACKAGE@: the account of the services and the group of the people who may administer them.
+set -e
+
+[ "$1" = configure ] || exit 0
+
+if ! getent group blickholm >/dev/null; then
+    addgroup --quiet --system blickholm
+fi
+if ! getent passwd blickholm-vms >/dev/null; then
+    adduser --quiet --system --ingroup blickholm --no-create-home --home /nonexistent blickholm-vms
+fi
+
+if [ -z "$2" ]; then
+    echo "Blickholm VMS: the tray app and bh-ctl without sudo are for the group blickholm:"
+    echo "  sudo usermod -aG blickholm ${SUDO_USER:-<user>}   (then sign out and in again)"
+fi

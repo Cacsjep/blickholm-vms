@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The windows of an installed product (repair, remove, what happens to the data) and the two at the end. Each says
+     what happened and what to do next. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- Kept is the default, and what an unattended removal does when it says nothing. -->
+    <SetProperty Action="KeepDataByDefault" Id="BH_REMOVE_DATA" Value="0" Sequence="ui" After="CostFinalize"
+                 Condition="BH_REMOVE_DATA &lt;&gt; &quot;1&quot;" />
+    <!-- The bundle says where the log is; started alone, Windows Installer does. -->
+    <SetProperty Action="FindLog" Id="BH_LOG" Value="[MsiLogFileLocation]" Sequence="ui" After="KeepDataByDefault"
+                 Condition="NOT BH_LOG" />
+    <CustomAction Id="OpenLog" Directory="WindowsFolder" Return="asyncNoWait"
+                  ExeCommand="&quot;[WindowsFolder]notepad.exe&quot; &quot;[BH_LOG]&quot;" />
+
+    <!-- The page of the management server, for a first installation: there the administrator is created. -->
+    <Property Id="BH_OPEN_PAGE" Value="1" />
+    <Property Id="BH_PAGE_PORT" Value="7443" />
+    <SetProperty Action="ReadPagePort" Id="BH_PAGE_PORT" Value="[BH_PORT_MANAGEMENT]" Sequence="ui" After="FindLog"
+                 Condition="BH_PORT_MANAGEMENT" />
+    <CustomAction Id="OpenPage" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixUnelevatedShellExec"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+
+    <UI>
+      <Dialog Id="MaintainDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.MaintainTitle)" />
+        <Control Id="Repair" Type="PushButton" X="20" Y="62" Width="90" Height="17" ElevationShield="yes" Text="!(loc.RepairButton)">
+          <Publish Property="WixUI_InstallMode" Value="Repair" />
+          <Publish Property="BH_MODE" Value="repair" />
+          <Publish Event="ReinstallMode" Value="ecmus" />
+          <Publish Event="Reinstall" Value="All" />
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition="OutOfDiskSpace = 1" />
+          <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
+        </Control>
+        <Control Id="RepairText" Type="Text" X="20" Y="83" Width="330" Height="34" NoPrefix="yes" Text="!(loc.RepairText)" />
+        <Control Id="Remove" Type="PushButton" X="20" Y="130" Width="90" Height="17" Text="!(loc.RemoveNextButton)">
+          <Publish Event="NewDialog" Value="RemoveDlg" />
+        </Control>
+        <Control Id="RemoveText" Type="Text" X="20" Y="151" Width="330" Height="34" NoPrefix="yes" Text="!(loc.RemoveText)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- Asked once. Removing the data takes a choice and then the button, never one click. -->
+      <Dialog Id="RemoveDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.RemoveTitle)" />
+        <Control Id="Question" Type="Text" X="20" Y="54" Width="330" Height="14" NoPrefix="yes" Text="!(loc.RemoveQuestion)" />
+        <Control Id="Choice" Type="RadioButtonGroup" X="20" Y="74" Width="330" Height="116" Property="BH_REMOVE_DATA">
+          <RadioButtonGroup Property="BH_REMOVE_DATA">
+            <RadioButton Value="0" X="0" Y="0" Width="330" Height="54" Text="!(loc.KeepData)" />
+            <RadioButton Value="1" X="0" Y="60" Width="330" Height="54" Text="!(loc.RemoveData)" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="Warning" Type="Text" X="20" Y="198" Width="330" Height="30" NoPrefix="yes" Text="!(loc.RemoveWarning)" Hidden="yes"
+                 ShowCondition="BH_REMOVE_DATA = &quot;1&quot;"
+                 HideCondition="BH_REMOVE_DATA &lt;&gt; &quot;1&quot;" />
+        <Control Id="Back" Type="PushButton" X="154" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="MaintainDlg" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="220" Y="243" Width="76" Height="17" ElevationShield="yes" Text="!(loc.RemoveButton)">
+          <Publish Property="WixUI_InstallMode" Value="Remove" />
+          <Publish Property="BH_MODE" Value="remove" />
+          <Publish Event="Remove" Value="All" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="DoneDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.DoneTitle)" />
+        <Control Id="Installed" Type="Text" X="20" Y="56" Width="330" Height="14" NoPrefix="yes" Text="!(loc.DoneInstalled)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;install&quot;" />
+        <Control Id="NextManagement" Type="Text" X="20" Y="76" Width="330" Height="44" NoPrefix="yes" Text="!(loc.NextManagement)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;install&quot; AND BH_UI_MANAGEMENT" />
+        <Control Id="NextRecording" Type="Text" X="20" Y="124" Width="330" Height="54" NoPrefix="yes" Text="!(loc.NextRecording)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;install&quot; AND (BH_UI_RECORDING OR BH_UI_FAILOVER)" />
+        <Control Id="Updated" Type="Text" X="20" Y="56" Width="330" Height="60" NoPrefix="yes" Text="!(loc.DoneUpdated)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;update&quot;" />
+        <Control Id="Repaired" Type="Text" X="20" Y="56" Width="330" Height="60" NoPrefix="yes" Text="!(loc.DoneRepaired)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;repair&quot;" />
+        <Control Id="RemovedKept" Type="Text" X="20" Y="56" Width="330" Height="80" NoPrefix="yes" Text="!(loc.DoneRemovedKept)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;remove&quot; AND BH_REMOVE_DATA &lt;&gt; &quot;1&quot;" />
+        <Control Id="RemovedAll" Type="Text" X="20" Y="56" Width="330" Height="80" NoPrefix="yes" Text="!(loc.DoneRemovedAll)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;remove&quot; AND BH_REMOVE_DATA = &quot;1&quot;" />
+        <!-- Not offered over kept data: its port may be another one. -->
+        <Control Id="OpenPage" Type="CheckBox" X="20" Y="190" Width="330" Height="16" Property="BH_OPEN_PAGE" CheckBoxValue="1"
+                 Text="!(loc.OpenPage)" Hidden="yes"
+                 ShowCondition="BH_MODE = &quot;install&quot; AND BH_UI_MANAGEMENT AND NOT BH_HAD_MANAGEMENT" />
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIFinish)">
+          <Publish Property="WixUnelevatedShellExecTarget" Value="[StartupFolder]Blickholm VMS Management Server.lnk" Condition="BH_MODE &lt;&gt; &quot;remove&quot; AND &amp;Management=3" />
+          <Publish Event="DoAction" Value="StartTray" Condition="BH_MODE &lt;&gt; &quot;remove&quot; AND &amp;Management=3" />
+          <Publish Property="WixUnelevatedShellExecTarget" Value="[StartupFolder]Blickholm VMS Recording Server.lnk" Condition="BH_MODE &lt;&gt; &quot;remove&quot; AND &amp;Recording=3" />
+          <Publish Event="DoAction" Value="StartSecondTray" Condition="BH_MODE &lt;&gt; &quot;remove&quot; AND &amp;Recording=3" />
+          <Publish Property="WixUnelevatedShellExecTarget" Value="https://127.0.0.1:[BH_PAGE_PORT]/" Condition="BH_OPEN_PAGE AND BH_MODE = &quot;install&quot; AND BH_UI_MANAGEMENT AND NOT BH_HAD_MANAGEMENT" />
+          <Publish Event="DoAction" Value="OpenPage" Condition="BH_OPEN_PAGE AND BH_MODE = &quot;install&quot; AND BH_UI_MANAGEMENT AND NOT BH_HAD_MANAGEMENT" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <!-- A deferred action cannot hand its sentence to a window, so this one leads to it. -->
+      <Dialog Id="FailedDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.FailedTitle)" />
+        <Control Id="What" Type="Text" X="20" Y="56" Width="330" Height="44" NoPrefix="yes" Text="!(loc.FailedText)" />
+        <Control Id="Why" Type="Text" X="20" Y="104" Width="330" Height="56" NoPrefix="yes" Text="!(loc.FailedWhy)" Hidden="yes"
+                 ShowCondition="BH_LOG" />
+        <Control Id="Log" Type="PushButton" X="20" Y="168" Width="110" Height="17" Text="!(loc.OpenLogButton)" Hidden="yes"
+                 ShowCondition="BH_LOG">
+          <Publish Event="DoAction" Value="OpenLog" />
+        </Control>
+        <Control Id="Finish" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIFinish)">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="MaintainDlg" Before="ProgressDlg" Condition="Installed AND NOT RESUME AND NOT Preselected" />
+        <Show Dialog="DoneDlg" OnExit="success" />
+        <Show Dialog="FailedDlg" OnExit="error" />
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

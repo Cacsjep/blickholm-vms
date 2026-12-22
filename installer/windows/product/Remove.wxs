@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uninstalling with "remove the data": after the services are gone, before bh-setup itself goes. Never while an
+     update takes the old version away (UPGRADINGPRODUCTCODE). What is deleted here cannot be brought back when a
+     later step fails. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <SetProperty Id="RemoveDatabase" Sequence="execute" Before="RemoveDatabase"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; database remove --postgres-dir &quot;[INSTALLFOLDER]postgres&quot; --cluster-dir &quot;[CommonAppDataFolder]Blickholm VMS\postgres&quot;" />
+    <CustomAction Id="RemoveDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <SetProperty Id="RemoveManagementData" Sequence="execute" Before="RemoveManagementData"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; remove-data --service management" />
+    <CustomAction Id="RemoveManagementData" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <SetProperty Id="RemoveRecordingData" Sequence="execute" Before="RemoveRecordingData"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; remove-data --service recording" />
+    <CustomAction Id="RemoveRecordingData" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- The tray app's own files of the person who uninstalls, with that person's rights: an elevated delete in a
+         folder a user controls could be led elsewhere. Other people's stay, as the README says. -->
+    <SetProperty Id="RemoveTrayFiles" Sequence="execute" Before="RemoveTrayFiles"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c rd /s /q &quot;[LocalAppDataFolder]Blickholm VMS&quot;" />
+    <CustomAction Id="RemoveTrayFiles" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RemoveDatabase" After="DeleteServices" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Management=3" />
+      <Custom Action="RemoveManagementData" After="RemoveDatabase" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Management=3" />
+      <Custom Action="RemoveRecordingData" After="RemoveManagementData" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Recording=3" />
+      <Custom Action="RemoveTrayFiles" After="RemoveRecordingData" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <UI>
+      <ProgressText Action="RemoveDatabase" Message="!(loc.ProgressRemoveDatabase)" />
+      <ProgressText Action="RemoveManagementData" Message="!(loc.ProgressRemoveData)" />
+      <ProgressText Action="RemoveRecordingData" Message="!(loc.ProgressRemoveData)" />
+    </UI>
+  </Fragment>
+</Wix>

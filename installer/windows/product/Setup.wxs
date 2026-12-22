@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What runs between "the services are registered" and "the services are started": bh-setup makes settings and
+     database. Each command may run again and then changes nothing, so an update and a repair run them too.
+     WixQuietExec runs a program without a window and writes what it says into the log of the installer. The
+     command line of a deferred action is the property with the action's own name. Any exit code but 0 ends the
+     installation, and what was done is taken back: the rollback action stands before the action it undoes. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- Data of an earlier installation is never taken back by a failed one. -->
+    <Property Id="BH_HAD_MANAGEMENT" Secure="yes">
+      <DirectorySearch Id="FindManagementData" Path="[CommonAppDataFolder]Blickholm VMS\management" Depth="0" />
+    </Property>
+    <Property Id="BH_HAD_RECORDING" Secure="yes">
+      <DirectorySearch Id="FindRecordingData" Path="[CommonAppDataFolder]Blickholm VMS\recording" Depth="0" />
+    </Property>
+    <Property Id="BH_HAD_DATABASE" Secure="yes">
+      <DirectorySearch Id="FindDatabase" Path="[CommonAppDataFolder]Blickholm VMS\postgres" Depth="0" />
+    </Property>
+
+    <!-- The role is only said when somebody said it: bh-setup writes a given role into existing settings, and an
+         update or repair must not turn a failover server into an active one. -->
+    <SetProperty Action="ReadFailoverRole" Id="BH_RECORDING_ROLE" Value="failover" Sequence="execute"
+                 After="CostFinalize" Condition="NOT BH_RECORDING_ROLE AND BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+    <SetProperty Action="ReadActiveRole" Id="BH_RECORDING_ROLE" Value="active" Sequence="execute"
+                 After="ReadFailoverRole" Condition="NOT BH_RECORDING_ROLE AND BH_ROLES ~&gt;&lt; &quot;recording&quot;" />
+    <SetProperty Action="WordRole" Id="BhRoleWords" Value=" --role [BH_RECORDING_ROLE]" Sequence="execute"
+                 After="ReadActiveRole" Condition="BH_RECORDING_ROLE" />
+    <SetProperty Action="WordManagementPort" Id="BhManagementPortWords" Value=" --port [BH_PORT_MANAGEMENT]"
+                 Sequence="execute" After="WordRole" Condition="BH_PORT_MANAGEMENT" />
+    <SetProperty Action="WordRecordingPort" Id="BhRecordingPortWords" Value=" --port [BH_PORT_RECORDING]"
+                 Sequence="execute" After="WordManagementPort" Condition="BH_PORT_RECORDING" />
+
+    <!-- The failure actions of a service count only for a crash unless this flag is set. A service that wants to be
+         started again ends with exit code 75. WiX has no working attribute for the flag. -->
+    <SetProperty Id="FlagManagement" Sequence="execute" Before="FlagManagement"
+                 Value="&quot;[System64Folder]sc.exe&quot; failureflag BlickholmManagement 1" />
+    <CustomAction Id="FlagManagement" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="FlagRecording" Sequence="execute" Before="FlagRecording"
+                 Value="&quot;[System64Folder]sc.exe&quot; failureflag BlickholmRecording 1" />
+    <CustomAction Id="FlagRecording" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Management server: settings, then the database, which writes its connection into them. -->
+    <SetProperty Id="UndoManagementSettings" Sequence="execute" Before="UndoManagementSettings"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; remove-data --service management" />
+    <CustomAction Id="UndoManagementSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="PrepareManagementSettings" Sequence="execute" Before="PrepareManagementSettings"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; settings init --service management[BhManagementPortWords]" />
+    <CustomAction Id="PrepareManagementSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- [PostgresFolder] ends with a backslash, which would swallow the quotation mark after it. -->
+    <SetProperty Id="UndoDatabase" Sequence="execute" Before="UndoDatabase"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; database remove --postgres-dir &quot;[INSTALLFOLDER]postgres&quot; --cluster-dir &quot;[CommonAppDataFolder]Blickholm VMS\postgres&quot;" />
+    <CustomAction Id="UndoDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="PrepareDatabase" Sequence="execute" Before="PrepareDatabase"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; database prepare --postgres-dir &quot;[INSTALLFOLDER]postgres&quot; --cluster-dir &quot;[CommonAppDataFolder]Blickholm VMS\postgres&quot;" />
+    <CustomAction Id="PrepareDatabase" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Recording server, also in the failover role. -->
+    <SetProperty Id="UndoRecordingSettings" Sequence="execute" Before="UndoRecordingSettings"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; remove-data --service recording" />
+    <CustomAction Id="UndoRecordingSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="PrepareRecordingSettings" Sequence="execute" Before="PrepareRecordingSettings"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; settings init --service recording[BhRoleWords][BhRecordingPortWords]" />
+    <CustomAction Id="PrepareRecordingSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- `&Feature=3` is true when the part is installed now: at first, in an update and in a repair. -->
+    <InstallExecuteSequence>
+      <Custom Action="FlagManagement" After="InstallServices" Condition="&amp;Management=3" />
+      <Custom Action="FlagRecording" After="FlagManagement" Condition="&amp;Recording=3" />
+      <Custom Action="UndoManagementSettings" After="FlagRecording" Condition="&amp;Management=3 AND NOT BH_HAD_MANAGEMENT" />
+      <Custom Action="PrepareManagementSettings" After="UndoManagementSettings" Condition="&amp;Management=3" />
+      <Custom Action="UndoDatabase" After="PrepareManagementSettings" Condition="&amp;Management=3 AND NOT BH_HAD_DATABASE" />
+      <Custom Action="PrepareDatabase" After="UndoDatabase" Condition="&amp;Management=3" />
+      <Custom Action="UndoRecordingSettings" After="PrepareDatabase" Condition="&amp;Recording=3 AND NOT BH_HAD_RECORDING" />
+      <Custom Action="PrepareRecordingSettings" After="UndoRecordingSettings" Condition="&amp;Recording=3" />
+    </InstallExecuteSequence>
+
+    <UI>
+      <ProgressText Action="PrepareManagementSettings" Message="!(loc.ProgressManagementSettings)" />
+      <ProgressText Action="PrepareDatabase" Message="!(loc.ProgressDatabase)" />
+      <ProgressText Action="PrepareRecordingSettings" Message="!(loc.ProgressRecordingSettings)" />
+    </UI>
+  </Fragment>
+</Wix>

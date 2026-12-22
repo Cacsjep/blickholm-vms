@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The folders and the files that are only copied. The two services are in Services.wxs. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Blickholm VMS">
+        <Directory Id="WebFolder" Name="web" />
+        <Directory Id="PostgresFolder" Name="postgres" />
+      </Directory>
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="CoreFiles" Directory="INSTALLFOLDER">
+      <Component Id="TrayProgram">
+        <File Id="TrayExe" Source="$(Stage)\bin\bh-tray.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CtlProgram">
+        <File Id="CtlExe" Source="$(Stage)\bin\bh-ctl.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="SetupProgram">
+        <File Id="SetupExe" Source="$(Stage)\bin\bh-setup.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="LicenseText">
+        <File Id="LicenseFile" Source="$(Stage)\LICENSE.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Every file of the two folders, each a component of its own. build.ps1 has left out what is not wanted. -->
+  <Fragment>
+    <ComponentGroup Id="WebFiles" Directory="WebFolder">
+      <Files Include="$(Stage)\web\**" />
+    </ComponentGroup>
+  </Fragment>
+  <Fragment>
+    <ComponentGroup Id="PostgresFiles" Directory="PostgresFolder">
+      <Files Include="$(Stage)\postgres\**" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

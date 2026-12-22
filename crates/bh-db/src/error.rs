@@ -156,15 +156,15 @@ impl fmt::Display for DbError {
         match self {
             Self::Unreachable { host, port, said } => write!(
                 f,
-                "The database at {host}:{port} cannot be reached ({said}): check that Postgres is running and that host and port are right.",
+                "The database at {host}:{port} cannot be reached ({said}): check that Postgres is running. If it is, run the repair of the installer, or as an expert enter the connection on the command line with “bh-ctl management database”.",
             ),
             Self::WrongLogin { user } => write!(
                 f,
-                "The database refused the user {user:?}: check the user name and the password in the settings.",
+                "The database refused the user “{user}”: run the repair of the installer, or as an expert enter the connection on the command line with “bh-ctl management database”.",
             ),
             Self::NoDatabase { name } => write!(
                 f,
-                "The database {name:?} does not exist: create it, or correct its name in the settings.",
+                "The database “{name}” does not exist: run the repair of the installer, or as an expert enter the connection on the command line with “bh-ctl management database”.",
             ),
             Self::TimedOut => f.write_str(
                 "The database did not answer in time: try again, and check the load and the disk of its computer if it happens often.",

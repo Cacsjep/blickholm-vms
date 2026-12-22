@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every text of ours in the installer. The two files have the same ids. A launch message holds at most 255 characters. -->
+<WixLocalization Culture="de-DE" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Language" Value="1031" />
+  <String Id="WindowTitle" Value="Blickholm VMS Setup" />
+  <String Id="DowngradeRefused" Value="Eine neuere Version von Blickholm VMS ist installiert. Eine ältere kann deren Einstellungen und Datenbank nicht lesen, daher wurde nichts geändert. Nehmen Sie das neuere Setup oder deinstallieren Sie zuerst." />
+  <String Id="RolesMissing" Value="Ohne Fenster muss das Setup wissen, was dieser Computer ist: BH_ROLES=management, recording oder failover angeben, oder management,recording für beides." />
+  <String Id="RolesExclude" Value="BH_ROLES nennt recording und failover. Das ist dasselbe Programm in zwei Rollen, ein Computer kann nur eines davon sein. Nennen Sie eines." />
+  <String Id="RolesTitle" Value="{\WixUI_Font_Title}Was ist dieser Computer?" />
+  <String Id="RolesQuestion" Value="Wählen Sie, was er in Ihrem System tut. Mehr wird nicht gefragt." />
+  <String Id="RoleManagement" Value="&amp;Managementserver" />
+  <String Id="RoleManagementText" Value="Hält die Einstellungen und die Webseite. Ein System hat einen. Seine Datenbank wird mit installiert." />
+  <String Id="RoleRecording" Value="&amp;Aufzeichnungsserver" />
+  <String Id="RoleRecordingText" Value="Zeichnet die Kameras auf. Ein System kann viele haben." />
+  <String Id="RoleFailover" Value="&amp;Failover-Server" />
+  <String Id="RoleFailoverText" Value="Steht bereit und übernimmt, wenn ein Aufzeichnungsserver ausfällt." />
+  <String Id="RolesCombine" Value="Ein Managementserver kann auch aufzeichnen oder bereitstehen. Aufzeichnungs- und Failover-Server zugleich geht nicht." />
+  <String Id="InstallButton" Value="&amp;Installieren" />
+  <String Id="UpdateTitle" Value="{\WixUI_Font_Title}Blickholm VMS auf [ProductVersion] aktualisieren" />
+  <String Id="UpdateText" Value="Eine ältere Version ist installiert. Einstellungen, Zertifikate und Datenbank bleiben, wie sie sind.&#13;&#10;&#13;&#10;Die Dienste halten während der Aktualisierung an und starten danach wieder. Bis dahin zeichnet dieser Computer nicht auf und seine Webseite antwortet nicht." />
+  <String Id="UpdateButton" Value="&amp;Aktualisieren" />
+  <String Id="MaintainTitle" Value="{\WixUI_Font_Title}Blickholm VMS [ProductVersion] ist installiert" />
+  <String Id="RepairButton" Value="Re&amp;parieren" />
+  <String Id="RepairText" Value="Stellt fehlende oder beschädigte Programme, Dienste und Firewallregeln wieder her. Die Dienste starten neu. Einstellungen und Daten bleiben." />
+  <String Id="RemoveNextButton" Value="&amp;Deinstallieren..." />
+  <String Id="RemoveText" Value="Entfernt Blickholm VMS von diesem Computer. Der nächste Schritt fragt, was mit den Daten geschieht." />
+  <String Id="RemoveTitle" Value="{\WixUI_Font_Title}Blickholm VMS deinstallieren" />
+  <String Id="RemoveQuestion" Value="Was geschieht mit den Daten auf diesem Computer?" />
+  <String Id="KeepData" Value="Daten &amp;behalten. Einstellungen, Zertifikate, Protokolle und die Datenbank bleiben in [CommonAppDataFolder]Blickholm VMS. Eine spätere Installation arbeitet damit weiter." />
+  <String Id="RemoveData" Value="Daten &amp;löschen. Einstellungen, Zertifikate, Protokolle und die Datenbank werden gelöscht. Eine spätere Installation fängt leer an." />
+  <String Id="RemoveWarning" Value="Das lässt sich nicht rückgängig machen: Benutzer, angemeldete Server und Einstellungen sind endgültig weg." />
+  <String Id="RemoveButton" Value="&amp;Deinstallieren" />
+  <String Id="DoneTitle" Value="{\WixUI_Font_Title}Fertig" />
+  <String Id="DoneInstalled" Value="Blickholm VMS ist installiert, die Dienste laufen." />
+  <String Id="NextManagement" Value="Als Nächstes: den Administrator auf der Webseite anlegen. Der Browser warnt vor dem Zertifikat, weil dieser Computer es selbst erstellt hat. Das ist normal; in der Tray-App können Sie es austauschen." />
+  <String Id="NextRecording" Value="Als Nächstes: Blickholm VMS im Infobereich öffnen und die IPv4-Adresse des Managementservers eingeben. Danach diesen Server einmal auf der Webseite annehmen." />
+  <String Id="DoneUpdated" Value="Blickholm VMS hat jetzt die Version [ProductVersion], die Dienste laufen wieder. Einstellungen und Daten wurden behalten." />
+  <String Id="DoneRepaired" Value="Blickholm VMS ist repariert, die Dienste laufen wieder. Einstellungen und Daten wurden behalten." />
+  <String Id="DoneRemovedKept" Value="Blickholm VMS ist deinstalliert. Die Daten liegen noch in [CommonAppDataFolder]Blickholm VMS, eine spätere Installation verwendet sie." />
+  <String Id="DoneRemovedAll" Value="Blickholm VMS ist deinstalliert, die Daten sind gelöscht. Microsoft WebView2 und die Visual-C++-Laufzeit bleiben, weil andere Programme sie verwenden können." />
+  <String Id="OpenPage" Value="&amp;Webseite jetzt öffnen" />
+  <String Id="FailedTitle" Value="{\WixUI_Font_Title}Blickholm VMS konnte nicht eingerichtet werden" />
+  <String Id="FailedText" Value="Ein Schritt ist fehlgeschlagen, daher hat Windows die Änderungen dieses Laufs zurückgenommen. Frühere Daten sind noch da, außer Sie hatten gerade ihre Löschung gewählt." />
+  <String Id="FailedWhy" Value="Der Grund steht im Protokoll. Suchen Sie darin vom Ende her nach &quot;WixQuietExec&quot;: Die Zeile sagt, was schiefging und was zu tun ist.&#13;&#10;[BH_LOG]" />
+  <String Id="OpenLogButton" Value="&amp;Protokoll öffnen" />
+  <String Id="ProgressManagementSettings" Value="Einstellungen des Managementservers werden angelegt" />
+  <String Id="ProgressDatabase" Value="Datenbank wird eingerichtet; das kann einige Minuten dauern" />
+  <String Id="ProgressRecordingSettings" Value="Einstellungen des Aufzeichnungsservers werden angelegt" />
+  <String Id="ProgressRemoveDatabase" Value="Datenbank wird gelöscht" />
+  <String Id="ProgressRemoveData" Value="Einstellungen, Zertifikate und Protokolle werden gelöscht" />
+  <String Id="ManagementServiceDescription" Value="Hält die Einstellungen von Blickholm VMS und liefert die Webseite." />
+  <String Id="RecordingServiceDescription" Value="Zeichnet die Kameras von Blickholm VMS auf oder steht als Failover-Server bereit." />
+  <String Id="ManagementRule" Value="Lässt Browser und Aufzeichnungsserver den Managementserver erreichen." />
+  <String Id="RecordingRule" Value="Lässt Managementserver und Clients den Aufzeichnungsserver erreichen." />
+
+  <!-- Of the WiX firewall extension, which has no German. -->
+  <String Id="msierrFirewallCannotConnect" Value="Die Windows-Firewall ist nicht erreichbar.  ([2]   [3]   [4]   [5])" />
+  <String Id="WixSchedFirewallExceptionsInstall" Value="Windows-Firewall wird eingerichtet" />
+  <String Id="WixSchedFirewallExceptionsUninstall" Value="Windows-Firewall wird eingerichtet" />
+  <String Id="WixRollbackFirewallExceptionsInstall" Value="Änderungen an der Windows-Firewall werden zurückgenommen" />
+  <String Id="WixExecFirewallExceptionsInstall" Value="Regeln der Windows-Firewall werden angelegt" />
+  <String Id="WixRollbackFirewallExceptionsUninstall" Value="Änderungen an der Windows-Firewall werden zurückgenommen" />
+  <String Id="WixExecFirewallExceptionsUninstall" Value="Regeln der Windows-Firewall werden entfernt" />
+</WixLocalization>

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The windows before the work: what is this computer, or an update. Those after it are in DialogsEnd.wxs. What
+     every installer has (progress, cancel, disk full) comes from the WiX extension, with its own translations. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- White pictures made by build.ps1, in place of the red ones of WiX. The mark is not redrawn here. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(Work)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Work)\dialog.bmp" />
+
+    <!-- What an unattended installation would say is chosen already when a person does it. -->
+    <SetProperty Action="TickManagement" Id="BH_UI_MANAGEMENT" Value="1" Sequence="ui" After="CostFinalize"
+                 Condition="BH_ROLES ~&gt;&lt; &quot;management&quot;" />
+    <SetProperty Action="TickRecording" Id="BH_UI_RECORDING" Value="1" Sequence="ui" After="TickManagement"
+                 Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot;" />
+    <SetProperty Action="TickFailover" Id="BH_UI_FAILOVER" Value="1" Sequence="ui" After="TickRecording"
+                 Condition="BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+    <Property Id="BH_MODE" Value="install" />
+
+    <UI Id="BhDialogs">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <UIRef Id="WixUI_Common" />
+      <UIRef Id="WixUI_ErrorProgressText" />
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="OutOfDiskDlg" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="MaintainDlg" />
+      <DialogRef Id="DoneDlg" />
+
+      <!-- The one question of an installation. Recording and failover are the same program and exclude each other,
+           so choosing one switches the other off. -->
+      <Dialog Id="RolesDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.RolesTitle)" />
+        <Control Id="Question" Type="Text" X="20" Y="54" Width="330" Height="14" NoPrefix="yes" Text="!(loc.RolesQuestion)" />
+        <Control Id="Management" Type="CheckBox" X="20" Y="74" Width="330" Height="14" Property="BH_UI_MANAGEMENT" CheckBoxValue="1" Text="!(loc.RoleManagement)" />
+        <Control Id="ManagementText" Type="Text" X="33" Y="89" Width="317" Height="20" NoPrefix="yes" Text="!(loc.RoleManagementText)" />
+        <Control Id="Recording" Type="CheckBox" X="20" Y="118" Width="330" Height="14" Property="BH_UI_RECORDING" CheckBoxValue="1" Text="!(loc.RoleRecording)"
+                 DisableCondition="BH_UI_FAILOVER" EnableCondition="NOT BH_UI_FAILOVER" />
+        <Control Id="RecordingText" Type="Text" X="33" Y="133" Width="317" Height="20" NoPrefix="yes" Text="!(loc.RoleRecordingText)" />
+        <Control Id="Failover" Type="CheckBox" X="20" Y="162" Width="330" Height="14" Property="BH_UI_FAILOVER" CheckBoxValue="1" Text="!(loc.RoleFailover)"
+                 DisableCondition="BH_UI_RECORDING" EnableCondition="NOT BH_UI_RECORDING" />
+        <Control Id="FailoverText" Type="Text" X="33" Y="177" Width="317" Height="20" NoPrefix="yes" Text="!(loc.RoleFailoverText)" />
+        <Control Id="Combine" Type="Text" X="20" Y="206" Width="330" Height="22" NoPrefix="yes" Text="!(loc.RolesCombine)" />
+        <Control Id="Install" Type="PushButton" X="220" Y="243" Width="76" Height="17" Default="yes" ElevationShield="yes"
+                 Text="!(loc.InstallButton)" DisableCondition="NOT (BH_UI_MANAGEMENT OR BH_UI_RECORDING OR BH_UI_FAILOVER)"
+                 EnableCondition="BH_UI_MANAGEMENT OR BH_UI_RECORDING OR BH_UI_FAILOVER">
+          <Publish Event="AddLocal" Value="Management" Condition="BH_UI_MANAGEMENT" />
+          <Publish Event="Remove" Value="Management" Condition="NOT BH_UI_MANAGEMENT" />
+          <Publish Event="AddLocal" Value="Recording" Condition="BH_UI_RECORDING OR BH_UI_FAILOVER" />
+          <Publish Event="Remove" Value="Recording" Condition="NOT (BH_UI_RECORDING OR BH_UI_FAILOVER)" />
+          <Publish Property="BH_RECORDING_ROLE" Value="active" Condition="BH_UI_RECORDING" />
+          <Publish Property="BH_RECORDING_ROLE" Value="failover" Condition="BH_UI_FAILOVER" />
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition="OutOfDiskSpace = 1" />
+          <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="UpdateDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="340" Height="18" Transparent="yes" NoPrefix="yes" Text="!(loc.UpdateTitle)" />
+        <Control Id="Text" Type="Text" X="20" Y="60" Width="330" Height="80" NoPrefix="yes" Text="!(loc.UpdateText)" />
+        <Control Id="Update" Type="PushButton" X="220" Y="243" Width="76" Height="17" Default="yes" ElevationShield="yes"
+                 Text="!(loc.UpdateButton)">
+          <Publish Property="BH_MODE" Value="update" />
+          <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition="OutOfDiskSpace = 1" />
+          <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="RolesDlg" Before="ProgressDlg" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+        <Show Dialog="UpdateDlg" Before="RolesDlg" Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
+      </InstallUISequence>
+    </UI>
+  </Fragment>
+</Wix>

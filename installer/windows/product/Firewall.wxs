@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One rule for each service. It names the program and not the port: the port can be changed in the tray app, and
+     a rule for the old port would then lock everybody out. The program listens on that one TCP port only. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
+  <Fragment>
+    <Component Id="ManagementFirewall" Directory="INSTALLFOLDER" KeyPath="yes" Guid="6A2E2AA4-69EE-4FC7-B138-14829D9129E0">
+      <fw:FirewallException Id="ManagementRule" Name="Blickholm VMS Management Server" Description="!(loc.ManagementRule)"
+                            Program="[#ManagementExe]" Protocol="tcp" Scope="any" Profile="all" />
+    </Component>
+    <Component Id="RecordingFirewall" Directory="INSTALLFOLDER" KeyPath="yes" Guid="87DB3050-0B6A-4304-9106-B28E9CC04966">
+      <fw:FirewallException Id="RecordingRule" Name="Blickholm VMS Recording Server" Description="!(loc.RecordingRule)"
+                            Program="[#RecordingExe]" Protocol="tcp" Scope="any" Profile="all" />
+    </Component>
+  </Fragment>
+</Wix>

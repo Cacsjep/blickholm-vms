@@ -41,7 +41,7 @@ The earlier project (OpenXClient) is the measurement this section answers. [M] D
 | Warm `cargo check -p <crate>` after a one-line edit | 5 seconds | Find out why (2.4), then split or cut the dependency |
 | Warm `cargo test -p <crate>` after a one-line edit | 20 seconds | The same |
 
-The numbers are the owner's to change, not excepted in the script. The two time limits are measured with `cargo xtask timing` on the owner's machine, and the result is kept in `docs\agents\timing.md` [U until first measured].
+The numbers are the owner's to change, not excepted in the script. The two time limits are measured with `cargo xtask timing`; the result is kept in `docs\agents\timing.md` [U until first measured].
 
 ### 2.2 Structure
 
@@ -95,11 +95,12 @@ crates\bh-management\   layer 4  management server (library and program)
 crates\bh-recording\    layer 4  recording server, also in the failover role (library and program)
 crates\bh-tray\         layer 4  tray app, one code base for every service
 crates\bh-ctl\          layer 4  the command line for a service on the same computer (servers without a desktop, tests)
+crates\bh-setup\        layer 4  what the installers run: first settings, folders and their rights, the database, their removal
 xtask\                  the checks and helpers of section 6; standard library only
 tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,
                         lang\ (texts, en and de), brand\
-installer\              (planned) WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
+installer\              windows\ (WiX 5: a bundle and an MSI, brings Postgres), debian\ (.deb packages); each has a README.md
 .github\                ci.yml (every pull request and push to main, Windows and Linux; require `ci-success`),
                         dependencies.yml (cargo audit, what a pull request adds to Cargo.lock), dependabot.yml
 docs\agents\            topic files of this guide, made when a topic outgrows this file
@@ -181,7 +182,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-`xtask` has no dependency, so the same checks run on Windows and Linux. The toolchain is pinned in `rust-toolchain.toml`. CI runs format, `xtask check`, clippy, the tests and a build on both systems; a tag will build the installers (planned).
+`xtask` has no dependency, so the same checks run on Windows and Linux. The toolchain is pinned in `rust-toolchain.toml`. CI runs format, `xtask check`, clippy, the tests and a build on both systems.
 
 **Done means:** the commands of the last block pass on the final state, `cargo xtask check` passes, a change with UI was seen in the page in dark and light, a change of service or installer behaviour was tried on the system it concerns (or the report says it was not), and the guide is updated.
 
@@ -205,7 +206,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - The tray app reaches its service only over the local channel. A route there is for everybody at the computer or for an administrator; the router checks it, not the handler.
 - A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
 - A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
-- In V1 the database is reached without TLS, so only on the same computer. The installer sets it up; no page asks for it.
+- In V1 the database is reached without TLS, so only on the same computer. The installer sets it up through `bh-setup`; no page asks for it. On Windows Postgres is the service `blickholm-vms-postgres`, on 127.0.0.1 from port 54320.
 - After V1 (owner, `docs\agents\owner-notes.md` 11): heavy data goes from the client to the recording server directly, through the management server only when that fails; a system has several sites.
 
 **Open** (not to be settled by a change): the questions of `docs\architecture.md` section 11.

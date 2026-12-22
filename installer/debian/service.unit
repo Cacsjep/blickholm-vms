@@ -1,0 +1,57 @@
+# The name of this unit is fixed by the programs: bh-service makes it from "Blickholm..." and the
+# tray app asks systemd for it.
+[Unit]
+Description=Blickholm VMS @TITLE@
+Documentation=https://blickholm.com/
+# Only an order: where there is no Postgres on this computer the line has no effect.
+After=network.target postgresql.service
+# A restart asked for in the tray app is an exit with code 75 and counts like a failure. Without
+# this line systemd would give up after a few of them.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/blickholm-vms/bh-@SERVICE@ --service
+Restart=on-failure
+RestartSec=2
+# The service gives itself 22 seconds to end.
+TimeoutStopSec=30
+
+User=blickholm-vms
+# Whoever is in this group may use the socket, and so the tray app, and may read the log.
+Group=blickholm
+UMask=0027
+RuntimeDirectory=blickholm-vms
+RuntimeDirectoryMode=0750
+# The folder is shared: without this the end of one service would take away the socket of another.
+RuntimeDirectoryPreserve=yes
+StateDirectory=blickholm-vms/@SERVICE@
+StateDirectoryMode=0700
+LogsDirectory=blickholm-vms/@SERVICE@
+LogsDirectoryMode=0750
+# Not ConfigurationDirectory=, which leaves the folder to root: the service writes its settings.
+ReadWritePaths=-/etc/blickholm-vms/@SERVICE@
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+# No PrivateTmp and no hidden homes: a person names the file of a new certificate, and the service
+# reads it from there. Both places are read-only for it.
+ProtectHome=read-only
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

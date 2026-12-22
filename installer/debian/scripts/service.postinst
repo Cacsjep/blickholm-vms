@@ -1,0 +1,93 @@
+#!/bin/sh
+# @PACKAGE@: settings, database (management server only), and the start of the service.
+# It runs at the first installation, at every update and again after a failure, so each step may
+# be repeated.
+set -e
+
+service=@SERVICE@
+role=@ROLE@
+unit=blickholm-$service.service
+setup=/usr/lib/blickholm-vms/bh-setup
+settings=/etc/blickholm-vms/$service
+state=/var/lib/blickholm-vms/$service
+log=/var/log/blickholm-vms/$service
+menu=/usr/share/applications/@PACKAGE@.desktop
+autostart=/etc/xdg/autostart/@PACKAGE@.desktop
+
+# Not so in a container or while an image is built: then nothing is started and nothing fails.
+has_systemd() {
+    [ -d /run/systemd/system ]
+}
+
+failed() {
+    echo "@PACKAGE@: $1 failed, the reason is above. When it is solved, run: sudo dpkg --configure -a" >&2
+    exit 1
+}
+
+start() {
+    has_systemd || return 0
+    systemctl --system daemon-reload || true
+    deb-systemd-invoke start "$unit" ||
+        echo "@PACKAGE@: the service did not start: see journalctl -u $unit and $log." >&2
+}
+
+case "$1" in
+    configure) ;;
+    abort-upgrade | abort-remove | abort-deconfigure)
+        start
+        exit 0
+        ;;
+    *) exit 0 ;;
+esac
+
+install -d -m 0700 -o blickholm-vms -g blickholm "$settings" "$state"
+install -d -m 0750 -o blickholm-vms -g blickholm "$log"
+# What an earlier removal kept for a purge that did not come.
+rm -f "/var/lib/blickholm-vms/purge-@PACKAGE@"
+
+# At an update the old program runs until here. bh-setup asks for a stopped service, which would not
+# read what is written into its settings.
+if [ -n "$2" ] && has_systemd; then
+    deb-systemd-invoke stop "$unit" || true
+fi
+
+if [ -n "$role" ]; then
+    "$setup" settings init --service "$service" --role "$role" || failed "making the settings"
+else
+    "$setup" settings init --service "$service" || failed "making the settings"
+fi
+
+if [ "$service" = management ]; then
+    if has_systemd || pg_isready -q 2>/dev/null; then
+        "$setup" database prepare || failed "preparing the database"
+    else
+        echo "@PACKAGE@: Postgres does not run here, so the database is not prepared yet."
+        echo "  Start Postgres, then run: sudo dpkg-reconfigure @PACKAGE@"
+    fi
+fi
+
+# bh-setup runs as root and writes a log. The user has another number when the package comes back
+# after a removal.
+find "$settings" "$state" "$log" \( ! -user blickholm-vms -o ! -group blickholm \) \
+    -exec chown -h blickholm-vms:blickholm {} +
+# The group reads the log, whatever bh-setup made of the folder.
+chmod 0750 "$log"
+
+# A link and not a file of the package: a file in /etc stays when the package is removed, and the
+# tray app would go on starting. Whatever the administrator put there stays.
+if [ ! -e "$autostart" ] && [ ! -L "$autostart" ]; then
+    ln -s "$menu" "$autostart"
+fi
+
+# As debhelper does it: a unit that the administrator disabled stays disabled at an update.
+deb-systemd-helper unmask "$unit" >/dev/null || true
+if deb-systemd-helper --quiet was-enabled "$unit"; then
+    deb-systemd-helper enable "$unit" >/dev/null || true
+else
+    deb-systemd-helper update-state "$unit" >/dev/null || true
+fi
+
+start
+if [ -z "$2" ] && [ "$service" = management ] && has_systemd; then
+    echo "Blickholm VMS is installed. Create the administrator at https://localhost:7443/"
+fi

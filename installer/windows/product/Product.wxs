@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The package itself: what it is called, how it is updated, and the parts a person can choose.
+     Given by build.ps1: Version, ProductCode, Stage (the folder with what is installed), Work (made pictures). -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The upgrade code says "this is Blickholm VMS" to every later installer. It never changes. -->
+  <?define UpgradeCode = "3518418A-3CC8-4B7C-9055-A1D057C1A978" ?>
+
+  <Package Name="Blickholm VMS" Manufacturer="Blickholm" Version="$(Version)"
+           ProductCode="$(ProductCode)" UpgradeCode="$(UpgradeCode)"
+           Language="!(loc.Language)" Codepage="1252" InstallerVersion="500" Scope="perMachine">
+
+    <!-- The old version goes first and inside the same transaction: when the new one fails, the old one comes back.
+         Which parts were installed is taken over (MigrateFeatures, on by default). -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="!(loc.DowngradeRefused)" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="Blickholm.ico" SourceFile="$(Assets)\blickholm.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Blickholm.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://blickholm.com/" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="MsiLogging" Value="voicewarmup" />
+    <!-- Our programs are ended by our own actions. The Restart Manager would ask about them. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <!-- What an unattended installation may say. Secure: handed from the window to the elevated part. -->
+    <Property Id="BH_ROLES" Secure="yes" />
+    <Property Id="BH_PORT_MANAGEMENT" Secure="yes" />
+    <Property Id="BH_PORT_RECORDING" Secure="yes" />
+    <Property Id="BH_REMOVE_DATA" Secure="yes" />
+    <!-- active or failover; set from BH_ROLES or by the window, never by hand. -->
+    <Property Id="BH_RECORDING_ROLE" Secure="yes" />
+
+    <!-- UILevel 5 is the full window, which asks. A message holds at most 255 characters. -->
+    <Launch Message="!(loc.RolesMissing)"
+            Condition="Installed OR WIX_UPGRADE_DETECTED OR UILevel = 5 OR BH_ROLES ~&gt;&lt; &quot;management&quot; OR BH_ROLES ~&gt;&lt; &quot;recording&quot; OR BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+    <Launch Message="!(loc.RolesExclude)"
+            Condition="NOT (BH_ROLES ~&gt;&lt; &quot;recording&quot; AND BH_ROLES ~&gt;&lt; &quot;failover&quot;)" />
+
+    <Feature Id="Core" Title="Blickholm VMS" Level="1" AllowAbsent="no" AllowAdvertise="no">
+      <ComponentGroupRef Id="CoreFiles" />
+      <ComponentGroupRef Id="WebFiles" />
+    </Feature>
+    <!-- Level 2 is above the install level 1, so neither is installed unless it was chosen. -->
+    <Feature Id="Management" Title="!(loc.RoleManagement)" Level="2" AllowAdvertise="no">
+      <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;management&quot;" />
+      <ComponentRef Id="ManagementProgram" />
+      <ComponentGroupRef Id="PostgresFiles" />
+      <ComponentRef Id="ManagementShortcuts" />
+      <ComponentRef Id="ManagementFirewall" />
+    </Feature>
+    <Feature Id="Recording" Title="!(loc.RoleRecording)" Level="2" AllowAdvertise="no">
+      <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot; OR BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+      <ComponentRef Id="RecordingProgram" />
+      <ComponentRef Id="RecordingShortcuts" />
+      <ComponentRef Id="RecordingFirewall" />
+    </Feature>
+
+    <!-- A fragment comes in when something in it is named; these name the ones without components. -->
+    <CustomActionRef Id="PrepareDatabase" />
+    <CustomActionRef Id="RemoveDatabase" />
+    <CustomActionRef Id="StartTray" />
+    <UIRef Id="BhDialogs" />
+  </Package>
+</Wix>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The small window that installs WebView2 and the Visual C++ runtime when they are missing. Read while it runs,
+     not while it is built; the ids are those of wixpreq.wxl of WiX. -->
+<WixLocalization Culture="en-us" Language="1033" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] Setup" />
+  <String Id="Title" Value="Blickholm VMS needs parts from Microsoft" />
+  <String Id="NonPrereqTitle" Value="[WixBundleName] Setup" />
+  <String Id="ConfirmCancelMessage" Value="Do you want to cancel the installation?" />
+  <String Id="HelpHeader" Value="Setup Help" />
+  <String Id="HelpText" Value="/quiet - no window; needs BH_ROLES&#10;/passive - shows only the progress; needs BH_ROLES&#10;/uninstall - removes the product&#10;/log file - writes the log there&#10;BH_ROLES=management,recording or management,failover&#10;BH_PORT_MANAGEMENT=7443  BH_PORT_RECORDING=7444&#10;BH_REMOVE_DATA=1 - with /uninstall: deletes the data too" />
+  <String Id="HelpCloseButton" Value="&amp;Close" />
+  <String Id="InstallLicenseTerms" Value="The &lt;a href=&quot;#&quot;&gt;license terms&lt;/a&gt; of Microsoft apply." />
+  <String Id="InstallAcceptAndInstallButton" Value="&amp;Install" />
+  <String Id="InstallDeclineButton" Value="&amp;Cancel" />
+  <String Id="ProgressHeader" Value="Installing what is missing" />
+  <String Id="ProgressLabel" Value="Now:" />
+  <String Id="ProgressCancelButton" Value="&amp;Cancel" />
+  <String Id="SuccessHeader" Value="The parts from Microsoft are installed" />
+  <String Id="SuccessLayoutHeader" Value="The files are saved" />
+  <String Id="SuccessRestartText" Value="Restart the computer, then start this setup again." />
+  <String Id="SuccessRestartButton" Value="&amp;Restart" />
+  <String Id="SuccessCloseButton" Value="&amp;Close" />
+  <String Id="FailureHeader" Value="The setup failed" />
+  <String Id="FailureLayoutHeader" Value="The files could not be saved" />
+  <String Id="FailureLogLinkText" Value="The reason is in the &lt;a href=&quot;#&quot;&gt;log file&lt;/a&gt;." />
+  <String Id="FailureRestartText" Value="Restart the computer to finish taking the changes back." />
+  <String Id="FailureRestartButton" Value="&amp;Restart" />
+  <String Id="FailureCloseButton" Value="&amp;Close" />
+  <String Id="PREREQBAINFINITELOOPErrorMessage" Value="[WixBundleName] did not start although everything it needs is installed." />
+  <String Id="FilesInUseTitle" Value="Files in use" />
+  <String Id="FilesInUseLabel" Value="These programs use files that must be replaced:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="Close the &amp;programs." />
+  <String Id="FilesInUseCloseRadioButton" Value="Close the &amp;programs and start them again." />
+  <String Id="FilesInUseDontCloseRadioButton" Value="&amp;Do not close them. A restart will be needed." />
+  <String Id="FilesInUseRetryButton" Value="&amp;Retry" />
+  <String Id="FilesInUseIgnoreButton" Value="&amp;Ignore" />
+  <String Id="FilesInUseExitButton" Value="E&amp;xit" />
+</WixLocalization>

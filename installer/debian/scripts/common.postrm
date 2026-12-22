@@ -1,0 +1,8 @@
+#!/bin/sh
+# @PACKAGE@
+set -e
+
+@ACCOUNT@
+
+[ "$1" = purge ] || exit 0
+remove_account_when_last

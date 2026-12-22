@@ -1,0 +1,17 @@
+Package: blickholm-vms-failover
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: video
+Priority: optional
+Homepage: https://blickholm.com/
+Depends: @LIBC@, libgcc-s1, blickholm-vms-common (= @VERSION@)
+Conflicts: blickholm-vms-recording
+Description: Blickholm VMS - recording server in the failover role
+ Blickholm VMS is a video management system. The failover server is the
+ recording server that stands by to take over for another one. It joins a
+ system when the address of the management server is entered in its tray app
+ or with bh-ctl.
+ .
+ A computer has either this package or blickholm-vms-recording.

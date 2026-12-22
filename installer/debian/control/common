@@ -1,0 +1,18 @@
+Package: blickholm-vms-common
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: video
+Priority: optional
+Homepage: https://blickholm.com/
+Depends: @LIBC@, libgcc-s1, adduser
+Recommends: libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libayatana-appindicator3-1, zenity | kdialog, xdg-utils
+Suggests: gnome-shell-extension-appindicator
+Description: Blickholm VMS - tray app, command line and web page
+ Blickholm VMS is a video management system. This package holds what its
+ services share: the tray app that shows how a service is and changes its
+ port and certificate, the command line bh-ctl that does the same on a server
+ without a desktop, and the files of the web page.
+ .
+ The recommended packages are needed by the tray app only.

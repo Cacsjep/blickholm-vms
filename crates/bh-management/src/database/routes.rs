@@ -1,4 +1,4 @@
-//! Entering the database in the tray app, and forgetting it.
+//! Entering the database, for the installer and the command line, and forgetting it.
 
 use std::time::Duration;
 

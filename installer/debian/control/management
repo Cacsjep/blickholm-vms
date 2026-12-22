@@ -1,0 +1,16 @@
+Package: blickholm-vms-management
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: video
+Priority: optional
+Homepage: https://blickholm.com/
+Depends: @LIBC@, libgcc-s1, blickholm-vms-common (= @VERSION@), postgresql
+Description: Blickholm VMS - management server
+ Blickholm VMS is a video management system. The management server keeps the
+ configuration, decides which recording servers belong to the system and
+ serves the web page.
+ .
+ Its database is created in the Postgres of this computer during the
+ installation. Nothing is asked.

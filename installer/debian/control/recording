@@ -1,0 +1,16 @@
+Package: blickholm-vms-recording
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Section: video
+Priority: optional
+Homepage: https://blickholm.com/
+Depends: @LIBC@, libgcc-s1, blickholm-vms-common (= @VERSION@)
+Conflicts: blickholm-vms-failover
+Description: Blickholm VMS - recording server
+ Blickholm VMS is a video management system. The recording server receives
+ and stores the video. It joins a system when the address of the management
+ server is entered in its tray app or with bh-ctl.
+ .
+ A computer has either this package or blickholm-vms-failover.

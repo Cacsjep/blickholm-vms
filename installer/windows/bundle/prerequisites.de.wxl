@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The small window that installs WebView2 and the Visual C++ runtime when they are missing. Read while it runs,
+     not while it is built; the ids are those of wixpreq.wxl of WiX. -->
+<WixLocalization Culture="de-de" Language="1031" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] Setup" />
+  <String Id="Title" Value="Blickholm VMS braucht Teile von Microsoft" />
+  <String Id="NonPrereqTitle" Value="[WixBundleName] Setup" />
+  <String Id="ConfirmCancelMessage" Value="Möchten Sie die Installation abbrechen?" />
+  <String Id="HelpHeader" Value="Hilfe zum Setup" />
+  <String Id="HelpText" Value="/quiet - ohne Fenster; braucht BH_ROLES&#10;/passive - zeigt nur den Fortschritt; braucht BH_ROLES&#10;/uninstall - entfernt das Produkt&#10;/log Datei - schreibt das Protokoll dorthin&#10;BH_ROLES=management,recording oder management,failover&#10;BH_PORT_MANAGEMENT=7443  BH_PORT_RECORDING=7444&#10;BH_REMOVE_DATA=1 - mit /uninstall: löscht auch die Daten" />
+  <String Id="HelpCloseButton" Value="&amp;Schließen" />
+  <String Id="InstallLicenseTerms" Value="Es gelten die &lt;a href=&quot;#&quot;&gt;Lizenzbedingungen&lt;/a&gt; von Microsoft." />
+  <String Id="InstallAcceptAndInstallButton" Value="&amp;Installieren" />
+  <String Id="InstallDeclineButton" Value="&amp;Abbrechen" />
+  <String Id="ProgressHeader" Value="Fehlendes wird installiert" />
+  <String Id="ProgressLabel" Value="Jetzt:" />
+  <String Id="ProgressCancelButton" Value="&amp;Abbrechen" />
+  <String Id="SuccessHeader" Value="Die Teile von Microsoft sind installiert" />
+  <String Id="SuccessLayoutHeader" Value="Die Dateien sind gespeichert" />
+  <String Id="SuccessRestartText" Value="Starten Sie den Computer neu und danach dieses Setup noch einmal." />
+  <String Id="SuccessRestartButton" Value="&amp;Neu starten" />
+  <String Id="SuccessCloseButton" Value="&amp;Schließen" />
+  <String Id="FailureHeader" Value="Das Setup ist fehlgeschlagen" />
+  <String Id="FailureLayoutHeader" Value="Die Dateien konnten nicht gespeichert werden" />
+  <String Id="FailureLogLinkText" Value="Der Grund steht in der &lt;a href=&quot;#&quot;&gt;Protokolldatei&lt;/a&gt;." />
+  <String Id="FailureRestartText" Value="Starten Sie den Computer neu, damit die Änderungen ganz zurückgenommen werden." />
+  <String Id="FailureRestartButton" Value="&amp;Neu starten" />
+  <String Id="FailureCloseButton" Value="&amp;Schließen" />
+  <String Id="PREREQBAINFINITELOOPErrorMessage" Value="[WixBundleName] ist nicht gestartet, obwohl alles Nötige installiert ist." />
+  <String Id="FilesInUseTitle" Value="Dateien in Verwendung" />
+  <String Id="FilesInUseLabel" Value="Diese Programme verwenden Dateien, die ersetzt werden müssen:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="&amp;Programme schließen." />
+  <String Id="FilesInUseCloseRadioButton" Value="&amp;Programme schließen und wieder starten." />
+  <String Id="FilesInUseDontCloseRadioButton" Value="&amp;Nicht schließen. Ein Neustart wird nötig." />
+  <String Id="FilesInUseRetryButton" Value="&amp;Wiederholen" />
+  <String Id="FilesInUseIgnoreButton" Value="&amp;Ignorieren" />
+  <String Id="FilesInUseExitButton" Value="&amp;Beenden" />
+</WixLocalization>

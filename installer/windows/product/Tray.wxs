@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tray app, once for each installed service: at every sign-in, in the Start menu, and at the end of the
+     installation. The shortcut in the common Startup folder is used for the first and the last, because Explorer
+     can start a shortcut with arguments without administrator rights. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuFolder" Name="Blickholm VMS" />
+    </StandardDirectory>
+
+    <Component Id="ManagementShortcuts" Directory="INSTALLFOLDER" KeyPath="yes" Guid="1EBCAB84-6372-4F3C-9FEC-77488A927EA8">
+      <Shortcut Id="ManagementAtSignIn" Directory="StartupFolder" Name="Blickholm VMS Management Server"
+                Target="[#TrayExe]" Arguments="--service management" WorkingDirectory="INSTALLFOLDER" Icon="Blickholm.ico" />
+      <Shortcut Id="ManagementInMenu" Directory="MenuFolder" Name="Blickholm VMS Management Server"
+                Target="[#TrayExe]" Arguments="--service management --show" WorkingDirectory="INSTALLFOLDER" Icon="Blickholm.ico" />
+      <RemoveFolder Id="RemoveMenuFolderOfManagement" Directory="MenuFolder" On="uninstall" />
+    </Component>
+    <Component Id="RecordingShortcuts" Directory="INSTALLFOLDER" KeyPath="yes" Guid="C259A385-F343-4F2F-8461-9793056B21A0">
+      <Shortcut Id="RecordingAtSignIn" Directory="StartupFolder" Name="Blickholm VMS Recording Server"
+                Target="[#TrayExe]" Arguments="--service recording" WorkingDirectory="INSTALLFOLDER" Icon="Blickholm.ico" />
+      <Shortcut Id="RecordingInMenu" Directory="MenuFolder" Name="Blickholm VMS Recording Server"
+                Target="[#TrayExe]" Arguments="--service recording --show" WorkingDirectory="INSTALLFOLDER" Icon="Blickholm.ico" />
+      <RemoveFolder Id="RemoveMenuFolderOfRecording" Directory="MenuFolder" On="uninstall" />
+    </Component>
+
+    <!-- Before Windows Installer looks for files in use. A tray app only hides when it is asked to close, so it is
+         ended. The immediate action takes its command line from this one property. -->
+    <SetProperty Action="WordTrayEnd" Id="WixQuietExecCmdLine" Sequence="execute" Before="EndTray"
+                 Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM bh-tray.exe" />
+    <CustomAction Id="EndTray" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="immediate" Return="ignore" />
+
+    <!-- Starts what WixUnelevatedShellExecTarget names through the person's own Explorer. With the full window the
+         last dialog does it (DialogsEnd.wxs), otherwise the sequence. Without a signed-in person nothing happens. -->
+    <CustomAction Id="StartTray" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixUnelevatedShellExec"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="StartSecondTray" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixUnelevatedShellExec"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <SetProperty Action="AimAtManagementTray" Id="WixUnelevatedShellExecTarget" Sequence="execute" Before="StartTray"
+                 Value="[StartupFolder]Blickholm VMS Management Server.lnk" />
+    <SetProperty Action="AimAtRecordingTray" Id="WixUnelevatedShellExecTarget" Sequence="execute" Before="StartSecondTray"
+                 Value="[StartupFolder]Blickholm VMS Recording Server.lnk" />
+
+    <InstallExecuteSequence>
+      <Custom Action="EndTray" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="StartTray" After="InstallFinalize" Condition="UILevel &lt; 5 AND &amp;Management=3" />
+      <Custom Action="StartSecondTray" After="StartTray" Condition="UILevel &lt; 5 AND &amp;Recording=3" />
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Blickholm VMS Recording Server
+Name[de]=Blickholm VMS Aufzeichnungsserver
+Comment=State, port, certificate and log of the service on this computer
+Comment[de]=Zustand, Port, Zertifikat und Protokoll des Dienstes auf diesem Computer
+Exec=/usr/lib/blickholm-vms/bh-tray --service recording
+TryExec=/usr/lib/blickholm-vms/bh-tray
+Icon=blickholm-vms
+Terminal=false
+Categories=System;Monitor;

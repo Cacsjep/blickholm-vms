@@ -1,0 +1,55 @@
+#!/bin/sh
+# @PACKAGE@: remove keeps settings, certificate, log and database; purge takes them away.
+set -e
+
+service=@SERVICE@
+unit=blickholm-$service.service
+kept=/var/lib/blickholm-vms/purge-@PACKAGE@
+
+@ACCOUNT@
+
+# The recording and the failover server are one service in two packages. When the other one has
+# come in place of this one, unit and data are its own now.
+is_taken_over() {
+    [ -e "/usr/lib/systemd/system/$unit" ]
+}
+
+# At a removal too, so that no dead link stays and a later installation enables the unit again.
+forget_unit() {
+    if [ -x /usr/bin/deb-systemd-helper ]; then
+        deb-systemd-helper purge "$unit" >/dev/null || true
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl --system daemon-reload || true
+    fi
+}
+
+case "$1" in
+    remove)
+        is_taken_over || forget_unit
+        ;;
+    purge)
+        if is_taken_over; then
+            rm -f "$kept"
+            exit 0
+        fi
+        forget_unit
+        setup=/usr/lib/blickholm-vms/bh-setup
+        [ -x "$setup" ] || setup=$kept
+        # A purge goes on after a failure: half of it done and the package stuck helps nobody.
+        if [ "$service" = management ]; then
+            # Before the settings go: they say which database it is.
+            if [ ! -x "$setup" ] || ! "$setup" database remove; then
+                echo "@PACKAGE@: the database was not removed. When Postgres is still installed," >&2
+                echo "  start it and drop the database and the role there; both are called blickholm." >&2
+            fi
+        fi
+        if [ -x "$setup" ]; then
+            "$setup" remove-data --service "$service" || true
+        fi
+        rm -rf "/etc/blickholm-vms/$service" "/var/lib/blickholm-vms/$service" \
+            "/var/log/blickholm-vms/$service"
+        rm -f "/run/blickholm-vms/$service.sock" "$kept"
+        remove_account_when_last
+        ;;
+esac

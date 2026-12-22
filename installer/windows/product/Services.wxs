@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Windows services. Names and display names are those of `spec` in crates\bh-node\src\program.rs, and
+     the argument tells the program that the service manager started it. They run as LocalSystem, the account
+     bh-setup gives the folders to. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Fragment>
+    <Component Id="ManagementProgram" Directory="INSTALLFOLDER">
+      <File Id="ManagementExe" Source="$(Stage)\bin\bh-management.exe" KeyPath="yes" />
+      <ServiceInstall Id="ManagementService" Name="BlickholmManagement"
+                      DisplayName="Blickholm VMS Management Server" Description="!(loc.ManagementServiceDescription)"
+                      Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes" Arguments="--service">
+        <!-- Registered by bh-setup before this service is started. -->
+        <ServiceDependency Id="blickholm-vms-postgres" />
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart" RestartServiceDelayInSeconds="2" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="ControlManagement" Name="BlickholmManagement"
+                      Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      <!-- bh-setup registers and starts Postgres. Stopped here so that its programs can be replaced; removed here
+           because the programs go also when the data is kept. A later `database prepare` registers it again. -->
+      <ServiceControl Id="ControlPostgres" Name="blickholm-vms-postgres" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+  </Fragment>
+
+  <Fragment>
+    <Component Id="RecordingProgram" Directory="INSTALLFOLDER">
+      <File Id="RecordingExe" Source="$(Stage)\bin\bh-recording.exe" KeyPath="yes" />
+      <ServiceInstall Id="RecordingService" Name="BlickholmRecording"
+                      DisplayName="Blickholm VMS Recording Server" Description="!(loc.RecordingServiceDescription)"
+                      Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes" Arguments="--service">
+        <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                            ThirdFailureActionType="restart" RestartServiceDelayInSeconds="2" ResetPeriodInDays="1" />
+      </ServiceInstall>
+      <ServiceControl Id="ControlRecording" Name="BlickholmRecording"
+                      Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+  </Fragment>
+</Wix>

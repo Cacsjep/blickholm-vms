@@ -145,8 +145,8 @@ pub(crate) fn query_failed(problem: &DbError) -> Response {
 fn not_set() -> ApiError {
     ApiError::new(
         "database.not_set",
-        "No database is set, so the management server cannot store anything: enter the database \
-         in the tray app of the management server.",
+        "The database was not set up, which the installer does: run the repair of the installer, \
+         or as an expert enter it on the command line with “bh-ctl management database”.",
     )
 }
 
