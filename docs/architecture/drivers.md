@@ -1,8 +1,9 @@
 # The camera driver layer
 
-Marks: **decided** by the owner (N = the owner's notes, see `docs\architecture.md`; A = `AGENTS.md`), **[P]** proposed, **open** (section 9). Facts: [D] read in the source named, [U] not checked. Sources (S1 to S10) are in section 10. 
+Marks: **decided** by the owner (N = the owner's notes, see `docs\architecture.md`; A = `AGENTS.md`), **[P]** proposed. Facts: [D] read in the source named, [U] not checked. Sources (S1 to S10) are in section 8.
 
-- **decided** (N24): a device is reached through a driver, and the heart never knows which. ONVIF first, generic RTSP, makers later (Axis first). One versioned contract with a fixed list of errors.
+- **decided** (N24): a device is reached through a driver, and the heart never knows which. ONVIF first, generic RTSP, makers later (Axis first). One contract with a fixed list of errors.
+- **decided** (N29): drivers are ours and ship with the product's updates. There is no way in for drivers by other people. What we want is a set of building blocks that makes a driver easy to write, kept simple.
 - **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones. Else the highest resolution is the large stream and a lower one the small. A stream runs only while something needs it, and still starts at once (aim: well under 0.5 s in the local network).
 - **decided** (N28): a key frame every second in our own profile, a warning above 4 s, a dynamic distance (Zipstream) as a choice per camera. A certificate is remembered silently; a person is asked when it changes. Nobody is prevented from adding a camera: what is unprotected is a warning and a mark.
 
@@ -12,12 +13,11 @@ Marks: **decided** by the owner (N = the owner's notes, see `docs\architecture.m
 
 | Point | Does well | Falls short | Ours [P] |
 |---|---|---|---|
-| Runs | In other processes; a bad driver does not stop recording [D S1] | At most 10 devices a process by default [D S2]: 30 for 300 cameras | Ours in the service, others in one process a driver |
+| Runs | In other processes; a bad driver does not stop recording [D S1] | At most 10 devices a process by default [D S2]: 30 for 300 cameras | In the service |
 | Parts | Few required, the rest by capability [D S1] | Only built-in ways of discovery [D S2] | The same; each driver searches its own way |
 | Settings | Typed: range, step, list, default [D S2] | A change reaches the driver as an event without an answer [D S2, S3] | An answer for each setting |
 | Errors | A list for passwords and firmware [D S2] | One sentence for all else (below) | A fixed list with advice and retry |
 | Tests | A tool, a sample with a simulated device [D S3, S4] | Not events and inputs [D S4] | Simulator with faults first |
-| Version | Of the driver [D S2] | No field for the contract [D S2] | Checked at start |
 
 **Its errors.** Three exceptions exist (driver, authentication, connection lost), and a live stream knows three states [D S2]. A driver cannot show its own message when hardware is added; it is the same for all, only the log is left [D S5].
 
@@ -35,31 +35,27 @@ Services we use: **Device** (the clock is readable without a login [D S6]), **Me
 
 [P] We build for Profile T and fall back to Media: no new product can be registered for Profile S after 31 March 2027 [D S8].
 
-## 2. What a driver is in our code
+## 2. The building blocks
 
-| Crate [P] | Layer | What |
+**[P]** Everything two drivers would both need is written once, below them:
+
+| Block | Crate, layer | What it does for a driver |
 |---|---|---|
-| `bh-driver` | 1 | The contract: traits, types, errors, sentences. Uses `bh-model` and `bh-media`; no I/O |
-| `bh-rtsp` | 2 | RTSP client, the one home of RTSP; it fails with codes of `bh-driver` |
-| `bh-http` | 2 | exists; gains a client for devices: digest sign-in, remembered certificate |
-| `bh-driver-onvif`, `bh-driver-rtsp`, `bh-driver-axis` | 3 | One crate a driver |
+| Contract | `bh-driver`, 1 | traits, types, warnings, the error list with its sentences, the translation of common failures (operating system, TLS, HTTP, RTSP, SOAP); digest answers. Uses `bh-model` and `bh-media`; no I/O |
+| Asking a device | `bh-http`, 2 | exists; gains a client for devices: HTTPS before HTTP, digest before basic, remembered certificate, time limits, a log line per question, failures already as codes |
+| Video | `bh-rtsp`, 2 | our own RTSP client: ready, start, pause, whole frames, key frame by RTCP |
+| ONVIF and SOAP | `bh-onvif`, 2 | messages and answers as plain functions over bytes, the only place with XML; it asks through a small trait of `bh-driver` that `bh-http` fulfils |
+| Finding | `bh-discover`, 2 | WS-Discovery, mDNS, a range of addresses; merges what was found |
+| Trying it | `bh-sim-device`, 2; `bh-driver-check`, 3 | the simulated device and the test every driver passes (section 6) |
+| Drivers | `bh-driver-onvif`, `-rtsp`, `-axis`, 3 | one crate each |
 
-- **decided** (N28): `bh-rtsp` is our own client, tested against broken and hostile input. It is the one exception to "no own parsers of hostile input" in `docs\agents\dependencies.md`, for RTSP, SDP and RTP only; TLS and hashes stay with the crates we have. [P] Its price: safe Rust, an end to every buffer, parsers as plain functions over bytes, and a test that feeds them thousands of cut, swapped and oversized messages from a fixed seed.
+**What is left for a new driver** **[P]**: is this my device (probe); what does it have (describe); a table from our names of settings to the maker's; its events; its way to ask for a key frame. The recording server does the rest for all drivers: keeping sessions ready, retries, steps, lists of devices, measuring start times. Goal: under 1,500 lines for a maker's driver.
+
 - [P] Two traits are required: `Driver` (about, discover, probe, connect) and `Device` (describe, health, prepare). The others are small and optional: `Settings`, `Events`, `Ptz`, `Outputs`, `Clock`, `Recordings`, `Talk`. A device hands out what it has: `fn ptz(&self) -> Option<&dyn Ptz>`. Async methods return a boxed standard `Future`, no macro (A 2.3).
-- [P] A driver is one line in a list of the program `bh-recording` and one in its `Cargo.toml`. The model names a driver by a text id (`onvif`, `axis`), not an enum, so a new driver does not change `bh-model`.
-- [P] `bh-onvif` (layer 2) holds what the ONVIF driver and those of makers share.
-
-### Drivers by other people
-
-| | In our process | Own process, documented protocol |
-|---|---|---|
-| Crash | A panic ends one device's task; an abort, a leak or blocking code hits all | Hits only that driver |
-| Load, build | One task a stream; one leaf crate | One more copy a frame; no build |
-| Who writes it | Rust, built by us, with a contributor's agreement (N25) | Anybody, any language, own licence [U: legal advice] |
-
-**[P] Both, in stages.** Stage 1: our drivers in our process. Stage 2, when an outsider asks: `bh-driver-remote` starts the foreign program and passes the same contract on: HTTP with JSON over the local channel, frames in the format of `bh-media` over a second local connection. One process a driver.
-
-Cost: from the first day every type of the contract goes through `serde`, tested with the simulated driver. A stack overflow in our driver still ends the recording server, so driver crates have no `unsafe`, no native code, and an end to every buffer.
+- [P] A driver is one line in a list of the program `bh-recording` and one in its `Cargo.toml`. The model names it by a text id (`onvif`, `axis`), not an enum, so a new driver does not change `bh-model`. The contract is a plain part of our code: it has no version, and the compiler finds every driver a change touches.
+- [P] Drivers run in the recording server. A panic ends one device's task and is caught. A stack overflow would end the service, so driver crates have no `unsafe`, no native code, and an end to every buffer.
+- **decided** (N28): `bh-rtsp` is our own client, tested against broken and hostile input. It is the one exception to "no own parsers of hostile input" in `docs\agents\dependencies.md`, for RTSP, SDP and RTP only. [P] Its price: safe Rust, parsers as plain functions over bytes, and a test that feeds them thousands of cut, swapped and oversized messages from a fixed seed.
+- [P] Two outside crates are needed, each a change of its own (A 5.4): an XML parser, and MD5 for digest sign-in, which `ring` does not have [U: check].
 
 ## 3. The contract
 
@@ -67,7 +63,7 @@ Cost: from the first day every type of the contract goes through `serde`, tested
 
 | Operation | In | Out |
 |---|---|---|
-| **about** | nothing | id, name, versions, makers, what it can do, codes of its own |
+| **about** | nothing | id, name, makers, what it can do |
 | **discover** | network or address range, time limit | devices one by one: address, name, model, serial or MAC, how found |
 | **probe** | address, port, login if there is one | no, or yes with a certainty: `exact` (the maker's own interface answered), `likely`, `possible`; and why |
 | **connect** | address, login, remembered certificate, way used last | a signed-in device, in which way, with its warnings (section 4) |
@@ -79,21 +75,21 @@ Cost: from the first day every type of the contract goes through `serde`, tested
 | **start**, **pause** | ready session | runs: transport, codec, size; or ready again. Ends with a reason |
 | **key frame** | session | asked and in which way, or `stream.key_frame_unsupported` |
 | **start facts** | stream | way of starting (`play`, `setup`, `cold`), last and usual start time |
-| **events** | which kinds, sink | part, kind, start or end, device time; the first ones give the present state |
+| **events** | which kinds, sink | part, kind, start or end, the first ones give the present state |
 | **PTZ** | move, stop, go to, presets, home | done, position if known |
 | **output**, **talk** | on, off, pulse; sound packets | done |
 | **health** | nothing | uptime, sessions, temperature, card, as far as the device says |
-| **clock** | read, or set after a person agreed | device time, difference to the server, where it gets its time |
+| **clock** | read at the moment a function needs it, or set after a person agreed | device time, difference to the server |
 | **firmware** | nothing | version, functions that need a newer one |
 | **recordings** | stream, from, to | spans that exist, then their packets with recorded times |
 
 - [P] **Discovery and probe.** All drivers search side by side. Results with the same serial, MAC or address become one row that names each driver and its certainty; the most certain is chosen, a maker's before ONVIF, ONVIF before RTSP, and the user can change it. A typed login is tried once per address, so no account gets locked.
 - [P] **Transport.** RTP over the RTSP connection (TCP) first; then UDP. ONVIF demands UDP of a device and only recommends TCP [D S9], so the order is a setting. Encrypted video first (RTSP over TLS or through HTTPS), else plain with the warning `open.video`.
 - [P] **Frames.** The driver puts the network packets together into one whole frame, once, in the form `bh-media` fixes. After that all share it by reference, uncopied and undecoded. With it: codec, key frame or not, changed codec settings, packets lost before it, times.
-- [P] **Times.** The driver invents none. It hands over the RTP time, the device's clock where sent (RTCP) and the arrival; the recording server makes one time of them.
+- **decided** (N29): **times.** The recording server's clock counts. [P] The driver hands over the stream's own time (RTP) and the arrival, nothing else; the server makes one time of them. Reports that tie sound to picture (RTCP) are used for that alone. The clock of the device is read for the ONVIF token and for its memory card, and is not stored.
 - **decided** (N28): **sign-in** tries HTTPS before HTTP and digest before basic. [P] In each, digest, then the ONVIF token, then basic. The next way is tried only when the device does not offer the one before, never because a password was refused: that would lock the account and show the password. When a known device later offers only a weaker way, a person confirms it first, as with a changed certificate (`auth.weaker`): somebody may stand in between.
 - [P] **A slow receiver** never holds up a driver. The sink takes or refuses at once; after a refusal the driver goes on with the next key frame and counts the loss.
-- [P] **Many devices** (N15). The recording server does the list; a failed device is repeated alone. Settings with the same meaning (`stream.rate`, `stream.gop`) have the same key in all drivers.
+- [P] **Many devices** (N15). The recording server does the list. Settings with the same meaning (`stream.rate`, `stream.gop`) have the same key in all drivers.
 
 ### Ready, not sending
 
@@ -109,9 +105,8 @@ Cost: from the first day every type of the contract goes through `serde`, tested
 
 - [P] `DriverError` holds a `Fault`, the step, and the raw detail for the log. `Fault` is an enum with one variant for each row below, with typed values. No variant is "failed", and no constructor takes only a text. Code and sentence come from the variant, as in `ModelError`, and leave as `ApiError`.
 - [P] `Fault::Unexpected` cannot be made without what was asked and what came back. Each use is a warning in the log. The conformance test fails when a fault of the simulator comes back as `unexpected`.
-- [P] Shared failures (operating system, TLS, HTTP, RTSP, SOAP) are translated once, by plain functions in `bh-driver`.
 - [P] **What the device does not say, we do not claim.** A 401 means wrong user or wrong password; the sentence names both. A guess says "probably".
-- [P] **A maker's own codes** start with the driver's id: `driver.axis.app_not_running`. The driver declares each in `about` with its English sentence, its value names, and the listed code it is **like**. The recording server retries by that one, and the page falls back to the English sentence (N6). A listed code never changes its meaning and is never removed.
+- [P] A maker's own failure that fits no code gets a new one in this list. A released code never changes its meaning and is never removed.
 
 ### The list
 
@@ -174,7 +169,6 @@ Cost: from the first day every type of the contract goes through `serde`, tested
 | `discover.blocked` | {server} cannot search in {network}: {reason}. Type the address. | no |
 | `answer.not_understood` (breaks the protocol, or too large) | The driver does not understand the answer to "{asked}": {answer}. Send us the log ({log}). | slow |
 | `missing` | {server} has no driver {driver}. Update that server. | no |
-| `version` | The driver {driver} is made for contract {has}; this server needs {needs}. Update the driver. | no |
 | `internal` (panic or broken promise) | The driver {driver} failed ({where}). This is not the device's fault. Send us the log ({log}). | quick, then slow |
 | `unexpected` (nothing above fits) | "{asked}" failed in a way we do not know: {answer}. Send us the log ({log}). | slow |
 
@@ -189,7 +183,7 @@ Cost: from the first day every type of the contract goes through `serde`, tested
 
 Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, every other step and a silent stream 10 s, key frame twice the GOP and at least 10 s.
 
-**Clock** [P]. Digest sign-in sends no time. The older ONVIF token does; for it the driver reads the device's clock first and uses that. So `auth.clock` is rare: token refused and clock more than 5 s off. A difference is always reported, because it spoils recordings from the card.
+**Clock** [P]. Digest sign-in sends no time. The older ONVIF token does; for it the driver reads the device's clock first and uses that. So `auth.clock` is rare: token refused and clock more than 5 s off.
 
 ## 5. Seeing it work
 
@@ -201,7 +195,7 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 | `secure` | Encrypted, certificate remembered; or: not encrypted, and why |
 | `identify` | ONVIF, likely (Profile T) |
 | `sign_in` | Signed in as vms with digest |
-| `read_device` | Firmware 11.2, 1 sensor, 2 inputs, clock 3 s off |
+| `read_device` | Firmware 11.2, 1 sensor, 2 inputs |
 | `read_streams` | Large 3840 x 2160 H.265, small 640 x 360 H.264 |
 | `set_up` | Two profiles created; or: the camera's own are used, and why |
 | `first_frame` | A picture of each stream after 0.8 s |
@@ -211,19 +205,14 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 - [P] A reconnect shows the same steps, the time of the next try and "Try now".
 - [P] **Log.** Each question at level debug (device, step, what was asked, status, duration), each change of state at info. A failure logs code, values and the raw answer up to 4 KB, without logins and through `scrub`; a repeated one only when it changes, then hourly with its count.
 
-## 6. Versions
-
-- [P] The contract has a version of its own, `major.minor`. A new optional operation, value or code raises minor. A changed meaning raises major.
-- [P] A separate driver says its version first: same major and not newer in minor, else `version`. An unknown code is shown with its English sentence and retried `slow`.
-
-## 7. Testing
+## 6. Testing
 
 - [P] **Simulated device**, crate `bh-sim-device`: it really speaks ONVIF and RTSP, plays short H.264 and H.265 files, and is told which fault to show ("clock 14 min off", "no key frame"). `cargo xtask load` uses it too.
-- [P] **Conformance test**, crate `bh-driver-check`, for every driver, against the simulator: each fault gives its code; sentences have their values; time limits hold; cancelling ends all tasks; no secret in an error or log line; frames are whole and their times rise; a huge, cut or wrong answer gives a code, never a panic. A driver lists the codes it cannot produce.
+- [P] **Conformance test**, crate `bh-driver-check`, for every driver, against the simulator: each fault gives its code; sentences have their values; time limits hold; cancelling ends all tasks; no secret in an error or log line; frames are whole and their times rise; a huge, cut or wrong answer gives a code, never a panic. A driver lists the codes it cannot produce. For a new driver this test is the list of what is left to do.
 - **Real devices** (A 5.3): the address and login come from the environment at run time (`BH_TEST_CAMERA`, `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD`); without them the test says it was skipped. Nothing about a real device is ever written into a file: no address, serial, picture, answer or log. An odd answer becomes a simulator fault written by hand with invented values.
-- **Needs a real device**: lock after wrong logins, real certificates, true limits of encoders and sessions, PAUSE, start times, clock, card, PTZ, days of running. First: the owner's Axis camera.
+- **Needs a real device**: lock after wrong logins, real certificates, true limits of encoders and sessions, PAUSE, start times, clock, card, PTZ, days of running. First: the owner's Axis camera. Later useful: an inexpensive Hikvision or Dahua, one with several sensors, one with PTZ.
 
-## 8. Order of building
+## 7. Order of building
 
 1. `bh-driver`: types, errors, sentences in English and German, translation functions. Test: both texts for every code.
 2. `bh-sim-device` with RTSP only, and `bh-driver-check` with its first faults.
@@ -234,16 +223,11 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 7. Events, inputs, outputs, clock.
 8. Load: 300 simulated devices, half of them failing.
 9. PTZ, metadata, sound; then the card.
-10. Axis driver; the contract becomes 1.0.
+10. Axis driver. Its measure: only what is special to Axis is new code; what is missing in the blocks goes there.
 
 **decided** (N28): RTSP just before ONVIF, whose video runs over it; ONVIF stays the first real driver.
 
-## 9. Questions for the owner
-
-1. **Drivers by other people.** A: only built with us. B: separate processes later. C: separate processes from the start, for ours too. **Recommended: B.** C delays the first camera.
-2. **Next devices**, after the Axis. **Recommended:** an inexpensive Hikvision or Dahua, then one with several sensors or PTZ.
-
-## 10. Sources
+## 8. Sources
 
 - S1, S2, S4: `doc.developer.milestonesys.com/mipsdk/`: `gettingstarted/intro_driverframework.html`, `DriverFrameworkhelp/`, `gettingstarted/3rdPartyDriverTestToolGuide.html`
 - S3: `DemoDriver` in `github.com/milestonesys/mipsdk-samples-plugin`

@@ -1,6 +1,6 @@
 # Users, rights and the way in
 
-Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. The tables are in `docs\architecture\model.md`.
+Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes, see `docs\architecture.md`), **[P]** proposed. "Not:" names the rejected alternative. The tables are in `docs\architecture\model.md`.
 
 ## 1. Users and groups
 
@@ -9,7 +9,7 @@ Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes
 - **decided** (N19): a fresh management server needs no set-up code. The first administrator is created in the web page right after installation.
 - **[P]** Rights go to groups only. A single person with special rights gets a group with one member. Not: a second place to look for why somebody may do something.
 - **[P]** The group "Administrators" is there from the start with every right on the whole installation. The last user in it cannot be removed or switched off.
-- **open**: users from outside (OpenID Connect, Active Directory). A group can later be filled from outside; the grants stay the same.
+- **decided** (N29): our own users first, later sign-in through the company's identity system (OpenID Connect). **[P]** It then fills groups; the grants stay the same.
 - **[P]** Who has lost every administrator gets back in at the computer of the management server, with `bh-ctl` and administrator rights there. That works on a cut-off child too, so no site needs an emergency user of its own. Not: a spare account whose password lies in a drawer.
 
 ## 2. Rights
@@ -19,7 +19,8 @@ Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes
 | Right | What it allows |
 |---|---|
 | see | the thing is in the tree and the search, with its state |
-| live, playback, sound | what the word says |
+| live, playback, sound | what the word says; masked where a mask is set |
+| see without mask | live, playback and export of a masked camera as it is |
 | export | take recordings out |
 | control | outputs, PTZ, speaking |
 | lock | protect a span from deletion, and end that |
@@ -57,7 +58,7 @@ Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes
 ## 5. Being let in at a recording server
 
 - **decided** (N11): live, playback and export go to the recording server directly first. It recognises a client without asking the management server for each request.
-- **[P]** By a **ticket** `{"user","groups","session","servers","until"}`, signed (Ed25519) by the management server that runs its site, valid for 10 minutes and renewed in the background. The public key, roles and grants come with the configuration, so the recording server decides itself what the groups may see. Not: a shared secret, or a list of cameras in the ticket.
+- **[P]** By a **ticket** `{"user","groups","session","servers","until"}`, signed (Ed25519) by the management server that runs its site, valid for 60 minutes and renewed every 10 in the background. The public key, roles and grants come with the configuration, so the recording server decides itself what the groups may see. Not: a shared secret, or a list of cameras in the ticket.
 - **[P]** The page asks where a camera is, with the action `sensor.ways`:
 
   `{"ticket":"...","ways":[{"kind":"direct","address":"192.0.2.10:8444","hashes":["..."]},{"kind":"relay","path":"..."}]}`
@@ -66,7 +67,9 @@ Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes
 - **[P]** For a camera of a child, the parent passes this question down; the child checks and signs. The relay then goes through the child and the parent. Not: a second signer at every recording server.
 - **[P]** The relay has a limit per server and says when it is full. Not: video that chokes the sign-in.
 - **decided** (N28): the direct way of a browser is WebTransport, the way through the management server runs over TCP. What travels on both: `docs\architecture\recording.md` 8.
-- **open**: how long the last known rights hold while the server above is away.
+- **decided** (N29): a token lives at most about an hour. A recording server that is cut off serves the people who are already signed in for that long. **[P]** Then their streams end, and the page says why; recording goes on.
+- **decided** (N29): a child site that is cut off signs its own operators in from its copy of the users. **[P]** Up to 30 days after the last contact with the parent; the page counts them down from the seventh day on. After that only the way in at the computer itself is left (section 1).
+- **decided** (N29): without the right "see without mask" no unmasked stream leaves the server. How a mask is applied: `docs\architecture\layers.md` 1.
 
 ## 6. Doing things
 

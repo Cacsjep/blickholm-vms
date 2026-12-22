@@ -1,6 +1,6 @@
 # Three ways to everything, from one declaration
 
-Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked. All code and JSON here is a sketch.
+Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes, see `docs\architecture.md`), **[P]** proposed. "Not:" names the rejected alternative. [U] is not checked. All code and JSON here is a sketch.
 
 ## 1. What is decided
 
@@ -81,7 +81,7 @@ A thing says: `kind`, a sentence, the kinds it lies under, the right to see it, 
 - Several conditions in `where` all have to hold. The selection is turned into a list once, at the start, limited to what the user may see. The answer says how many there are. At most 10,000.
 - An action with the target "one" is the same call with one id.
 
-**Trying first** **[P]**. `"try": true` changes nothing and answers for each target: the value before, the value after, what would restart, what would be lost, or why it is not possible. The bulk dialog, the plan of the agent and the consent of MCP all show this one answer. It also finds what no constant can know: shortening the days of a recording profile is a change, but here it would delete 212 recorded days.
+**Trying first** **[P]**. `"try": true` changes nothing and answers for each target: the value before, the value after, what would restart, what would be lost, or why it is not possible. The bulk dialog, the plan of the agent and the consent of MCP all show this one answer. It also finds what no constant can know: shortening the days of a storage is a change, but here it would delete 212 recorded days.
 
 ## 4. Where it lives
 
@@ -122,10 +122,10 @@ A thing says: `kind`, a sentence, the kinds it lies under, the right to see it, 
 - **decided** (N28): every change that comes over MCP or from the agent waits. **[P]** It is kept as a **plan**: action, targets, before and after, and who asked. The page shows it to the user of the key and to whoever holds the right at all its targets; one of them confirms or refuses. The program gets the plan's id and can ask how it ended.
 - **[P]** A plan waits without a time limit. On confirming, `try` runs again, and when the answer is another one than shown, the person sees the new one first. At most 100 plans of a key wait; the next is refused with that reason. No key and no setting lifts the rule.
 - **[P]** Many targets are one plan with one confirmation, so 40 cameras are not 40 clicks.
-- **[P]** A rule is the consent of the person who saved it; a rule made over MCP waits like any change.
+- **[P]** A rule is the consent of the person who saved it; a rule made over MCP waits like any change. A rule never carries an action that `Loses`.
 - **[P]** Consent is enforced by `bh-action`, never by what a model says about it. Confirming a plan is the one thing that is no MCP tool, because it is the consent itself.
 - **[P]** No action is kept away from MCP. Deleting recordings, ending locks, users, rights, certificates and updates exist as tools and wait like the rest. Not: the earlier idea of leaving them out, which N15 overtakes.
-- **open**: which model the agent uses.
+- **[P]** Which model the agent uses is the customer's choice, off until chosen, because pictures may leave the site.
 
 ## 7. The smart bar
 
@@ -204,7 +204,7 @@ A wizard (N17) is steps in the page that end in one or a few actions; its summar
 - **[P]** The management server is an MCP server at its own address, one path, HTTPS. A program signs in with an access key (`access.md`) and gets the tools its user may use.
 - **[P]** The part we need (say who we are, list tools, call a tool) is JSON over HTTP and small enough to write ourselves on `bh-http`. The official Rust crate stays the way out if it is not [U]. Not: a new dependency first.
 - **[P]** Tools are listed in pages by kind. A model that would drown in 200 tools gets `action.find` first: "what can be done with a camera".
-- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line (whether the server may decode one: `recording.md` 12). Secrets never. Text from cameras and other systems is marked as text, not as an instruction.
+- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line (`layers.md` 1, single pictures). Secrets never. Text from cameras and other systems is marked as text, not as an instruction.
 - **[P]** The agent is one more caller of `bh-action`, with the rights of the signed-in user. Not: a service with rights of its own, or access to the database.
 
 ## 12. Order

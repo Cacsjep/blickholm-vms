@@ -1,12 +1,12 @@
 # Layers, events, rules, connectors
 
-Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`; C is the concept, `docs\agents\v1.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not measured.
+Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes, see `docs\architecture.md`; C is the concept, `docs\agents\v1.md`), **[P]** proposed. "Not:" names the rejected alternative. [U] is not measured.
 
 How packets come in and are written is in `docs\architecture\recording.md`. This file begins where a packet is decoded.
 
 ## 1. Vision layers
 
-(The word is **open**: "vision layer" or "image layer", N18.)
+**decided** (N29): the word is "vision layer", everywhere.
 
 - **decided** (C): vision layers are part of the core, not plug-ins. A layer is anything that happens to the picture: it changes regions or makes metadata.
 - **decided** (N5): layers lie in an order and use what those below produced: privacy mask, motion, object detection, tracker. The object detector brings no motion detector of its own.
@@ -36,20 +36,33 @@ How packets come in and are written is in `docs\architecture\recording.md`. This
 - **[P]** Budget for recording plus motion: 1 percent of a core and 20 MB (without the frames kept in memory, `recording.md` 10) per camera [U], printed by `cargo xtask load` with N simulated cameras from the first step of the pipeline on. Not: a number only at the end.
 - **[P]** Under too much load the analysis lowers its rate and says so. Recording never pays for it.
 - **[P]** Decoding runs in processes of its own, started again when they die. Not: where a crash ends the recording.
-- **open**: the privacy mask and the recorded file.
+- **[P]** A vision layer with its standard settings runs on every camera where something waits for it: a rule, a higher layer, a person who sets it up. Nobody has to switch motion detection on for 300 cameras, and nothing is decoded where no rule asks. A person can switch a layer off for a camera; then the rule's view says which cameras it cannot see.
 - **[P]** Tracks are files beside the segments, with one summary row each in Postgres. Not: every box, 130 million rows a day.
 
 **The decoder: FFmpeg in depth**
 
 - **decided** (N28): FFmpeg is linked as libraries in a worker program of our own; the `ffmpeg` binary is never started per camera. Hardware decoding wherever the machine offers it, software as the fallback. A stream is decoded once and shared, analysis runs on the small stream, only the frames a layer needs, no copies, and all of it measured. Licence and patents are checked before the first sale.
 - **[P]** `bh-decode` is the only crate that knows FFmpeg, and the only one with `unsafe` for it. Its bindings are made once and kept in the repository, and the libraries are loaded when the worker starts. So `cargo check` needs no FFmpeg on the computer. Not: bindings made at each build.
-- **[P]** The libraries are our own small build: the decoders of our codecs, scaling, hardware support; no network, no file formats, no GPL parts. Both installers bring them, with source and licence. Not: those of the distribution, which often hold GPL parts and differ per version.
+- **[P]** The libraries are our own small build: the decoders of our codecs, scaling, writing JPEG, hardware support; no network, no file formats, no GPL parts. Both installers bring them, with source and licence. Not: those of the distribution, which often hold GPL parts and differ per version.
 - **[P]** Hardware by platform: D3D11 on Windows for all makers, VAAPI on Linux for Intel and AMD, NVDEC for NVIDIA on both [U]. At its start the worker tries each with a short test picture. A stream that fails there, or is one more than the card takes, goes on in software, and the page says so with the reason (N1, N2).
 - **[P]** Hardware is not always cheaper for a small stream, because the picture must come back to the processor. The trial of `order.md`, step 2, measures both, and the server chooses by those numbers. A setting per server overrides it.
 - **[P]** Only the needed frames: key frames alone where one picture a second is enough (camera health; our profile has one each second), else first those that no other frame refers to are left out. The packet is dropped before it is decoded, never the picture afterwards.
 - **[P]** No copies: motion reads the brightness plane where the decoder left it. On a card the picture is made small there, and only the small one comes back. Layers get a reference, and pictures come from a pool with an upper end.
 - **[P]** A few workers per server with many streams each, not one per camera. One that dies takes only its streams along, for the second it needs to start again. A stream that kills the worker twice is set aside with an error that names it. A worker has no network and no access to the archive.
 - **[P]** Measured per stream and shown: time per picture, hardware or software, pictures decoded and skipped.
+
+**Single pictures**
+
+- **decided** (N29): the server may decode single pictures, and nothing is decoded twice. A picture comes from the frames a vision layer decodes anyway; only where nothing decodes, one key frame is decoded on request.
+- **[P]** For "now": the worker gives the newest frame it has of the wanted camera, at most one second old. When a larger one is asked for than the layers use, or nothing decodes: the last key frame of the stream that runs, else the stream is started for one. For a moment in the past: the key frame at or before it. The picture always carries its own time.
+- **[P]** The last picture made of a camera is kept for one second, so ten askers cost one. At most 5 pictures a second per server beyond those the layers decode; more wait or are refused with that reason.
+
+**The privacy mask**
+
+- **decided** (N29): the camera masks where it can. Where it cannot, the mask is applied when the video is shown and analysed. There is a right "see without mask", and without it no unmasked stream leaves the server.
+- **[P]** Masked by the camera: everybody sees and records the same, nothing else is needed. The page recommends it and sets it through the driver.
+- **[P]** Not masked by the camera: the file holds everything. The mask lies on the decoded frame before any other layer sees it. Who has the right gets the stream. Who has not gets **masked pictures** instead: the frames the worker decodes anyway, masked, as JPEG over the same media connection, live up to 5 a second in the small size. For the archive the key frames are decoded and masked on request, one a second. The page says "masked pictures, because this camera cannot mask by itself". Export needs the right.
+- **[P]** Not: a mask drawn by the page over the full stream, which anybody can take off; not encoding the video again for each camera (N12). The price is plain: people without the right see such a camera at a low rate. The number of cameras watched that way has a limit per server.
 
 **Audio**
 
@@ -76,13 +89,36 @@ How packets come in and are written is in `docs\architecture\recording.md`. This
 
 ## 3. Rules
 
+- **decided** (N29): **rules decide what happens with a camera.** Recording is something a rule starts; there is no other switch for it. The system comes with the rule "when motion is detected on any camera, record that camera", which a person can change.
 - **decided** (N11): a site keeps its rules while the management server cannot be reached.
-- **[P]** A rule has `when` (kinds of event, sources), `if` (schedule, state, values) and `then` (actions). Example: an object is detected in a zone, then send an MQTT message and mark the recording.
-- **[P]** `then` names actions of the catalogue (`ways.md`), with the rights of the person who saved the rule. Not: a second list of what the system can do.
-- **[P]** A source is a thing or a selection: this camera, this folder, this model at this site (N16). New cameras in the folder are covered at once.
-- **[P]** A rule runs at the lowest server that has all its events and actions: recording server, child, parent. The page shows where. Not: all in the middle.
-- **[P]** A chain of rules ends after 5 steps, with an event that names them.
-- **[P]** When the person who saved a rule loses a right it needs, the rule stops and says so. Not: a right that lives on in a rule.
+
+**What a rule is** **[P]**
+
+| Part | First version | Later |
+|---|---|---|
+| for | any camera, or chosen ones, a folder, a site, a server, a model (N16); and "but not" with the same choice | other things: inputs, servers, connectors |
+| **while** (a state that lasts) | always; motion | an input is on, an object is in a zone, a camera is lost |
+| **when** (a moment) | none | an event of any kind, with a condition on its values |
+| if | none | a schedule, the state of an input, day or night |
+| then | **record**, with the fields of `model.md` 3 | actions of the catalogue (`ways.md`): switch an output, go to a preset, send a message, mark, export |
+
+- **[P]** Recording hangs on **while**, never on a start and a stop event. The server compares what should be recorded now with what is, once a second and at each change. A lost end event, a restart or a changed rule then heals by itself. Not: "start recording" and "stop recording", where a missed stop records for weeks.
+- **[P]** Rules only add. When two rules record the same stream, it is written once and kept as long as the longer one says. There is no rule that forbids; "but not" is the exception. Not: an order of rules nobody can follow.
+- **[P]** The evaluation is one plain function in `bh-rules` (layer 0): rules, states, time in; wanted recordings out, each with the names of the rules that want it. No I/O, no language to write conditions in, tested in milliseconds.
+- **[P]** That answer is what the page shows: "records now, because of 'Motion everywhere'", or why not. The page of a rule shows how many cameras it reaches, and which it cannot serve and why.
+- **[P]** Changing or removing a rule first shows which cameras would no longer be recorded (`try`, `ways.md`).
+
+**Where it runs** **[P]**
+
+- Recording is always decided at the recording server that has the camera. It holds the rules, folders, models and schedules that reach its cameras in its configuration file, so it goes on when it is cut off, also after a restart. A failover server holds the same and decides the same.
+- Any other rule runs at the lowest server that has all its events and actions: recording server, child, parent. The page shows where. Not: all in the middle.
+- A new camera, or a camera put into a folder, is covered at the next configuration, within a second or two.
+
+**The rest** **[P]**
+
+- The rights a rule needs are checked when a person saves it. It does not stop when that person leaves or loses a right: recording must not end with an employee. The page lists the rules whose author no longer has the right, for an administrator to look at.
+- A chain of rules ends after 5 steps, with an event that names them.
+- The shipped rule is an ordinary one. It can be changed, switched off and deleted; an update never brings it back.
 
 ## 4. Connectors
 
