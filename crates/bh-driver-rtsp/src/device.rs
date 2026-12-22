@@ -27,7 +27,7 @@ impl RtspDevice {
         &self,
         call: Call<'_>,
         key: &str,
-        transport: bh_rtsp::Transport,
+        ways: &[bh_rtsp::Transport],
     ) -> Result<(Described, Track), DriverError> {
         let path = keys::path(key);
         let missing = |offered: Vec<String>| {
@@ -40,7 +40,7 @@ impl RtspDevice {
         if !self.paths.iter().any(|known| known == path) {
             return Err(missing(self.paths.iter().map(|p| keys::name(p)).collect()));
         }
-        let described = self.place.describe(call, path, transport).await?;
+        let described = self.place.describe(call, path, ways).await?;
         let place = keys::of(path, described.tracks()).position(|known| known == key);
         match place
             .and_then(|place| described.tracks().get(place))
@@ -103,8 +103,9 @@ impl Device for RtspDevice {
         })
     }
 
-    /// The first of `transports` that goes the way of the device. UDP changes to TCP by itself when no packet
-    /// arrives; `Running` then says why. Sound and metadata are prepared by their keys, too.
+    /// The first of `transports` that goes the way of the device; of an encrypted one, the first
+    /// that it has. UDP changes to TCP by itself when no packet arrives; `Running` then says why.
+    /// Sound and metadata are prepared by their keys, too.
     fn prepare<'a>(
         &'a self,
         call: Call<'a>,
@@ -114,15 +115,15 @@ impl Device for RtspDevice {
     ) -> Answer<'a, Box<dyn Session>> {
         Box::pin(async move {
             call.report.step(Step::SetUp, StepState::Running);
-            let Some(transport) = transports.iter().find_map(|asked| self.place.ours(*asked))
-            else {
+            let ways = self.place.ours(transports);
+            if ways.is_empty() {
                 let fault = Fault::StreamTransportRefused {
                     asked: transports.first().copied().unwrap_or(Transport::Udp),
                     offered: self.place.offered(),
                 };
                 return Err(DriverError::new(fault, Step::SetUp, call.at));
-            };
-            let (described, track) = self.find(call, stream, transport).await?;
+            }
+            let (described, track) = self.find(call, stream, &ways).await?;
             let setting_up = described.prepare(&track, sink);
             let session = within(call, "SETUP", Step::SetUp, setting_up).await?;
             let in_use = session.transport();

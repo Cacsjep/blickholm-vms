@@ -1,8 +1,9 @@
 //! Against a real camera, by hand only. The address and the login come from the environment:
 //! `BH_TEST_CAMERA` (host or host:port), `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD` and,
 //! when it is no Axis, `BH_TEST_CAMERA_PATH`; `BH_TEST_CAMERA_TRANSPORT` is `udp` (also when it is
-//! missing), `tcp` or `http` (port 80); `BH_TEST_CAMERA_SECURE_PORT` when encrypted RTSP is not at
-//! port 322. Neither is ever written anywhere, nor printed.
+//! missing), `tcp` or `http` (port 80); `BH_TEST_CAMERA_SECURE_PORT` and
+//! `BH_TEST_CAMERA_HTTPS_PORT` when encrypted RTSP is not at port 322, or HTTPS not at 443.
+//! Neither is ever written anywhere, nor printed.
 //!
 //! `cargo test -p bh-rtsp --locked --test camera -- --ignored --nocapture`
 
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 use bh_driver::{At, DriverError, Login, Sink, Take};
 use bh_media::Frame;
 use bh_rtsp::{
-    Limits, RtspUrl, SECURE_PORT, Session, Target, TrackKind, Transport, connect, connect_secure,
+    HTTPS_PORT, Limits, RtspUrl, SECURE_PORT, Session, Target, TrackKind, Transport, connect,
+    connect_encrypted,
 };
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -208,23 +210,25 @@ async fn sound_and_metadata_come_too() -> Outcome<()> {
     Ok(())
 }
 
-/// Encrypted RTSP: the first contact, then again with the certificate that was remembered. The
-/// fingerprint is not printed.
+/// Encrypted RTSP, by RTSPS or else through HTTPS: the first contact, then again with the
+/// certificate that was remembered and the way that worked. The fingerprint is not printed.
 #[tokio::test]
 #[ignore = "needs a real camera, named by BH_TEST_CAMERA"]
 async fn secure() -> Outcome<()> {
-    let Some(mut target) = target()? else {
+    let Some(target) = target()? else {
         return Ok(());
     };
-    let port = match variable("BH_TEST_CAMERA_SECURE_PORT") {
-        Some(port) => port.parse()?,
-        None => SECURE_PORT,
-    };
-    target.transport = Transport::Secure { port };
+    let port = |name, usual| variable(name).map_or(Ok(usual), |port| port.parse::<u16>());
+    let secure = port("BH_TEST_CAMERA_SECURE_PORT", SECURE_PORT)?;
+    let https = port("BH_TEST_CAMERA_HTTPS_PORT", HTTPS_PORT)?;
+    let mut ways = vec![
+        Transport::Secure { port: secure },
+        Transport::Https { port: https },
+    ];
     let mut remembered = None;
     for contact in ["first contact", "with the remembered certificate"] {
         let began = Instant::now();
-        let described = match connect_secure(target.clone(), remembered.as_ref()).await {
+        let described = match connect_encrypted(target.clone(), &ways, remembered.as_ref()).await {
             Ok(described) => described,
             Err(refused) => {
                 println!("{contact}: {}", refused.fault().code());
@@ -232,6 +236,8 @@ async fn secure() -> Outcome<()> {
             }
         };
         println!("{contact}: {} ms", began.elapsed().as_millis());
+        println!("the way that worked: {:?}", described.transport());
+        ways.sort_by_key(|way| *way != described.transport());
         remembered = described.certificate().cloned();
         let (sender, mut frames) = mpsc::channel(500);
         let track = described.video()?;

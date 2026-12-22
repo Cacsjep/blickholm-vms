@@ -120,7 +120,7 @@ fn all_go(device: &Device, asked: &str) -> bool {
 /// is not replaced by another one; the usual one is UDP, and TCP where that is blocked.
 fn transports(device: &Device, large: &Stream) -> Vec<Transport> {
     if is_through_tls(device) {
-        return vec![Transport::Tls];
+        return vec![Transport::Tls, Transport::Https];
     }
     if is_through_http(device) {
         return vec![Transport::Http];
@@ -181,11 +181,11 @@ mod tests {
         let way = |way: &str| of(LARGE, Value::Text(way.into()));
         device.settings.insert("transport".into(), way("secure"));
         assert!(is_through_tls(&device) && !is_through_http(&device));
-        assert_eq!(transports(&device, large), [Transport::Tls]);
+        let secure = [Transport::Tls, Transport::Https];
+        assert_eq!(transports(&device, large), secure);
         let mut onvif = device.clone();
         onvif.driver = Word::parse("onvif").unwrap();
         assert!(!is_through_tls(&onvif));
-        let secure = [Transport::Tls, Transport::Https];
         assert_eq!(transports(&onvif, large), secure);
         device.settings.insert("transport".into(), way("http"));
         assert!(is_through_http(&device) && !is_through_tls(&device));

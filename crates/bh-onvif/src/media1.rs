@@ -210,6 +210,7 @@ pub(crate) fn delete_profile(profile: &str) -> Question {
 pub(crate) fn stream_address(profile: &str, transport: Transport) -> Question {
     let protocol = match transport {
         Transport::Udp => "UDP",
+        Transport::Https => "HTTP",
         _ => "RTSP",
     };
     let inside = format!(

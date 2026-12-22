@@ -76,7 +76,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --release --workspace --locked
+          # Without the simulated camera: it would switch on the "testing" features in the programs that are shipped.
+          cargo build --release --workspace --exclude bh-sim-device --locked
       # The version is the one build.ps1 asks for, so that it is written down once.
       - name: WiX
         shell: bash

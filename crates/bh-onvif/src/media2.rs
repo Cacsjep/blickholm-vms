@@ -203,6 +203,9 @@ pub(crate) fn delete_profile(profile: &str) -> Question {
 pub(crate) fn stream_address(profile: &str, transport: Transport) -> Question {
     let protocol = match transport {
         Transport::Udp => "RtspUnicast",
+        // The specification has one name for the tunnel, over HTTP and HTTPS. "Rtsps..." is
+        // something else: SRTP over UDP, which we do not read.
+        Transport::Https => "RtspOverHttp",
         _ => "RTSP",
     };
     let inside = element("q:Protocol", protocol) + &element("q:ProfileToken", profile);

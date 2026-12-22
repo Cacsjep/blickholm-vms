@@ -9,7 +9,7 @@
 use std::env;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bh_driver::{
     At, Call, Connected, DeviceEvent, Driver, DriverError, EventSink, Known, Login, Report, Sink,
@@ -191,6 +191,44 @@ async fn over_https() {
         if let Ok(ended) = timeout(Duration::from_secs(5), watching).await {
             ended.unwrap();
         }
+    }
+}
+
+/// Our large stream, or the first one where we made none. The second start shows whether the way
+/// that worked is remembered.
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn encrypted_video() {
+    let Some((at, target)) = camera() else { return };
+    let device = connect(&at, &target).await.unwrap().device;
+    let description = device.describe(call(&at)).await.unwrap();
+    let streams = description.sensors.iter().flat_map(|one| &one.streams);
+    let streams: Vec<_> = streams.collect();
+    let is_ours = |name: &str| name.starts_with("Blickholm ") && name.ends_with(" large");
+    let ours = streams.iter().find(|stream| is_ours(&stream.name));
+    let stream = ours.or(streams.first()).expect("the camera has no stream");
+    let transports = [Transport::Tls, Transport::Https];
+    for _ in 0..2 {
+        let counter = Arc::new(Counter::default());
+        let sink: Arc<dyn Sink> = counter.clone();
+        let begun = Instant::now();
+        let ready = device.prepare(call(&at), &stream.key, &transports, sink);
+        let mut session = match ready.await {
+            Ok(session) => session,
+            Err(error) => panic!("{}: {error} ({})", stream.name, error.detail()),
+        };
+        println!("{}: ready after {:?}", stream.name, begun.elapsed());
+        let running = session.start(call(&at)).await.unwrap();
+        println!("it came over {}", running.transport);
+        println!("first frame: {:?}", session.start_facts());
+        assert!(matches!(
+            running.transport,
+            Transport::Tls | Transport::Https
+        ));
+        sleep(Duration::from_secs(2)).await;
+        println!("{} frames", counter.frames.load(Ordering::Relaxed));
+        assert_eq!(*counter.ended.lock().unwrap(), None);
+        session.pause(call(&at)).await.unwrap();
     }
 }
 

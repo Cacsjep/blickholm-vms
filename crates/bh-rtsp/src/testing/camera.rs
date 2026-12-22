@@ -4,7 +4,7 @@
 mod serve;
 
 use std::io;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -116,8 +116,9 @@ struct Model {
     script: Script,
     login: Login,
     pictures: Option<Arc<dyn Pictures>>,
-    /// It speaks TLS only.
-    tls: Option<Acceptor>,
+    /// It speaks TLS only: with the first at the first connection and so on, then with the last.
+    tls: Vec<Acceptor>,
+    connections: AtomicUsize,
 }
 
 const MORE_TRACKS: &str = "m=audio 0 RTP/AVP 0\r\na=control:track=2\r\n\
@@ -153,22 +154,34 @@ impl Camera {
             script,
             login: login(),
             pictures: None,
-            tls: None,
+            tls: Vec::new(),
+            connections: AtomicUsize::new(0),
         };
         Self::listen(0, model).await.unwrap()
     }
 
-    /// The same inside TLS, with a certificate of its own.
+    /// The same inside TLS, with a certificate of its own. At its port it takes RTSP and the
+    /// tunnel.
     pub async fn secure(script: Script) -> Self {
-        let identity = identity();
+        Self::with(script, &[identity()]).await
+    }
+
+    /// The first connection reaches it, every other one somebody with another certificate.
+    pub async fn exchanged(script: Script) -> Self {
+        Self::with(script, &[identity(), identity()]).await
+    }
+
+    async fn with(script: Script, identities: &[Identity]) -> Self {
+        let acceptors = identities.iter().map(|one| Acceptor::new(one).unwrap());
         let model = Model {
             script,
             login: login(),
             pictures: None,
-            tls: Some(Acceptor::new(&identity).unwrap()),
+            tls: acceptors.collect(),
+            connections: AtomicUsize::new(0),
         };
         let mut camera = Self::listen(0, model).await.unwrap();
-        camera.certificate = Some(identity.fingerprint().clone());
+        camera.certificate = Some(identities[0].fingerprint().clone());
         camera
     }
 
@@ -183,7 +196,8 @@ impl Camera {
             script,
             login: own.login,
             pictures: Some(own.pictures),
-            tls: None,
+            tls: Vec::new(),
+            connections: AtomicUsize::new(0),
         };
         Self::listen(port, model).await
     }
@@ -235,7 +249,8 @@ async fn take(
     seen: Seen,
     tunnels: Tunnels,
 ) -> io::Result<()> {
-    let line: Line = match &model.tls {
+    let number = model.connections.fetch_add(1, Ordering::Relaxed);
+    let line: Line = match model.tls.get(number).or(model.tls.last()) {
         Some(acceptor) => {
             let accepted = acceptor.accept(stream).await;
             Box::new(

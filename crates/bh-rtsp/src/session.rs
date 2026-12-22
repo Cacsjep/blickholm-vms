@@ -41,29 +41,30 @@ pub struct Described {
 }
 
 /// Connects, signs in when the camera asks for it, and reads which streams there are. Over every
-/// transport but `Transport::Secure`: that one needs a word about the certificate.
+/// open transport: an encrypted one needs a word about the certificate.
 pub async fn connect(target: Target) -> Result<Described, DriverError> {
-    if let Transport::Secure { .. } = target.transport {
+    if target.transport.is_encrypted() {
         return Err(mixed_up(&target, "encrypted RTSP without `connect_secure`"));
     }
     open(target, None).await
 }
 
-/// The same inside TLS, over `Transport::Secure`. `remembered` is the certificate this camera is
-/// known by; another one is refused before anything is sent. `None` is for the first contact
-/// only: any certificate is taken, and the caller remembers [`Described::certificate`].
+/// The same inside TLS, over `Transport::Secure` or `Transport::Https`. `remembered` is the
+/// certificate this camera is known by; another one is refused before anything is sent. `None` is
+/// for the first contact only: any certificate is taken, and the caller remembers
+/// [`Described::certificate`].
 pub async fn connect_secure(
     target: Target,
     remembered: Option<&Fingerprint>,
 ) -> Result<Described, DriverError> {
-    let Transport::Secure { .. } = target.transport else {
+    if !target.transport.is_encrypted() {
         return Err(mixed_up(&target, "`connect_secure` over an open transport"));
-    };
+    }
     open(target, remembered).await
 }
 
 /// A mistake of ours, not of the camera.
-fn mixed_up(target: &Target, what: &str) -> DriverError {
+pub(crate) fn mixed_up(target: &Target, what: &str) -> DriverError {
     let fault = Fault::Internal {
         r#where: what.to_owned(),
     };
@@ -151,6 +152,12 @@ impl Described {
     /// The certificate the camera showed, when the connection is encrypted.
     pub fn certificate(&self) -> Option<&Fingerprint> {
         self.connection.certificate.as_ref()
+    }
+
+    /// The one it is connected with. After [`crate::connect_encrypted`] it is the way that worked:
+    /// whoever tries that first the next time saves the other try.
+    pub fn transport(&self) -> Transport {
+        self.target.transport
     }
 
     /// How the camera wanted us to sign in. With `SignIn::Basic` anybody in the network can read

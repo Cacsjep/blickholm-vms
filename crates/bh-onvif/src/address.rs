@@ -126,6 +126,16 @@ pub(crate) fn stream(address: &str, host: &str) -> Option<String> {
     ))
 }
 
+/// The address of a stream inside HTTP or HTTPS, as one for the RTSP in the tunnel. Devices name
+/// `http`, `https` or `rtsp`; a port of the first two is that of the tunnel and is left out.
+pub(crate) fn tunnelled(address: &str, host: &str) -> Option<String> {
+    let url = read(address)?;
+    if !matches!(url.scheme.as_str(), "http" | "https") {
+        return stream(address, host);
+    }
+    Some(format!("rtsp://{}{}", bracketed(host), full_path(url.path)))
+}
+
 /// An IPv6 address stands in brackets where a port may follow.
 pub(crate) fn bracketed(host: &str) -> String {
     if host.contains(':') && !host.starts_with('[') {
@@ -215,6 +225,11 @@ mod tests {
         );
         assert_eq!(ours("rtsp://x/a").as_deref(), Some("rtsp://192.0.2.20/a"));
         assert_eq!(ours("http://x/a"), None);
+        for address in ["https://u:p@198.51.100.9:8443/a?b", "RTSP://x/a?b"] {
+            let inside = tunnelled(address, "192.0.2.20");
+            assert_eq!(inside.as_deref(), Some("rtsp://192.0.2.20/a?b"));
+        }
+        assert_eq!(tunnelled("ftp://x/a", "192.0.2.20"), None);
         assert_eq!(
             stream("rtsp://x/a", "2001:db8::1").as_deref(),
             Some("rtsp://[2001:db8::1]/a")

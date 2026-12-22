@@ -71,7 +71,7 @@ async fn a_stream_is_not_taken_from_another_device() {
     let call = call(&at, &steps);
     let known = Known::default();
     let target = target(&camera);
-    let mut place = Place::new(&target, Through::Tls(camera.port), &known);
+    let mut place = Place::new(&target, encrypted_at(camera.port), &known);
     place.certificate = Some(Fingerprint::parse(&"ab".repeat(32)).unwrap());
     let device = RtspDevice::new(place, Arc::new(["/large".to_owned()]));
     let sink = Arc::new(Collector::default());
@@ -80,25 +80,90 @@ async fn a_stream_is_not_taken_from_another_device() {
     assert!(camera.methods().is_empty());
 }
 
-#[test]
-fn a_device_known_as_encrypted_is_never_asked_openly() {
-    let target = Target::default();
-    let certificate = Fingerprint::parse(&"ab".repeat(32)).ok();
-    let way = |encrypted| {
-        Some(Way {
-            encrypted,
-            sign_in: SignIn::Digest,
-        })
+/// As most cameras are: RTSPS is off, and HTTPS carries the video.
+#[tokio::test]
+async fn a_camera_with_https_only_gives_its_streams_through_it() {
+    let camera = Camera::secure(DIGEST).await;
+    let (at, steps) = (at(), Steps::default());
+    let call = call(&at, &steps);
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let https = Transport::Https;
+    let secure = bh_rtsp::Transport::Secure { port };
+    let tunnel = bh_rtsp::Transport::Https { port: camera.port };
+    let driver = RtspDriver {
+        through: Through::Tls([secure, tunnel]),
+        ..driver(&["/large"])
     };
-    let usual = Through::Tls(SECURE_PORT);
-    for (certificate, way, set, expected) in [
-        (certificate, None, Through::Open, usual),
-        (None, way(true), Through::Http(80), usual),
-        (None, way(true), Through::Tls(8322), Through::Tls(8322)),
-        (None, way(false), Through::Open, Through::Open),
-        (None, None, Through::Http(80), Through::Http(80)),
+    let known = Known::default();
+    let connected = driver.connect(call, &target(&camera), &known).await;
+    let connected = connected.unwrap();
+    assert_eq!(connected.certificate.as_ref(), camera.certificate());
+    let sink = Arc::new(Collector::default());
+    let ready = connected.device.prepare(call, "/large", &TLS, sink).await;
+    let running = ready.unwrap().start(call).await.unwrap();
+    assert_eq!(running.transport, https);
+}
+
+#[test]
+fn the_port_says_which_encrypted_way_is_first() {
+    use bh_rtsp::Transport::{Https, Secure};
+    for (port, expected) in [
+        (322, [Secure { port: 322 }, Https { port: 443 }]),
+        (443, [Https { port: 443 }, Secure { port: 322 }]),
+        (8443, [Secure { port: 8443 }, Https { port: 8443 }]),
     ] {
-        let place = Place::new(&target, set, &Known { certificate, way });
-        assert_eq!(place.through, expected);
+        let through = encrypted_at(port);
+        assert_eq!(through, Through::Tls(expected));
+        let [first, second] = expected;
+        assert_eq!(through.starting_with(first), through);
+        let turned = Through::Tls([second, first]);
+        assert_eq!(through.starting_with(second), turned);
     }
+}
+
+/// A person set the transport back from `secure`. That is no attack, so it is done, and said.
+#[tokio::test]
+async fn a_device_that_was_encrypted_is_asked_openly_when_it_is_set_so() {
+    let camera = Camera::new(DIGEST).await;
+    let (at, steps) = (at(), Steps::default());
+    let call = call(&at, &steps);
+    let way = |sign_in| Way {
+        encrypted: true,
+        sign_in,
+    };
+    let known = Known {
+        certificate: Fingerprint::parse(&"ab".repeat(32)).ok(),
+        way: Some(way(SignIn::Digest)),
+    };
+    for (through, transport) in [
+        (Through::Open, Transport::Udp),
+        (Through::Open, Transport::Tcp),
+        (Through::Http(camera.port), Transport::Http),
+    ] {
+        let driver = RtspDriver {
+            through,
+            ..driver(&["/large"])
+        };
+        let connected = driver.connect(call, &target(&camera), &known).await;
+        let connected = connected.unwrap();
+        assert!(!connected.way.encrypted);
+        assert_eq!(connected.certificate, None);
+        assert_eq!(connected.warnings[0].code(), "driver.open.video");
+        let sink = Arc::new(Collector::default());
+        let asked = [transport];
+        let ready = connected.device.prepare(call, "/large", &asked, sink);
+        let running = ready.await.unwrap().start(call).await.unwrap();
+        assert_eq!(running.transport, transport);
+    }
+
+    // A weaker sign-in is nothing a person set.
+    let basic = Camera::new(Script {
+        challenge: Some("Basic realm=\"camera\""),
+        ..Script::USUAL
+    })
+    .await;
+    let weaker = driver(&[]).connect(call, &target(&basic), &known).await;
+    assert_eq!(code(weaker), "driver.auth.weaker");
 }

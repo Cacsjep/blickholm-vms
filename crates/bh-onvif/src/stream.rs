@@ -30,19 +30,13 @@ impl Camera {
 
     /// Where the stream of a profile is: an RTSP address with the host that was typed and
     /// without a login. For `Tls` it is the address for RTSP too, whose path is the same: the
-    /// name ONVIF has for RTSP over TLS may make a camera encrypt the packets once more (SRTP).
-    /// `Https` is refused without asking the camera, because nobody here opens it.
+    /// name ONVIF has for RTSP over TLS stands for encrypted packets over UDP (SRTP). For `Https`
+    /// it is that of the tunnel, which by the specification is at the port we ask at.
     pub async fn stream_address(
         &self,
         profile: &str,
         transport: Transport,
     ) -> Result<String, Failure> {
-        if transport == Transport::Https {
-            return Err(Failure::new(Fault::StreamTransportRefused {
-                asked: transport,
-                offered: vec![Transport::Udp, Transport::Tcp, Transport::Tls],
-            }));
-        }
         let named = if self.uses_media1() {
             let question = media1::stream_address(profile, transport);
             self.ask(&question, media1::read_stream_address).await?
@@ -50,7 +44,11 @@ impl Camera {
             let question = media2::stream_address(profile, transport);
             self.ask(&question, media2::read_stream_address).await?
         };
-        address::stream(&named, self.host()).ok_or_else(|| {
+        let read = match transport {
+            Transport::Https => address::tunnelled,
+            _ => address::stream,
+        };
+        read(&named, self.host()).ok_or_else(|| {
             Failure::new(Fault::AnswerNotUnderstood {
                 asked: "GetStreamUri".to_owned(),
                 answer: "it holds no RTSP address".to_owned(),

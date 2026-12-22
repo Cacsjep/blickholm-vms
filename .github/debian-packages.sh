@@ -38,6 +38,7 @@ docker run --rm --init --user "$(id -u):$(id -g)" \
   --env CARGO_TERM_COLOR --env CARGO_INCREMENTAL --env BH_MAINTAINER \
   "$image" bash -euo pipefail -c '
     rustc --version
-    cargo build --release --workspace --locked
+    # Without the simulated camera: it would switch on the "testing" features in the programs that are shipped.
+    cargo build --release --workspace --exclude bh-sim-device --locked
     sh installer/debian/build.sh --version "$1" --binaries target/release --output "$2"
   ' build "$version" "$output"

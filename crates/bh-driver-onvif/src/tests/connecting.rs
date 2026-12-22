@@ -2,10 +2,13 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use bh_driver::Fault;
+use bh_driver::{Fault, Session};
+use bh_rtsp::TrackKind;
 use bh_tls::{Identity, load_or_create};
+use tokio::net::TcpSocket;
 
 use super::*;
+use crate::session::{Asked, StreamSession, Through};
 
 #[tokio::test]
 async fn a_camera_from_connecting_to_its_frames() {
@@ -40,9 +43,9 @@ async fn a_camera_from_connecting_to_its_frames() {
     // The camera names another host, another port and a path of its own.
     let sink = Arc::new(Collector::default());
     let to: Arc<dyn Sink> = sink.clone();
-    let refused = device.prepare(call(&at), "p1", &[Transport::Https], Arc::clone(&to));
+    let refused = device.prepare(call(&at), "p1", &[Transport::Http], Arc::clone(&to));
     assert_eq!(code(refused.await), "driver.stream.transport_refused");
-    let transports = [Transport::Https, Transport::Tcp];
+    let transports = [Transport::Http, Transport::Tcp];
     let mut session = device
         .prepare(call(&at), "p1", &transports, to)
         .await
@@ -212,4 +215,54 @@ async fn another_certificate_for_the_video_is_refused_with_both() {
     let shown = video.certificate().unwrap().clone();
     let expected = own.fingerprint().clone();
     assert_eq!(*error.fault(), Fault::TlsChanged { expected, shown });
+    // The device answers HTTPS, so the address is asked for as that of the tunnel.
+    assert_eq!(fake.count("<q:Protocol>RtspOverHttp</q:Protocol>"), 1);
+}
+
+#[tokio::test]
+async fn without_rtsps_the_video_comes_through_the_tunnel() {
+    let video = bh_rtsp::testing::camera::Camera::secure(Script::USUAL).await;
+    let fake = Fake::new(|port| usual(port, video.port)).await;
+    let target = bh_onvif::Target {
+        host: "127.0.0.1".to_owned(),
+        port: Some(fake.port),
+        login: None,
+        certificate: None,
+        encrypted: false,
+        before: None,
+    };
+    let camera = bh_onvif::Camera::connect(&target).await.unwrap();
+    // Held, it refuses every connection.
+    let closed = TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let secure = bh_rtsp::Transport::Secure {
+        port: closed.local_addr().unwrap().port(),
+    };
+    let https = bh_rtsp::Transport::Https { port: video.port };
+    let at = at();
+    // The second time the way that worked goes first.
+    for worked in [None, Some(https)] {
+        let asked = Asked {
+            profile: "p1".to_owned(),
+            kind: TrackKind::Video,
+            address: "rtsp://127.0.0.1/large".to_owned(),
+            through: Through::Encrypted {
+                ways: [secure, https],
+                worked,
+            },
+            name: "Main".to_owned(),
+            login: None,
+            before: None,
+            certificate: video.certificate().cloned(),
+        };
+        let sink = Arc::new(Collector::default());
+        let to: Arc<dyn Sink> = sink.clone();
+        let ready = StreamSession::prepare(call(&at), &camera, asked, to).await;
+        let (mut session, shown) = ready.unwrap();
+        assert_eq!(shown.transport, https);
+        assert_eq!(shown.certificate.as_ref(), video.certificate());
+        let running = session.start(call(&at)).await.unwrap();
+        assert_eq!(running.transport, Transport::Https);
+        assert!(sink.frames.lock().unwrap()[0].is_key_frame());
+    }
 }

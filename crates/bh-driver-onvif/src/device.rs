@@ -9,13 +9,13 @@ use bh_driver::{
 };
 use bh_model::fingerprint::Fingerprint;
 use bh_onvif::{Camera, Failure, Profile, Service};
-use bh_rtsp::{SECURE_PORT, TrackKind};
+use bh_rtsp::{TrackKind, encrypted_ways};
 
 use crate::carried::carried;
 use crate::errors::{error, within};
 use crate::ptz::{self, Head};
 use crate::relays::{self, Relay};
-use crate::session::{Asked, StreamSession};
+use crate::session::{Asked, StreamSession, Through};
 use crate::{describe, keys};
 
 /// What the camera has, as it was last read.
@@ -63,6 +63,8 @@ pub(crate) struct OnvifDevice {
     /// confirms a device, not its ports. Another one on the RTSP port is `Fault::TlsChanged`.
     /// Without HTTPS it is that of the first encrypted stream, for as long as we are connected.
     certificate: Mutex<Option<Fingerprint>>,
+    /// The encrypted way that worked for the last stream.
+    encrypted_way: Mutex<Option<bh_rtsp::Transport>>,
 }
 
 impl OnvifDevice {
@@ -86,6 +88,7 @@ impl OnvifDevice {
             }),
             stream_way: Mutex::new(None),
             certificate,
+            encrypted_way: Mutex::new(None),
         })
     }
 
@@ -101,12 +104,21 @@ impl OnvifDevice {
         &self,
         call: Call<'_>,
         stream: &str,
-        (named, transport): (Transport, bh_rtsp::Transport),
+        named: Transport,
+        through: Through,
         sink: Arc<dyn Sink>,
     ) -> Result<StreamSession, DriverError> {
         let failed = |failure| self.no_stream(failure, call);
         let (profile, kind) = self.carrier(stream).await.map_err(failed)?;
-        let address = self.camera.stream_address(&profile, named).await;
+        let mut address = self.camera.stream_address(&profile, named).await;
+        // One that does not know the tunnel by name may have it, or the other way, all the same.
+        if named == Transport::Https
+            && let Err(failure) = &address
+            && (failure.is_answer()
+                || matches!(failure.fault, Fault::StreamTransportRefused { .. }))
+        {
+            address = self.camera.stream_address(&profile, Transport::Tls).await;
+        }
         let address = address.map_err(failed)?;
         let name = match kind {
             TrackKind::Video => self.layout().profile(&profile).map(|one| one.name.clone()),
@@ -116,26 +128,43 @@ impl OnvifDevice {
             profile,
             kind,
             address,
-            transport,
+            through,
             name: name.unwrap_or_else(|| stream.to_owned()),
             login: self.login.clone(),
             before: *locked(&self.stream_way),
             certificate: locked(&self.certificate).clone(),
         };
         let ready = StreamSession::prepare(call, &self.camera, asked, sink);
-        let (session, (way, shown)) = ready.await?;
-        if way == SignIn::Basic && shown.is_none() {
+        let (session, shown) = ready.await?;
+        if shown.sign_in == SignIn::Basic && shown.certificate.is_none() {
             bh_log::warn!(
                 "{}: its video takes the login only unprotected (basic)",
                 call.at.address
             );
         }
-        *locked(&self.stream_way) = Some(way);
-        if let Some(shown) = shown {
+        *locked(&self.stream_way) = Some(shown.sign_in);
+        if let Some(certificate) = shown.certificate {
             // Of two first streams at a time the earlier one counts.
-            locked(&self.certificate).get_or_insert(shown);
+            locked(&self.certificate).get_or_insert(certificate);
+            *locked(&self.encrypted_way) = Some(shown.transport);
         }
         Ok(session)
+    }
+
+    /// The two encrypted ways as one, whichever of them was asked for: which one a camera has is
+    /// not for a person to know. The address is asked for by the name of the first.
+    fn encrypted(&self) -> (Transport, Through) {
+        let https = self.camera.https_port();
+        let named = if https.is_some() {
+            Transport::Https
+        } else {
+            Transport::Tls
+        };
+        let through = Through::Encrypted {
+            ways: encrypted_ways(https),
+            worked: *locked(&self.encrypted_way),
+        };
+        (named, through)
     }
 
     /// The profile whose address has the stream. Sound and metadata have none of their own: they
@@ -206,8 +235,8 @@ impl Device for OnvifDevice {
     }
 
     /// Without `transports` UDP is used. It changes to TCP by itself when no packet arrives;
-    /// `Running` then names TCP and says why. Sound and metadata are
-    /// prepared by their keys, too.
+    /// `Running` then names TCP and says why. `Tls` and `Https` are one try that takes what the
+    /// camera has. Sound and metadata are prepared by their keys, too.
     fn prepare<'a>(
         &'a self,
         call: Call<'a>,
@@ -219,7 +248,12 @@ impl Device for OnvifDevice {
             call.report.step(Step::SetUp, StepState::Running);
             let mut refused = Fault::StreamTransportRefused {
                 asked: transports.first().copied().unwrap_or(Transport::Udp),
-                offered: vec![Transport::Udp, Transport::Tcp, Transport::Tls],
+                offered: vec![
+                    Transport::Udp,
+                    Transport::Tcp,
+                    Transport::Tls,
+                    Transport::Https,
+                ],
             };
             let usual: &[Transport] = &[Transport::Udp];
             let transports = if transports.is_empty() {
@@ -227,17 +261,20 @@ impl Device for OnvifDevice {
             } else {
                 transports
             };
+            let mut was_encrypted = false;
             for named in transports.iter().copied() {
-                // RTSP inside HTTPS is not built, and HTTP needs a port nobody gives us.
-                let ours = match named {
-                    Transport::Udp => bh_rtsp::Transport::Udp,
-                    Transport::Tcp => bh_rtsp::Transport::Tcp,
-                    // The address of the stream may name another port.
-                    Transport::Tls => bh_rtsp::Transport::Secure { port: SECURE_PORT },
-                    Transport::Https | Transport::Http => continue,
+                let (named, through) = match named {
+                    Transport::Udp => (named, Through::Open(bh_rtsp::Transport::Udp)),
+                    Transport::Tcp => (named, Through::Open(bh_rtsp::Transport::Tcp)),
+                    Transport::Tls | Transport::Https if !was_encrypted => {
+                        was_encrypted = true;
+                        self.encrypted()
+                    }
+                    // Nobody gives us the port for HTTP.
+                    Transport::Tls | Transport::Https | Transport::Http => continue,
                 };
                 match self
-                    .ready(call, stream, (named, ours), Arc::clone(&sink))
+                    .ready(call, stream, named, through, Arc::clone(&sink))
                     .await
                 {
                     Ok(session) => {

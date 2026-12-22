@@ -27,6 +27,10 @@ async fn an_old_camera_gets_the_token_by_its_own_clock() {
         "<o:GetStreamUriResponse><o:MediaUri><t:Uri>rtsp://root:pw@198.51.100.9:8554/s?a=1&amp;b=2\
          </t:Uri></o:MediaUri></o:GetStreamUriResponse>",
     );
+    let inside = soap(
+        "<o:GetStreamUriResponse><o:MediaUri><t:Uri>https://198.51.100.9/s?a=1</t:Uri>\
+         </o:MediaUri></o:GetStreamUriResponse>",
+    );
     let fake = fake(vec![
         ("GetSystemDateAndTime", clock("10:11:12")),
         (
@@ -40,6 +44,7 @@ async fn an_old_camera_gets_the_token_by_its_own_clock() {
         ),
         ("GetCapabilities", capabilities),
         ("POST /media ", address),
+        ("<tt:Protocol>HTTP</tt:Protocol>", inside),
     ])
     .await;
     let camera = fake.connect().await;
@@ -49,10 +54,9 @@ async fn an_old_camera_gets_the_token_by_its_own_clock() {
         camera.stream_address("p", Transport::Tcp).await.unwrap(),
         "rtsp://127.0.0.1:8554/s?a=1&b=2"
     );
-    let failure = camera.stream_address("p", Transport::Https).await;
     assert_eq!(
-        failure.unwrap_err().fault.code(),
-        "driver.stream.transport_refused"
+        camera.stream_address("p", Transport::Https).await.unwrap(),
+        "rtsp://127.0.0.1/s?a=1"
     );
 
     let asked = fake.asked().await;

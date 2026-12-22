@@ -132,6 +132,11 @@ impl Camera {
         self.0.door.certificate()
     }
 
+    /// The port at which it is reached over HTTPS.
+    pub fn https_port(&self) -> Option<u16> {
+        self.certificate().map(|_| self.door().port)
+    }
+
     /// Why it is reached over HTTP. `None` over HTTPS.
     pub fn open_because(&self) -> Option<&str> {
         match &self.0.door.lock {

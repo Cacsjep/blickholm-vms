@@ -47,11 +47,13 @@ pub enum Certainty {
 /// What is remembered from the last time. Empty for a new device.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Known {
-    /// Another certificate is `Fault::TlsChanged`, none at all `Fault::TlsLost`: a device known by
-    /// its certificate is never asked without encryption.
+    /// It counts whenever an encrypted way is asked: another certificate is `Fault::TlsChanged`,
+    /// none at all `Fault::TlsLost`, and no open way is taken instead. Where a person set an open
+    /// transport for a stream, that is done and the certificate is not looked at.
     pub certificate: Option<Fingerprint>,
-    /// A weaker way to sign in than this is `Fault::AuthWeaker`. One that was encrypted is not
-    /// left for an open one: `Fault::TlsLost`.
+    /// A weaker way to sign in than this is `Fault::AuthWeaker`. A driver that chooses between
+    /// encrypted and open by itself, as ONVIF does with HTTPS, never leaves an encrypted one for
+    /// an open one: `Fault::TlsLost`.
     pub way: Option<Way>,
 }
 

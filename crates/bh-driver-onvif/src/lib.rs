@@ -3,8 +3,8 @@
 //! `bh-media`, `bh-model`, `bh-log` and `tokio`.
 //!
 //! The services without a reader in `bh-onvif` are asked through its `Camera::call`: sound,
-//! metadata, outputs, inputs, PTZ and the picture. Not there yet: video inside
-//! HTTPS, talk (the session of `bh-rtsp` only receives) and the memory card.
+//! metadata, outputs, inputs, PTZ and the picture. Not there yet: talk (the
+//! session of `bh-rtsp` only receives) and the memory card.
 
 mod carried;
 mod choose;

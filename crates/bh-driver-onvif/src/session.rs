@@ -11,7 +11,7 @@ use bh_driver::{
 };
 use bh_model::fingerprint::Fingerprint;
 use bh_onvif::Camera;
-use bh_rtsp::{Limits, RtspUrl, SECURE_PORT, Track, TrackKind};
+use bh_rtsp::{Limits, RtspUrl, SECURE_PORT, Track, TrackKind, Transport};
 use tokio::time::sleep;
 
 use crate::errors::{error, within};
@@ -25,7 +25,7 @@ pub(crate) struct Asked {
     /// Which of the streams at the address.
     pub kind: TrackKind,
     pub address: String,
-    pub transport: bh_rtsp::Transport,
+    pub through: Through,
     pub name: String,
     pub login: Option<Login>,
     pub before: Option<SignIn>,
@@ -33,8 +33,23 @@ pub(crate) struct Asked {
     pub certificate: Option<Fingerprint>,
 }
 
-/// How a stream was signed in to, and the certificate it showed when it is encrypted.
-pub(crate) type Shown = (SignIn, Option<Fingerprint>);
+/// What a stream comes through.
+pub(crate) enum Through {
+    Open(Transport),
+    /// Of the two encrypted ways a camera often has only one. `worked` is tried first.
+    Encrypted {
+        ways: [Transport; 2],
+        worked: Option<Transport>,
+    },
+}
+
+/// What connecting to a stream told.
+pub(crate) struct Shown {
+    pub sign_in: SignIn,
+    pub transport: Transport,
+    /// Of an encrypted one.
+    pub certificate: Option<Fingerprint>,
+}
 
 pub(crate) struct StreamSession {
     session: bh_rtsp::Session,
@@ -61,19 +76,17 @@ impl StreamSession {
             };
             DriverError::new(fault, Step::SetUp, call.at)
         })?;
-        let is_secure = matches!(asked.transport, bh_rtsp::Transport::Secure { .. });
-        let transport = if is_secure {
-            // The port of an open address is that of the open service.
-            let port = if secure_port { url.port() } else { SECURE_PORT };
-            bh_rtsp::Transport::Secure { port }
-        } else {
-            asked.transport
-        };
+        let named = url.port();
         let target = bh_rtsp::Target {
             url,
             login: asked.login,
             before: asked.before,
-            transport,
+            transport: match asked.through {
+                Through::Open(transport) => transport,
+                Through::Encrypted {
+                    ways: [first, _], ..
+                } => first,
+            },
             limits: Limits {
                 connect: CONNECT_LIMIT.min(call.limit),
                 answer: STEP_LIMIT.min(call.limit),
@@ -82,12 +95,26 @@ impl StreamSession {
             at: call.at.clone(),
             stream: asked.name.clone(),
         };
-        let described = if is_secure {
-            bh_rtsp::connect_secure(target, asked.certificate.as_ref()).await?
-        } else {
-            bh_rtsp::connect(target).await?
+        let described = match asked.through {
+            Through::Open(_) => bh_rtsp::connect(target).await?,
+            Through::Encrypted { mut ways, worked } => {
+                for way in &mut ways {
+                    // The port of an open address is that of the open service.
+                    if let Transport::Secure { port } = way
+                        && secure_port
+                    {
+                        *port = named;
+                    }
+                }
+                ways.sort_by_key(|way| Some(*way) != worked);
+                bh_rtsp::connect_encrypted(target, &ways, asked.certificate.as_ref()).await?
+            }
         };
-        let shown = (described.sign_in(), described.certificate().cloned());
+        let shown = Shown {
+            sign_in: described.sign_in(),
+            transport: described.transport(),
+            certificate: described.certificate().cloned(),
+        };
         let track = match asked.kind {
             TrackKind::Video => described.video()?,
             kind => {
