@@ -1,6 +1,6 @@
 # The data model
 
-Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes, see `docs\architecture.md`), **[P]** proposed. "Not:" names the rejected alternative. [U] is not checked or not measured.
+Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes, see `docs\architecture.md`), **built** (in the crate named, it is so today), **[P]** proposed. "Not:" names the rejected alternative. [U] is not checked or not measured.
 
 Words: a **sensor** is one picture source of a device; the page calls it "camera". The **large** and the **small stream** are the main and sub stream of N4. The **home server** of a device is the recording server it is assigned to. A **child** is a management server under a **parent**. The **owner** of a row is the one management server that may write it.
 
@@ -33,13 +33,11 @@ installation
 
 ## 2. Ids
 
-- **[P]** Every id is a random UUID given out by the management server that owns the row, as `ServerId` is today. Two sites that are joined later never collide.
-- **[P]** The number of a user (`UserId`, `bh_user.id`) becomes a UUID before anything else refers to it. Two management servers both have a user 1 today, so joining them would mix up people.
-- **[P]** In Postgres an id is of the type `uuid` (16 bytes instead of 37), read and written as text with a cast in the SQL, so no new crate is needed. `bh_registration.id` changes in the same migration. Not: text ids in tables with millions of events.
+- **built** (`bh-model`, `id`): every id is a random UUID given out by the management server that owns the row, users included. Two sites that are joined later never collide. In Postgres it is of the type `uuid`, read and written as text with a cast in the SQL.
 
 ## 3. The entities
 
-"Many" marks what one action may change on many at once (N15).
+"Many" marks what one action may change on many at once (N15). The tables show the whole design. **What exists today** (`bh-model`, `bh-db`): site, server, storage, device, sensor, stream, stream use, rule, user, user group, role, grant, applied state, audit entry. All others are **[P]**.
 
 ### Places and servers
 
@@ -61,44 +59,52 @@ installation
 
 | Entity | Fields | Belongs to | Many |
 |---|---|---|---|
-| **Device** | name, driver and its settings, IPv4 address, port, login name, password, on or off; read from it: maker, model, firmware, serial number, hardware address; its certificate; how it was signed in to; what is unprotected (N28) | home server | home server, login, on or off, driver settings |
-| **Sensor** | name, number on the device, description, on or off, may it be moved (PTZ); storage or automatic; also record the small stream | device | on or off, description, storage, small stream |
-| **Part** | kind (input, output, microphone, speaker, metadata), number, name, on or off, the sensor it goes with, normal state of an input, pulse of an output | device | on or off, normal state, pulse |
-| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance (1 s in our profile, N28); our own profile or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
+| **Device** | name, driver and its settings, IPv4 address, port, login name, password, on or off; read from it (`seen`): maker, model, firmware, serial number, hardware address, certificate, how it was signed in to, what is unprotected (N28) | home server | home server, login, on or off, driver settings |
+| **Sensor** | name, number on the device, the driver's key for it, on or off; storage or automatic; its uses. Left out: description, may it be moved (PTZ), "also record the small stream" | device | on or off, storage |
+| **Part**, left out | kind (input, output, microphone, speaker, metadata), number, name, on or off, the sensor it goes with, normal state of an input, pulse of an output | device | on or off, normal state, pulse |
+| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance; our own profile or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
 | **Stream use** | use (live, live small, analysis), stream or automatic | sensor | yes |
 
+**`Device.settings`** holds what belongs to a driver or is not yet a field of its own. Keys today, **built** (`bh-devices`, `settings.rs`):
+
+| Key | Value |
+|---|---|
+| `path` | the path of the RTSP address, for the driver `rtsp` |
+| `transport` | by the id of a stream: `udp` (without an entry), `tcp`, `http`, `secure` (N31; what works: `drivers.md` 3) |
+| `sensitivity` | by the id of a sensor: 1 to 100, 50 without an entry (`recording.md` 3) |
+
 - **decided** (N24): a device is reached through a driver, and the model never knows which one. The driver's own settings are kept as the driver describes them. What a driver is and says: `docs\architecture\drivers.md`.
-- **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **[P]** That is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough.
-- **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones; else the highest resolution is the large stream and a lower one the small. A stream is pulled only while something needs it. Only the stream chosen for recording is recorded; the small one beside it is an option per camera.
-- **[P]** `live` and `live small` are two uses, and the page picks by the size of the tile. Not: 16 tiles in 4K.
-- **[P]** The password of a device is encrypted in Postgres with a key that is a file of the owning management server. It goes to the home server and its failover servers only, over the connection where both sides show their certificate, and lies encrypted there too. A parent gets no copy. Reading it back is not possible in the page. Not: plain text, or one key for all sites.
+- **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **built**: that is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough (640 wide); our own profiles come first, then H.264, and JPEG is never chosen.
+- **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones; else the highest resolution is the large stream and a lower one the small. A stream is pulled only while something needs it. Only the stream chosen for recording is recorded; the small one beside it is an option per camera, today by a rule for the small stream.
+- `live` and `live small` are two uses, and the page picks by the size of the tile. Not: 16 tiles in 4K.
+- **built**: the password of a device is encrypted in Postgres with a key that is a file of the management server. It goes to the home server only, over the connection where both sides show their certificate, and lies encrypted there too. No action gives it back. **[P]** A parent gets no copy.
 
 ### Recording
 
-- **decided** (N29): there is no node with defaults and no default recording profile. A new camera gets the default storage of its recording server and nothing else. **Rules decide what happens with a camera**, and recording is something a rule starts. The system comes with the rule "when motion is detected on any camera, record that camera", which a person can change.
-- **[P]** The recording profiles of N13 are what the action **record** of a rule carries. One rule may keep everything for 24 hours, a second one motion for 30 days, on the same camera.
+- **decided** (N29): there is no node with defaults and no default recording profile. A new camera gets the default storage of its recording server and nothing else. **Rules decide what happens with a camera**, and recording is something a rule starts. The system comes with the rule "when motion is detected on any camera, record that camera", which a person can change (**built**: "Motion everywhere", made with its table).
+- What the action **record** of a rule carries, **built** (`bh-model`, `rule`). One rule may keep everything for 24 hours, a second one motion for 30 days, on the same camera.
 
 | Field of "record" | Default |
 |---|---|
-| stream | automatic: the large one |
+| stream | the large one; or the small one |
 | seconds before, seconds after | 10, 10 |
 | the seconds before come from | the same stream; or the small one, "save bandwidth" (`recording.md` 3) |
 | days kept | empty: those of the storage |
 | storage, by its name | empty: that of the camera |
-| with sound, with metadata | no, yes |
+| with sound, with metadata | no, yes (neither is recorded yet) |
 
-- **[P]** **How long is said on both, the storage first.** A storage has days (30 at first) and a limit in size. A rule may name its own days, longer or shorter. When several rules want the same moment, the longest wins; the limit of the storage ends all of them. Not: only on the rule, where a disk fills because of a sum nobody sees; not only on the storage, where N13's two lengths would need two disks.
-- **[P]** Days named by a rule are written with the recording. A rule that is changed or deleted later loses nothing that was recorded. Changing the days of a storage holds for old recordings too, and the page first says what would go. To make recordings shorter by hand there is the action `archive.trim`.
-- **[P]** A rule for many servers names a storage by its name ("Long"). A server without one of that name uses its default and says so in its state.
-- **[P]** The recording server makes its first storage itself at its first start, in its data folder, and marks it as default. The page suggests another disk when that is the system disk.
-- **[P]** The view of a camera shows what it does and why: "records on motion, rule 'Motion everywhere', kept 30 days on Archive 1", or "does not record: no rule is for this camera". The wizard that adds cameras ends with the same sentence.
+- **How long is said on both, the storage first**, **built**. A storage has days (30 at first), a limit in size and a free reserve. A rule may name its own days. When several rules want the same moment, the longest wins; the limit of the storage ends all of them.
+- **built**: days named by a rule are written with the recording, so a rule that is changed or deleted later loses nothing. Changing the days of a storage holds for old recordings too. **[P]** The page first says what would go; to make recordings shorter by hand there is the action `archive.trim`.
+- **built**: a rule names a storage by its name ("Long"), because it is for many servers. A server without one of that name uses that of the camera and notes the missing name in its state.
+- **built**: the recording server makes its first storage itself, in its data folder ("Recordings"), and it becomes the default. **[P]** The page suggests another disk when that is the system disk. An action to add a storage is missing.
+- **[P]** The view of a camera shows what it does and why: "records on motion, rule 'Motion everywhere', kept 30 days on Archive 1", or "does not record: no rule is for this camera".
 
 ### Layers, rules, people
 
 | Entity | Fields | Belongs to | Many |
 |---|---|---|---|
 | **Layer** | kind, place in the order, its streams or automatic, settings, on or off | sensor | yes |
-| **Rule** | name, cameras it is for and those it is not for, while or when, if, then, on or off | installation or site | on or off |
+| **Rule** | name, on or off, cameras (any, or named ones) and those it is not for, while (`always`, `motion`), record. Later: when, if, other actions | installation; later site | on or off |
 | **Schedule** | name, spans of a week, days with an exception | site | no |
 | **Connector** | kind, settings, the server it runs on | site | no |
 | **Folder** | name | parent folder or none | no |
@@ -127,51 +133,44 @@ installation
 
 ## 4. The tables
 
-**[P]** Only a management server writes to Postgres, each to its own. Recording servers have none. Not: database access from every site.
+Only a management server writes to Postgres, each to its own. Recording servers have none. Not: database access from every site.
+
+**built** (`bh-db`, migrations 0001 to 0004):
 
 | Table | Important keys and rules |
 |---|---|
-| `bh_site` | `parent_id`; no circle, checked in the one function that writes it |
-| `bh_server` | today's `bh_registration`, renamed; `site_id` is empty until accepted; `fingerprint` once |
-| `bh_server_address` | (`server_id`, `position`) |
-| `bh_failover_group`, `bh_failover_member` | (`group_id`, `position`); a server once per group |
-| `bh_failover` | `server_id` is the key; exactly one of `target_server_id`, `target_group_id` |
-| `bh_storage` | (`server_id`, `path`) once, (`server_id`, `name`) once; one default per server |
-| `bh_device` | `server_id`; (`server_id`, `address`, `port`) once; password as encrypted bytes |
-| `bh_sensor` | (`device_id`, `number`) once |
-| `bh_device_part` | (`device_id`, `kind`, `number`) once |
-| `bh_stream` | (`sensor_id`, `driver_key`) once; also (`sensor_id`, `id`), for the two tables that name a stream |
-| `bh_stream_use` | (`sensor_id`, `use`); points to (`sensor_id`, `id`) of the stream, so a use never names the stream of another camera |
-| `bh_layer`, `bh_layer_stream` | (`sensor_id`, `position`) once; the stream as above |
-| `bh_folder`, `bh_folder_sensor` | `parent_id`, no circle; (`folder_id`, `sensor_id`) |
+| `bh_site`, `bh_server` | `site_id` is empty until accepted; `fingerprint` once |
 | `bh_user`, `bh_user_group`, `bh_group_member` | name in lower case once |
 | `bh_role`, `bh_grant` | a grant names exactly one kind of place |
-| `bh_rule` | `site_id`, empty for the whole installation |
-| `bh_schedule`, `bh_connector` | `site_id` |
-| `bh_applied` | (`server_id`, `kind`, `id`) |
-| `bh_gone` | (`server_id`, `kind`, `id`), `revision` |
-| `bh_archive_home`, `bh_lock` | `sensor_id`, from, to |
-| `bh_event` | (`server_id`, `seq`) and time; a partition per day |
-| `bh_audit` | only added to; a partition per month |
-| `bh_job`, `bh_job_item` | (`job_id`, `position`) |
-| `bh_stat` | (`subject`, `name`, `time`) |
+| `bh_storage` | (`server_id`, `path`) once, (`server_id`, `name`) once; one default per server |
+| `bh_device` | `server_id`; (`server_id`, `address`, `port`) once; password as encrypted bytes; a server with devices cannot be removed |
+| `bh_sensor` | (`device_id`, `number`) once |
+| `bh_stream` | (`sensor_id`, `driver_key`) once |
+| `bh_stream_use` | (`sensor_id`, `use`); points to (`sensor_id`, `id`) of the stream, so a use never names the stream of another camera |
+| `bh_rule` | cameras and record as `jsonb`; for the whole installation |
+| `bh_revision`, `bh_gone`, `bh_applied` | one row; (`server_id`, `kind`, `id`) |
+| `bh_audit` | only added to; one table, no partitions |
 
-- **[P]** What a rule in a type decides is not repeated in SQL (as today: "which values are valid is decided in bh-model"). SQL holds what only it can hold: once, belongs to, exactly one of.
-- **[P]** Settings that differ by driver, layer or connector are one `jsonb` column, checked by the description of that kind before it is written. Not: a table for each kind of layer.
-- **[P]** Deleting a device that has recordings asks what happens to them: keep until their time is over, or delete now. The sensor row stays, marked as removed, as long as an archive names it. Not: recordings without a name.
+**[P]**: `bh_server_address`, `bh_failover*`, `bh_device_part`, `bh_layer*`, `bh_folder*`, `bh_schedule`, `bh_connector`, `bh_archive_home`, `bh_lock`, `bh_event` (a partition per day), `bh_job*`, `bh_stat`.
+
+- What a rule in a type decides is not repeated in SQL. SQL holds what only it can hold: once, belongs to, exactly one of.
+- Settings that differ by driver, layer or connector are one `jsonb` column. **[P]** Checked by the description of that kind before it is written. Not: a table for each kind of layer.
+- **[P]** Deleting a device that has recordings asks what happens to them: keep until their time is over, or delete now. The sensor row stays, marked as removed, as long as an archive names it. Today the row goes and the files stay.
 
 ## 5. How a recording server learns its part
 
-- **[P]** Every row it needs carries a `revision`. All writes of a management server raise one counter row in the same transaction, so revisions become visible in their order. Not: a sequence, where a slower transaction with a lower number is missed by whoever asked in between.
-- **[P]** The recording server asks: `GET /api/server/config?after=812` waits up to 30 s and answers
+**built** (`bh-devices` `supply.rs`, `bh-recording` `cameras\`):
 
-  `{"revision":815,"full":false,"put":[{"kind":"sensor","id":"...","value":{}}],"gone":[{"kind":"layer","id":"..."}]}`
+- Every row it needs carries a `revision`. All writes raise one counter row in the same transaction, so revisions become visible in their order. Not: a sequence, where a slower transaction with a lower number is missed.
+- The recording server asks: `GET /api/server/config?after=812` waits up to 25 s and answers
 
-  A gap that reaches further back than `bh_gone` (30 days) is answered with everything. For 300 cameras that is about 1 MB [U]. Not: pushed changes, where a missed one is lost.
-- **[P]** Its part is: itself, its storages, its devices with everything below them, the layers, schedules, rules and connectors that run there, the grants and roles that reach its sensors, and the key that signs tickets. A failover server gets the part of every server it stands in for, beforehand.
-- **[P]** A device that moves to another server is `gone` for the old one and `put` for the new one, in one transaction. The new one starts when the old one has said it stopped, or after 30 s. Its old recordings stay where they are (`bh_archive_home`).
-- **[P]** Each thing is applied alone and reported: `applying` with the step, `applied`, or `failed` with an `ApiError` (N1, N2). Not: all or nothing, where one wrong camera stops 299.
-- **decided** (N11): it keeps recording and keeps its rules when the management server cannot be reached. **[P]** It starts from its last configuration, a file written beside the old one and then exchanged, with the logins encrypted. Reports wait in the outbox. Not: waiting at start.
+  `{"change":{"revision":815,"full":false,"put":[...],"gone":[{"kind":"device","id":"..."}]},"passwords":[{"device":"...","password":"..."}]}`
+
+  A gap that reaches further back than `bh_gone` (30 days) is answered with everything. Not: pushed changes, where a missed one is lost.
+- Its part is: its storages, its devices with everything below them, and the rules.
+- `POST /api/server/report` brings what was applied, what was seen at the devices, and its storages. Each thing is applied alone and reported: `applying`, `applied`, or `failed` with an `ApiError` (N1, N2). Not: all or nothing.
+- **decided** (N11), **built**: it goes on without the management server and starts from its last configuration, a file with the logins encrypted. Of reports that wait, the newest of each thing is kept.
+- **[P]** Later also layers, schedules, connectors, grants and the key that signs tickets; a failover server gets the part of every server it stands in for. A device that moves to another server is `gone` for the old one and `put` for the new one, in one transaction; its old recordings stay where they are.
 
 ## 6. Several sites as one installation
 
@@ -220,28 +219,23 @@ On leaving, the child keeps its copy as its own and goes on alone.
 
 - **[P]** Pages are cut by key: `after` holds the name and id of the last row. Not: by number of rows, which slows down and skips.
 - **[P]** A closed branch must show the most urgent state below it. The management server keeps the states in memory and adds them up per device, server and site when one changes. A row of the tree carries the state that is ready. Not: the page adding up 5,000 cameras.
-- **[P]** The page says which rows it shows and gets the changes of those. Today's `GET /api/system` every 5 s with everything in it ends with the first device.
+- **[P]** The page says which rows it shows and gets the changes of those. **Today** it asks again every few seconds for what is on the screen; branches are loaded when opened (`server.children`, `device.children`).
 - **[P]** 5,000 devices make about 20,000 streams [U]. That is small for Postgres; plain indexes are enough and the search starts without an index for parts of words. Only events and tracks are large. `cargo xtask test-db` gets a set of 5,000 devices, and a page of the tree has a budget of 50 ms there [U].
 
-## 8. What must grow in `bh-model`
+## 8. What is in `bh-model`
 
-| Module | New | Changed |
-|---|---|---|
-| `id` | `SiteId`, `DeviceId`, `SensorId`, `PartId`, `StreamId`, `RuleId`, `StorageId`, `LayerId`, `FolderId`, `GroupId`, `RoleId`, `JobId`, all from one plain macro (`macro_rules`) | `UserId` moves here and becomes a UUID |
-| `name` | `DisplayName`: 1 to 64 characters, any language | servers get one beside the `HostName` they report |
-| `site` | `Site`, `TimeZoneName` | |
-| `server` | `Server`, `ServerAddress` (`Place`: local, external; `Found`: seen, set), `FailoverChoice`, `FailoverGroup` | takes over what is kept of `Registration` |
-| `registration` | | asks with `ServiceKind`, so that a management server can join too |
-| `device` | `Device`, `DeviceFacts`, `Sensor`, `Part`, `PartKind` | |
-| `source` | | `SourceKind` gives way to the name of a driver, see `drivers.md` |
-| `stream` | `Stream`, `StreamWish`, `StreamOffer`, `StreamUse`, `Choice` (automatic or this one) | |
-| `storage` | `Storage`, `Keep` (days, limit) | |
-| `layer`, `event`, `rule` | see `layers.md` | |
-| `access` | `Right`, `Role`, `Grant`, `Scope`, `Folder` | `UserRole` goes; the first administrator is a grant |
-| `change` | `Revision`, `ConfigChange`, `Applied` | |
-| `action` | see `ways.md` | |
+| Module | Holds |
+|---|---|
+| `id`, `name`, `text`, `number`, `fingerprint` | ids; `HostName`, `DisplayName`; checked texts (`Word`, `DriverKey`, `LoginName`, `Secret`, paths, text of a device); checked numbers (days, gigabytes, seconds, pixels) |
+| `choice` | `Choice`: automatic or this one |
+| `site`, `server`, `registration`, `service` | places and servers |
+| `device`, `stream`, `storage`, `rule` | section 3; `rule` also has the evaluation (`wanted`), a plain function |
+| `change` | `Revision`, `ConfigChange` (`Put`, `Gone`), `Applied` |
+| `user`, `access` | users; rights, roles, grants and `may`, the one answer yes or no |
+| `action`, `audit` | the declaration of actions (`ways.md`); an audit entry |
+| `error`, `source` | `ModelError`, `ApiError`; `source` is from V1 and gives way to the driver's name |
 
-- **[P]** The crate stays under its 6,000 lines this way. When it does not, `layer` and `event` leave first. The types of a rule are here, its evaluation is in `bh-rules`.
-- **[P]** Order: ids and names, site and server, device to stream, storage and rule, then access. Each is one change with its migration and its queries.
+- **Left out for now**: parts of a device, server addresses, failover, folders, layers, events, schedules, connectors, jobs, own roles, the time zone of a site.
+- **[P]** The crate stays under its 6,000 lines. When it does not, `rule` leaves first.
 
 End of the guide.

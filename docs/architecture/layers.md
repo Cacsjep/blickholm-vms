@@ -104,7 +104,7 @@ How packets come in and are written is in `docs\architecture\recording.md`. This
 
 - **[P]** Recording hangs on **while**, never on a start and a stop event. The server compares what should be recorded now with what is, once a second and at each change. A lost end event, a restart or a changed rule then heals by itself. Not: "start recording" and "stop recording", where a missed stop records for weeks.
 - **[P]** Rules only add. When two rules record the same stream, it is written once and kept as long as the longer one says. There is no rule that forbids; "but not" is the exception. Not: an order of rules nobody can follow.
-- **[P]** The evaluation is one plain function in `bh-rules` (layer 0): rules, states, time in; wanted recordings out, each with the names of the rules that want it. No I/O, no language to write conditions in, tested in milliseconds.
+- **Built**: the evaluation is one plain function in `bh-model` (`rule::wanted`): rules and motion in; wanted recordings out, each with the rules that want it. No I/O, no language to write conditions in, tested in milliseconds.
 - **[P]** That answer is what the page shows: "records now, because of 'Motion everywhere'", or why not. The page of a rule shows how many cameras it reaches, and which it cannot serve and why.
 - **[P]** Changing or removing a rule first shows which cameras would no longer be recorded (`try`, `ways.md`).
 

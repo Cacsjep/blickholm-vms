@@ -2,7 +2,7 @@
 
 The entry to the design. It says what the heart is, what is decided, where the detail is, and what a trial or a measurement still has to show.
 
-Marks in all files: **decided** by the owner (N1 to N29, the owner's notes: 1 to 20 in `docs\agents\owner-notes.md`, 21 and after in `docs\agents\owner-notes-2.md`; C: the concept, `docs\agents\v1.md`; A: `AGENTS.md`), **[P]** proposed with its reason, [U] not checked or measured. A proposal becomes a decision when the owner says so or when it is built and noted in `AGENTS.md` 8.
+Marks in all files: **decided** by the owner (N1 to N31, the owner's notes: 1 to 20 in `docs\agents\owner-notes.md`, 21 and after in `docs\agents\owner-notes-2.md`; C: the concept, `docs\agents\v1.md`; A: `AGENTS.md`), **built** (it is so in the code today), **[P]** proposed with its reason, [M] measured (where and when), [D] from documentation, [U] not checked or measured. A proposal becomes a decision when the owner says so or when it is built and noted in `AGENTS.md` 8.
 
 ## 1. The picture
 
@@ -29,7 +29,7 @@ One recording server fetches a stream once, writes it as it is, hands it to view
 | `docs\architecture\recording.md` | Receiving, storing, finding and playing; live; the media connection |
 | `docs\architecture\layers.md` | Vision and audio layers, events, rules, connectors |
 | `docs\architecture\operations.md` | Installing, updates, statistics, logs, scale, full disks, failover |
-| `docs\architecture\order.md` | The order of work and the new crates |
+| `docs\architecture\order.md` | The order of work, where we are, and the crates |
 
 ## 3. What is decided
 
@@ -48,11 +48,12 @@ One recording server fetches a stream once, writes it as it is, hands it to view
 - The page is the product, the tray app is small (N19). The installer sets up what it can (N23).
 
 **Video**
-- Drivers are a layer of their own with a fixed list of error codes: ONVIF first, generic RTSP, then makers (N24). All drivers are ours and ship with the product, built from shared blocks (N29). RTMP in and RTSP out (C); RTSP out **[P]** is off by default and has a login of its own.
+- Drivers are a layer of their own with a fixed list of error codes: ONVIF first and in full (N24, N30), generic RTSP, then makers. All drivers are ours and ship with the product, built from shared blocks (N29). RTMP in and RTSP out (C); RTSP out **[P]** is off by default and has a login of its own.
+- Video comes over UDP by default; TCP, HTTP and secure are chosen per stream (N31).
 - H.264, H.265, AV1 and what comes, with sound (C, N14). Main and sub stream are sought when a camera is added (N4), as profiles of our own where the camera allows it (N27), with a key frame each second and a warning above 4 s (N28).
 - A stream is pulled only while something needs it and still starts at once; only the stream chosen for recording is recorded (N27).
 - A camera's certificate is remembered silently and asked about when it changes. The strongest sign-in comes first; nobody is prevented from adding a camera, what is unprotected is a warning and a mark. The RTSP client is our own (N28).
-- The direct way from the browser is WebTransport, on one UDP port per recording server with the number of its HTTPS port, opened by the installer; where it is blocked, video goes through the management server over TCP (N28).
+- The direct way from the browser is WebTransport, on one UDP port per recording server with the number of its HTTPS port, opened by the installer; where it is blocked, video goes through the management server over TCP (N28). **Built** is the second way only, and the management server opens it: `recording.md` 8.
 - FFmpeg decodes, as libraries in a worker of our own, in hardware where there is any, optimised hard and measured (N28).
 - **Rules decide what happens with a camera; recording is something a rule starts.** No defaults node, no default recording profile: a new camera gets the default storage of its recording server. The system ships with "when motion is detected on any camera, record that camera" (N29).
 - The recording server's clock counts; a camera's clock time is not stored. Under 30 s of loss at a power cut is fine (N29).
@@ -69,15 +70,39 @@ One recording server fetches a stream once, writes it as it is, hands it to view
 - The agent uses the same functions as people; everything works by hand too (C).
 - PolyForm Noncommercial, commercial use by licence (N25). No licence check in the product for now (N29). Code signing is set aside (N26).
 
-## 4. Open for trial or measurement
+### What the code decided
 
-No question to the owner is open. These have to be tried, because the design rests on them:
+Built in December 2026; where each stands is in the file named.
+
+- The media connection: JSON messages and frames with 32 bytes before them, the same for live and archive (`recording.md` 8). No tickets yet.
+- Files explain themselves: the index entry stands before each fragment, so there is no journal (`recording.md` 4).
+- Motion without decoding, from the sizes of the frames, with a sensitivity of 1 to 100 per camera (`recording.md` 3). The decoding worker comes later.
+- Devices are reached encrypted, trusted by the fingerprint of their certificate from first contact on (`drivers.md` 3).
+- Every change of the system is an action, `POST /api/do/{name}`, with an audit entry (`ways.md`).
+- Small protocols are our own code: RTSP, RTP, WebSocket, MP4, the HTTP that ONVIF needs, MD5 for old digest sign-in. The one crate is `roxmltree` for XML.
+
+## 4. Trials and measurements
+
+**Measured** [M]: Axis P3265-V, firmware 12.11, 22 December 2026, one camera on the same network.
+
+| What | Result |
+|---|---|
+| First frame | 30 to 39 ms from a ready session, 7 ms after a pause |
+| RTSP over UDP, over TCP and inside HTTP | each without a lost packet over 100 frames |
+| Our two profiles, 1920x1080 and 640x360, both H.264 | run over UDP without lost packets |
+| Encrypted | ONVIF over HTTPS works, with digest; the RTSPS port 322 is closed; video through the HTTPS tunnel, first frame 32 to 43 ms |
+| Sign-in | digest, for RTSP and for ONVIF |
+| Motion event over ONVIF | none: the camera offers no motion topic |
+| A still, dark scene | about 150 bytes a frame, at 50 pictures a second |
+
+**Still to try.** No question to the owner is open. The design rests on these:
 
 | What | Why it matters | When (`order.md`) | If it fails |
 |---|---|---|---|
 | WebTransport with a certificate hash in Chrome or Edge, Firefox and Safari | the direct way from the browser | step 2 | that browser gets its video through the management server |
-| The cost of decoding 300 small streams, in software and in hardware | 300 cameras on one server with the shipped rule | step 2, again in 8 | fewer pictures a second for motion, or fewer cameras per server |
-| Click to first picture on the Axis camera | the aim of N27, well under half a second | steps 5 and 6 | small stream first; "always keep running" for chosen cameras |
+| Motion from the activity in the stream on real scenes: day, night, rain, a camera with a fixed bit rate | the shipped rule rests on it | step 8 | the decoding worker comes first |
+| The cost of decoding 300 small streams, in software and in hardware | 300 cameras on one server with the decoding worker | step 2, again in 8 | fewer pictures a second for motion, or fewer cameras per server |
+| Click to first picture in the page, on several makers | the aim of N27, well under half a second; only the camera's part is measured | steps 5 and 6 | small stream first; "always keep running" for chosen cameras |
 | The bit rate at one key frame a second, against one every 4 s | network, disk and every number of `recording.md` 10 | step 5 | the number is shown when a camera is added |
 | The network with the shipped rule: the large stream of every camera runs for the seconds before motion | 1.35 Gbit/s for 300 cameras, more than one common port | step 8 | "save bandwidth" in the rule (`recording.md` 3) |
 
