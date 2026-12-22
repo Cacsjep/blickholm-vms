@@ -1,0 +1,121 @@
+name: dependencies
+
+# Weekly: is a crate of Cargo.lock (also a transitive one) known to be vulnerable, by the RustSec advisory
+# database? Also for every pull request and push to main that changes what is depended on, so a vulnerable
+# version is caught before it lands. The audit fails on a vulnerability. Only the lock file is read: nothing of
+# the workspace is built.
+# For a pull request that changes Cargo.lock, the job summary also lists the packages it adds, removes and
+# changes, so a reviewer sees every new dependency. That list only reports.
+on:
+  schedule:
+    - cron: '47 4 * * 1' # every Monday 04:47 UTC
+  push:
+    branches: [main]
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/dependencies.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/dependencies.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: crates (cargo audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Warnings (a crate marked unmaintained, for example) are printed but do not fail the job; a vulnerability does.
+      - name: cargo audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --locked
+          cargo audit
+
+  lock-changes:
+    name: what Cargo.lock gains and loses
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the commit the branch started from must be there
+      # Plain git and awk, no third-party action. The head is compared with the commit the branch started from, so
+      # what main changed since then is not counted as the pull request's.
+      - name: Packages added, removed and changed
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base="$(git merge-base "$PR_BASE" "$PR_HEAD")"
+          tmp="$(mktemp -d)"
+
+          # One line "name version" for every [[package]] block; nothing when that commit has no Cargo.lock.
+          packages() {
+            if ! git cat-file -e "$1:Cargo.lock" 2>/dev/null; then return 0; fi
+            git show "$1:Cargo.lock" | tr -d '\r' | awk '
+              /^\[\[package\]\]/ { inside = 1; name = ""; next }
+              /^\[/ { inside = 0; next }
+              inside && /^name = "/ { split($0, part, "\""); name = part[2] }
+              inside && /^version = "/ && name != "" { split($0, part, "\""); print name, part[2]; name = "" }
+            ' | LC_ALL=C sort -u
+          }
+          packages "$base" > "$tmp/old"
+          packages "$PR_HEAD" > "$tmp/new"
+
+          # By name, as one name can be in the lock file in several versions.
+          awk '
+            FILENAME == ARGV[1] { old[$1] = ($1 in old) ? old[$1] ", " $2 : $2; next }
+            { new[$1] = ($1 in new) ? new[$1] ", " $2 : $2 }
+            END {
+              for (n in new) {
+                if (!(n in old)) print "added\t" n " " new[n]
+                else if (old[n] != new[n]) print "changed\t" n " " old[n] " -> " new[n]
+              }
+              for (n in old) if (!(n in new)) print "removed\t" n " " old[n]
+            }
+          ' "$tmp/old" "$tmp/new" | LC_ALL=C sort > "$tmp/diff"
+
+          section() { # kind, heading
+            awk -F '\t' -v kind="$1" -v heading="$2" '
+              $1 == kind { line[++count] = $2 }
+              END {
+                printf "### %s (%d)\n\n", heading, count
+                for (i = 1; i <= count; i++) print "- " line[i]
+                print ""
+              }
+            ' "$tmp/diff"
+          }
+          {
+            echo '## Cargo.lock'
+            echo
+            if [ -s "$tmp/diff" ]; then
+              section added Added
+              section removed Removed
+              section changed Changed
+            else
+              echo 'No package is added, removed or changed in version.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

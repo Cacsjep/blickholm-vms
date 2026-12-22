@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+repository = "https://github.com/Cacsjep/blickholm-vms"
+
+[workspace.dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+bh-model = { path = "crates/bh-model" }
+
+# The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
+[workspace.metadata.bh]
+shared = ["serde", "serde_json", "tokio"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+# Line tables are enough for a backtrace with file and line, and they link faster.
+[profile.dev]
+debug = "line-tables-only"
+
+# Nobody steps through outside crates, so their debug data is only link time.
+[profile.dev.package."*"]
+debug = false
+
+# No `panic = "abort"`: a service must unwind and log what happened.
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

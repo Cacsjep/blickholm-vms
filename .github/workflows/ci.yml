@@ -1,0 +1,106 @@
+name: ci
+
+# Checks every pull request and every push to main, on Windows and on Linux, because the product ships on both:
+#   check       format, the rules of "cargo xtask check", clippy without a warning, the tests and a build
+#   ci-success  one stable check that says whether all of the above passed: the one to require in branch
+#               protection, as its name does not change with the matrix.
+# No path filter: the whole workspace is checked for every change.
+# The dependencies (cargo audit, what Cargo.lock gains and loses) are checked by dependencies.yml.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# A new push to a pull request ends the run before it. A push to main ends none: each commit of main keeps its
+# own result, so it can be told which one broke it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      # What fails on one system says nothing about the other: both are seen in one run.
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # A runner starts fresh: incremental data costs time and cache space and is never used again.
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          # Another compiler makes another target folder, so the toolchain file is part of both keys.
+          key: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      # The runner has rustup. No third-party action: without a name it installs what rust-toolchain.toml says,
+      # with its components.
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Format
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+      - name: Project rules (xtask check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask check
+      # --locked: Cargo.lock decides the versions, as on the developer's computer.
+      - name: Clippy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --workspace --locked
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --workspace --locked
+
+  ci-success:
+    name: ci-success
+    if: always()
+    needs: [check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # A required check that is skipped counts as passed, so this job always runs and asks for "success":
+      # a failure, a cancel and a skip all fail it.
+      - name: Every part passed
+        shell: bash
+        env:
+          CHECK: ${{ needs.check.result }}
+        run: |
+          set -euo pipefail
+          if [ "$CHECK" != success ]; then echo "::error::check: $CHECK"; exit 1; fi
+          echo "check: passed"

@@ -1,0 +1,10 @@
+[package]
+name = "xtask"
+description = "The checks and helpers of AGENTS.md section 6, with the standard library only"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

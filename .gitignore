@@ -1,0 +1,29 @@
+/target/
+/installer/out/
+
+# Editor and operating system leftovers
+.idea/
+.vs/
+*.swp
+*.swo
+*~
+*.orig
+*.rej
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Keys, certificates and environment files never belong in the tree
+*.pem
+*.key
+*.pfx
+*.p12
+.env
+*.env
+
+# Settings of tools that run commands; skills are shared on purpose
+.claude/*
+!.claude/skills/
+.mcp.json
+.cursor/
+.vscode/
