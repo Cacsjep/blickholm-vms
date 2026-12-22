@@ -25,6 +25,7 @@ One recording server fetches a stream once, writes it as it is, hands it to view
 | `docs\architecture\access.md` | Users, groups, roles, grants on places, sub-administrators, sessions, tickets |
 | `docs\architecture\ways.md` | The declaration of an action and what is derived from it: page, smart bar, MCP, changes on many, jobs, consent |
 | `docs\architecture\drivers.md` | The camera drivers: contract, steps, error codes |
+| `docs\architecture\onvif.md` | ONVIF in full: calls, sign-in, media, events, finding devices, the XML parser, the order of building |
 | `docs\architecture\recording.md` | Receiving, storing, finding and playing; live; the media connection |
 | `docs\architecture\layers.md` | Vision and audio layers, events, rules, connectors |
 | `docs\architecture\operations.md` | Installing, updates, statistics, logs, scale, full disks, failover |

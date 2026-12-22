@@ -80,4 +80,10 @@ Code signing of the installers and programs is set aside until the product is ne
 - **The word is "vision layer".**
 - **Drivers are ours and ship with the product's updates.** No mechanism for drivers by other people; nobody else comes into the project. What is wanted is a framework of building blocks that makes writing a driver easy for us, without reinventing the wheel each time. Not overcomplicated.
 
+## 30. Dependencies, the first goal, ONVIF in full
+
+- **A small, well-used crate is fine** where writing it ourselves would be a waste: an XML parser is the example. What is avoided are the really big dependencies. It still comes in a change of its own, with its reason, and with default features off.
+- **The first goal after V1**: a real camera is in the system, records on motion (the sensitivity can be set), is seen live, and its recordings can be inspected. The live view and the archive view work and look as in OpenXClient; its code may be read and copied where it fits.
+- **ONVIF is taken in full**: video, audio, metadata, events, inputs, outputs, and whatever else it gives. It gets the depth it needs.
+
 End of the guide.
