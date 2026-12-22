@@ -119,6 +119,18 @@ pub const TRUST: Action = Action {
     runs: Runs::AtOnce,
 };
 
+pub const RETRY: Action = Action {
+    name: "device.retry",
+    sentence: "Tries a device now, with the streams of its cameras, instead of waiting for the \
+               next attempt. What works already is not disturbed.",
+    inputs: &[],
+    gives: Gives::Nothing,
+    right: Right::Operate,
+    target: Target::Many(Kind::Device),
+    effect: Effect::Changes,
+    runs: Runs::AtOnce,
+};
+
 #[derive(Deserialize)]
 struct Add {
     driver: String,
@@ -145,7 +157,8 @@ pub(crate) fn register(config: &Config, catalogue: &mut Catalogue) -> Result<(),
     catalogue.register(ADD, with(config, add))?;
     catalogue.register(SET, with(config, set))?;
     catalogue.register(REMOVE, with(config, remove))?;
-    catalogue.register(TRUST, with(config, trust))
+    catalogue.register(TRUST, with(config, trust))?;
+    catalogue.register(RETRY, with(config, retry))
 }
 
 async fn add(this: Config, order: Order<Add>) -> Result<Done, ApiError> {
@@ -310,6 +323,16 @@ async fn trust(this: Config, order: Order<bh_action::NoInputs>) -> Result<Done, 
     };
     let (before, after) = this.change(work).await?;
     Ok(Done::giving(&after)?.changed(json(&before), json(&after)))
+}
+
+async fn retry(this: Config, order: Order<bh_action::NoInputs>) -> Result<Done, ApiError> {
+    let edited = this.edit(order.id()?, order.trial, Password::Keep, |tree| {
+        settings::raise_retry(&mut tree.device);
+        Ok(())
+    });
+    let (before, after) = edited.await?;
+    let shown = |tree: &DeviceTree| serde_json::json!({ "retry": settings::retry(&tree.device) });
+    Ok(Done::nothing().changed(shown(&before), shown(&after)))
 }
 
 /// The device, and whether a password was stored with it, but never which.

@@ -13,7 +13,7 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::config::Report;
-use crate::testing::{DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, SMALL, handed};
+use crate::testing::{DARK, DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, SMALL, handed};
 
 const OTHER: &str = "00000000-0000-4000-8000-0000000000a3";
 const OTHER_SENSOR: &str = "00000000-0000-4000-8000-0000000000a4";
@@ -308,6 +308,54 @@ async fn a_wish_is_brought_once_and_what_is_refused_is_a_notice() {
     rig.cameras.apply(world(6, 2, StreamWish::default())).await;
     let report = reported(&rig.cameras, is_seen).await;
     assert_eq!((told(), codes(&report)), (2, Vec::new()));
+    rig.cameras.end().await;
+}
+
+#[tokio::test]
+async fn a_person_can_have_everything_tried_now() {
+    let rig = Rig::new();
+    let world = |revision: u64, address: Ipv4Addr, retry: Option<i64>| {
+        let mut world = World::default();
+        world.take(handed(revision, true, rig.puts()));
+        let device = world.devices.get_mut(DEVICE).unwrap();
+        device.address = address;
+        let retry = retry.map(|number| ("retry".to_owned(), Value::Whole(number)));
+        device.settings.extend(retry);
+        world
+    };
+    let is_failed =
+        |report: &Report| matches!(last(report, DEVICE), Some(AppliedState::Failed { .. }));
+    // Without being asked it would wait for five minutes.
+    rig.cameras.apply(world(1, LOCKED_OUT, None)).await;
+    reported(&rig.cameras, is_failed).await;
+    rig.cameras.apply(world(2, LOCKED_OUT, Some(1))).await;
+    reported(&rig.cameras, is_failed).await;
+
+    let sensor = SensorId::parse(SENSOR).unwrap();
+    let tries = || {
+        let state = rig.cameras.pipeline().state(&sensor).ok()?;
+        let mut streams = state.streams.iter();
+        let large = streams.find(|one| one.stream.as_str() == LARGE)?;
+        Some(large.counts.ended)
+    };
+    let tried = async |times: u32| {
+        soon(async {
+            while tries() != Some(times) {
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    };
+    // The number a new line begins with asks for nothing.
+    rig.cameras.apply(world(3, DARK, Some(1))).await;
+    tried(1).await;
+    rig.cameras.apply(world(4, DARK, Some(1))).await;
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!(tries(), Some(1));
+    rig.cameras.apply(world(5, DARK, Some(2))).await;
+    tried(2).await;
+    let line = rig.cameras.camera(&sensor).unwrap().line;
+    assert!(matches!(line, LineState::Connected(_)));
     rig.cameras.end().await;
 }
 

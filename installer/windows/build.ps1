@@ -191,7 +191,7 @@ if (-not $Version) {
 if ($Version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$') { throw "Windows Installer compares three numbers, such as 1.2.3. '$Version' is something else." }
 $Binaries = (Resolve-Path $Binaries).Path
 foreach ($program in $programs) {
-    if (-not (Test-Path (Join-Path $Binaries $program))) { throw "$program is not in ${Binaries}: build the release first (cargo build --release --workspace --locked)." }
+    if (-not (Test-Path (Join-Path $Binaries $program))) { throw "$program is not in ${Binaries}: build the release first (cargo build --release --workspace --exclude bh-sim-device --locked)." }
 }
 $assets = Join-Path $here 'assets'
 foreach ($asset in 'blickholm.ico', 'blickholm.png') {

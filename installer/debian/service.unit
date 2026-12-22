@@ -32,11 +32,17 @@ LogsDirectoryMode=0750
 # Not ConfigurationDirectory=, which leaves the folder to root: the service writes its settings.
 ReadWritePaths=-/etc/blickholm-vms/@SERVICE@
 
+# A stream over UDP takes two sockets, and each file being written one more: the usual 1024 end at
+# some hundred cameras. The management server passes video on and has a connection for each viewer.
+LimitNOFILE=65536
+
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-ProtectSystem=strict
+# Not "strict", which would leave only our own folders to write in: a storage for recordings lies
+# where the technician puts it, often on a disk of its own. /usr, /boot and /etc stay read-only.
+ProtectSystem=full
 # No PrivateTmp and no hidden homes: a person names the file of a new certificate, and the service
-# reads it from there. Both places are read-only for it.
+# reads it from there. Homes are read-only for it.
 ProtectHome=read-only
 PrivateDevices=yes
 ProtectClock=yes

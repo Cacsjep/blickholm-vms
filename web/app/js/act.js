@@ -150,7 +150,7 @@ export class Acts extends EventTarget {
       if (state === 'failed') failed.push(error);
     }
     const done = [...found].filter(([, { state }]) => state === 'done');
-    // What an action gives back is the thing as it is now; without one it is gone.
+    // What an action gives back is the thing as it is now; one that gives nothing has null.
     if (done.length) this.#take(name, new Map(done.map(([id, { thing }]) => [id, thing ?? null])));
     this.#tell();
     if (failed.some(({ code, whole }) => whole || OUTDATED.includes(code))) this.#store.refresh();
@@ -178,11 +178,13 @@ export class Acts extends EventTarget {
     if (kind === 'server') this.#store.change(now);
     if (kind !== 'device') return;
     for (const [id, device] of now) {
-      if (device) {
-        this.#store.things.put(kind, device);
-        // How it is now is asked for; when that fails, the next round brings it.
-        this.#store.things.follow(id).catch(() => {});
-      } else this.#store.things.drop(id);
+      if (name === 'device.remove') {
+        this.#store.things.drop(id);
+        continue;
+      }
+      if (device) this.#store.things.put(kind, device);
+      // How it is now is asked for; when that fails, the next round brings it.
+      this.#store.things.follow(id).catch(() => {});
     }
   }
 

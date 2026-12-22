@@ -75,6 +75,12 @@ const WORK = {
     it.restart(device.id);
     return thing(device);
   }],
+  'device.retry': ['devices', (it, device) => {
+    it.restart(device.id);
+    const cameras = it.sensors.filter((one) => one.device === device.id).map(({ id }) => id);
+    for (const { id, sensor } of it.streams) if (cameras.includes(sensor)) it.states.set(id, { state: 'applied' });
+    return done();
+  }],
   'device.remove': ['devices', (it, device) => {
     it.devices = it.devices.filter((one) => one !== device);
     it.sensors = it.sensors.filter((one) => one.device !== device.id);
@@ -104,7 +110,7 @@ const WORK = {
   }],
 };
 
-const CHANGES = /\.(add|set|remove|trust)$/;
+const CHANGES = /\.(add|set|remove|trust|retry)$/;
 
 /** The results of an action, or null when it is none of these. */
 export async function record(world, name, { targets, with: given = {} }) {

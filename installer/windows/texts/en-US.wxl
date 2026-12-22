@@ -57,4 +57,5 @@
   <String Id="RecordingServiceDescription" Value="Records the cameras of Blickholm VMS, or stands by as failover server." />
   <String Id="ManagementRule" Value="Lets browsers and recording servers reach the management server." />
   <String Id="RecordingRule" Value="Lets the management server and clients reach the recording server." />
+  <String Id="CameraRule" Value="Lets cameras send their video to the recording server and answer its search for cameras. It picks the UDP ports itself. Without this rule video starts later and runs over TCP." />
 </WixLocalization>

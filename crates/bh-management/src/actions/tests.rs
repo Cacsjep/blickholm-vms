@@ -179,6 +179,7 @@ fn every_action_can_be_added_and_has_its_right() {
         ("device.add", Right::Configure),
         ("device.children", Right::See),
         ("device.remove", Right::Configure),
+        ("device.retry", Right::Operate),
         ("device.set", Right::Configure),
         ("device.trust", Right::Configure),
         ("motion.set", Right::Configure),

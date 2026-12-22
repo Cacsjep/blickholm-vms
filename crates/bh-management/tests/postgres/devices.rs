@@ -299,6 +299,20 @@ async fn another_certificate_is_remembered_only_when_a_person_says_so() {
         peer.report(shown(&new)).await;
         let config = peer.config(&json!(0)).await;
         assert_eq!(seen(&config)["certificate"], new);
+
+        // Each time it is another number, and nothing else of the device changes.
+        let mut value = config["change"]["put"][0]["value"].clone();
+        let mut revision = config["change"]["revision"].clone();
+        for count in [1, 2] {
+            done(&mut browser, "device.retry", &device, json!({})).await;
+            let config = peer.config(&revision).await;
+            revision = config["change"]["revision"].clone();
+            value["settings"]["retry"] = json!(count);
+            assert_eq!(config["change"]["put"][0]["value"], value);
+        }
+        let entries = connect(&settings).await.audit(None).await.unwrap();
+        assert_eq!(entries[0].entry.action, "device.retry");
+        assert_eq!(json!(entries[0].entry.after)["retry"], 2);
         running.end().await;
     })
     .await;

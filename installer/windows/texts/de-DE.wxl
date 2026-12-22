@@ -57,6 +57,7 @@
   <String Id="RecordingServiceDescription" Value="Zeichnet die Kameras von Blickholm VMS auf oder steht als Failover-Server bereit." />
   <String Id="ManagementRule" Value="Lässt Browser und Aufzeichnungsserver den Managementserver erreichen." />
   <String Id="RecordingRule" Value="Lässt Managementserver und Clients den Aufzeichnungsserver erreichen." />
+  <String Id="CameraRule" Value="Lässt Kameras ihr Video an den Aufzeichnungsserver senden und auf seine Suche nach Kameras antworten. Die UDP-Ports wählt er selbst. Ohne diese Regel startet Video später und läuft über TCP." />
 
   <!-- Of the WiX firewall extension, which has no German. -->
   <String Id="msierrFirewallCannotConnect" Value="Die Windows-Firewall ist nicht erreichbar.  ([2]   [3]   [4]   [5])" />

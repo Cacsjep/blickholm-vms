@@ -168,6 +168,12 @@ function Assert-Installed {
         }
     }
 
+    $cameraRule = @(Get-NetFirewallRule -DisplayName 'Blickholm VMS recording server: video from cameras (UDP)' -ErrorAction SilentlyContinue)
+    if ($cameraRule.Count -ne 1) { Stop-Because 'one firewall rule for video from cameras' "$($cameraRule.Count)" }
+    $ports = $cameraRule[0] | Get-NetFirewallPortFilter
+    $what = "$($cameraRule[0].Enabled), $($cameraRule[0].Direction), $($cameraRule[0].Action), $($ports.Protocol), $($ports.LocalPort), $(($cameraRule[0] | Get-NetFirewallApplicationFilter).Program)"
+    if ($what -notlike 'True, Inbound, Allow, UDP, Any, *\bh-recording.exe') { Stop-Because 'UDP on any port allowed for bh-recording.exe' $what }
+
     # A person sees one product in the list of apps: the bundle, not the MSI inside it.
     $visible = @(Get-UninstallEntry | Where-Object { -not ($_.PSObject.Properties['SystemComponent'] -and $_.SystemComponent -eq 1) })
     if ($visible.Count -ne 1) { Stop-Because 'one visible entry in the list of apps' "$($visible.Count)" }

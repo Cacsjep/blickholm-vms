@@ -4,7 +4,9 @@
 //! - `transport`: by the id of a stream, the way its video travels: `udp`, `tcp`, `http` or
 //!   `secure`. Without an entry it is [`TRANSPORT`];
 //! - `sensitivity`: by the id of a sensor, 1 to 100, for its activity detector. Without an entry
-//!   it is [`SENSITIVITY`].
+//!   it is [`SENSITIVITY`];
+//! - `retry`: a number that is another one each time somebody asks for a new attempt. It says
+//!   nothing about the device: its recording server only watches it for a change.
 
 use std::collections::BTreeMap;
 
@@ -16,6 +18,7 @@ pub(crate) const TRANSPORT: &str = "udp";
 /// The same as `bh-pipeline` begins with.
 pub(crate) const SENSITIVITY: i64 = 50;
 
+const RETRY: &str = "retry";
 const OF_STREAMS: &str = "transport";
 const OF_SENSORS: &str = "sensitivity";
 
@@ -58,6 +61,19 @@ pub(crate) fn sensitivity(device: &Device, sensor: &str) -> i64 {
 
 pub(crate) fn set_sensitivity(device: &mut Device, sensor: &str, number: i64) {
     set(device, OF_SENSORS, sensor, Value::Whole(number));
+}
+
+/// How often a new attempt was asked for.
+pub(crate) fn retry(device: &Device) -> i64 {
+    match device.settings.get(RETRY) {
+        Some(Value::Whole(number)) => *number,
+        _ => 0,
+    }
+}
+
+pub(crate) fn raise_retry(device: &mut Device) {
+    let next = Value::Whole(retry(device).wrapping_add(1));
+    device.settings.insert(RETRY.to_owned(), next);
 }
 
 /// Takes out what was set for streams and sensors that are gone.

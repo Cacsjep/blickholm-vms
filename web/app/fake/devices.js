@@ -14,6 +14,7 @@ export const deviceId = (number) => idOf(DEVICE + number);
 export const sensorId = (number) => idOf(SENSOR + number);
 
 export const refused = () => failure('driver.auth.wrong_password', 'The device refused the user viewer or the password.', { user: 'viewer', address: '192.0.2.99', device: 'Gate', step: 'sign_in' });
+export const noPicture = () => failure('driver.timeout.first_frame', 'Large was started over UDP, but no picture came in 10 s.', { stream: 'Large', transport: 'UDP', seconds: '10', device: 'Entrance' });
 const certificate = { address: '198.51.100.10', device: 'Back door', step: 'secure' };
 export const certificateChanged = () => failure('driver.tls.changed', 'The device shows another certificate than the one that is remembered.', certificate);
 export const encryptionLost = () => failure('driver.tls.lost', 'The device was reached over HTTPS before, and now is not.', { ...certificate, reason: 'connection refused' });

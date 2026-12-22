@@ -2,15 +2,14 @@
 // each camera does and why.
 import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
-import { badge, banner, caption, pill, run } from '../../../js/ui.js';
+import { badge, banner, caption } from '../../../js/ui.js';
 import { readOf } from '../act.js';
-import { again } from '../devices.js';
 import { allDoes, doesWarning } from '../does.js';
 import { follow } from '../follow.js';
 import { keyOf } from '../nodes/registry.js';
 import { stepText, thingBadge, unprotected } from '../states.js';
 import { each } from '../things.js';
-import { warnings } from '../views/strips.js';
+import { retryButton, warnings } from '../views/strips.js';
 
 const EVERY = 1500;
 
@@ -33,10 +32,7 @@ export function connecting(wizard, entered) {
   let drawn = '';
   let isStopped = false;
 
-  const retry = pill(t('action.again'), () => run(retry, t('view.step.connect'), async () => {
-    await again(app.acts, things.device(id) ?? entered.device);
-    reading.again();
-  }));
+  const retry = retryButton(app.acts, () => things.device(id) ?? entered.device, () => reading.again());
 
   function paint(device) {
     if (!device) {

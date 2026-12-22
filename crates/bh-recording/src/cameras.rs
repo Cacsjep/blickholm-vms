@@ -17,6 +17,7 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bh_driver::{At, Device as Connected, Step};
+use bh_model::action::Value;
 use bh_model::change::AppliedState;
 use bh_model::device::{Device, Sensor};
 use bh_model::error::ApiError;
@@ -76,6 +77,8 @@ struct Line {
     /// told what is new.
     nudge: Arc<Notify>,
     revision: u64,
+    /// Another number than before: a person wants everything tried now.
+    retry: i64,
     state: LineState,
     /// Signs in and brings the wishes; `None` for a device that is switched off. Dropping it
     /// ends it.
@@ -193,12 +196,25 @@ impl Cameras {
         for (id, device) in &world.devices {
             let access = Access::of(device, world.passwords.get(id));
             let revision = world.since(Kind::Device, id).0;
+            let retry = match device.settings.get("retry") {
+                Some(Value::Whole(number)) => *number,
+                _ => 0,
+            };
             if let Some(line) = lines.devices.get_mut(id)
                 && line.access == access
             {
                 if matches!(line.state, LineState::Connected(_)) {
                     line.nudge.notify_one();
+                    if line.retry != retry {
+                        let all = world.sensors.values();
+                        for sensor in all.filter(|sensor| sensor.device == device.id) {
+                            // One that is switched off is not in the pipeline.
+                            let _ = self.0.pipeline.try_now(&sensor.id);
+                        }
+                    }
                 }
+                // One that failed is tried at once, because its revision is another one, too.
+                line.retry = retry;
                 if line.revision != revision {
                     line.revision = revision;
                     if matches!(line.state, LineState::Failed { .. }) {
@@ -223,6 +239,7 @@ impl Cameras {
                 access,
                 nudge,
                 revision,
+                retry,
                 state,
                 _task: task,
             };

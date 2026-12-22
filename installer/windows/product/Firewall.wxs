@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One rule for each service. It names the program and not the port: the port can be changed in the tray app, and
-     a rule for the old port would then lock everybody out. The program listens on that one TCP port only. -->
+     a rule for the old port would then lock everybody out. The program listens on that one TCP port only.
+     The recording server has a second one, for UDP: cameras send their video to ports it picks itself, and answer its
+     search in the network there. Without it every stream starts late and falls back to TCP. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">
   <Fragment>
@@ -11,6 +13,9 @@
     <Component Id="RecordingFirewall" Directory="INSTALLFOLDER" KeyPath="yes" Guid="87DB3050-0B6A-4304-9106-B28E9CC04966">
       <fw:FirewallException Id="RecordingRule" Name="Blickholm VMS Recording Server" Description="!(loc.RecordingRule)"
                             Program="[#RecordingExe]" Protocol="tcp" Scope="any" Profile="all" />
+      <fw:FirewallException Id="CameraRule" Name="Blickholm VMS recording server: video from cameras (UDP)"
+                            Description="!(loc.CameraRule)"
+                            Program="[#RecordingExe]" Protocol="udp" Scope="any" Profile="all" />
     </Component>
   </Fragment>
 </Wix>

@@ -41,12 +41,12 @@ const valuesOf = ({ stream: { wish, always_runs: always }, transport }) => ({
   always_runs: always,
 });
 
-function one(app, first, changed) {
+function one(app, first, changed, again) {
   let { stream } = first;
   const name = caption('');
   const offer = value('');
   const uses = value('');
-  const state = stateStrip(t('view.parts'));
+  const state = stateStrip(t('view.parts'), again());
   const form = editor(fields(stream), {
     async save({ size, ...changes }) {
       const problem = await app.acts.save('stream.set', stream, { ...changes, ...(size && sides(size)) });
@@ -72,8 +72,8 @@ function one(app, first, changed) {
   };
 }
 
-/** `changed()` reads the camera again. */
-export function cameraStreams(app, changed) {
+/** `changed()` reads the camera again. `again()` makes the button that has the device tried again. */
+export function cameraStreams(app, changed, again) {
   const el = h('div');
   const none = h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.none'))));
   const parts = new Map();
@@ -88,7 +88,7 @@ export function cameraStreams(app, changed) {
       }
       streams.forEach((shown, at) => {
         const { id } = shown.stream;
-        if (!parts.has(id)) parts.set(id, one(app, shown, changed));
+        if (!parts.has(id)) parts.set(id, one(app, shown, changed, again));
         const part = parts.get(id);
         if (el.children[at] !== part.el) el.insertBefore(part.el, el.children[at] ?? null);
         part.update(shown, does);

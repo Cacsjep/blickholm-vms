@@ -1,7 +1,7 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
 import { camera } from './cameras.js';
-import { certificateChanged, deviceId, encryptionLost, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
+import { certificateChanged, deviceId, encryptionLost, noPicture, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
 import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
@@ -144,6 +144,10 @@ export const SCENES = {
   'device-unprotected': recording(`#/device/${deviceId(7)}`),
   'device-missing': recording(`#/device/${deviceId(999)}`),
   camera: recording(`#/sensor/${sensorId(1)}`),
+  'camera-refused': recording(`#/sensor/${sensorId(3)}`),
+  'camera-stream-failed': recording(`#/sensor/${sensorId(1)}`, (all) => {
+    all.states.set(all.streams.find((one) => one.sensor === sensorId(1)).id, { state: 'failed', step: 'first_frame', error: noPicture() });
+  }),
   'camera-not-recorded': recording(`#/sensor/${sensorId(2)}`, (all) => { all.rules = []; }),
   rules: recording('#/rules'),
   'rules-none': recording('#/rules', (all) => { all.rules = []; }),

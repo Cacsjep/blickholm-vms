@@ -35,8 +35,3 @@ export const PLACES = {
   'device.path_needed': 'path',
   'driver_key.invalid': 'path',
 };
-
-/** The recording server begins anew with a device that was off. There is no action of its own for it yet. */
-export async function again(acts, device) {
-  if (await acts.press('device.set', device, { is_on: false }, { quiet: true })) await acts.press('device.set', device, { is_on: true }, { quiet: true });
-}

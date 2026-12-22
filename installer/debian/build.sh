@@ -55,7 +55,8 @@ missing=''
 for program in $programs; do
     [ -f "$binaries/$program" ] || missing="$missing $program"
 done
-[ -z "$missing" ] || stop "$binaries has no:$missing. Run cargo build --release --workspace --locked."
+[ -z "$missing" ] ||
+    stop "$binaries has no:$missing. Run cargo build --release --workspace --exclude bh-sim-device --locked."
 for program in $programs; do
     found=$(od -An -tx1 -j18 -N2 "$binaries/$program" | tr -d ' \n')
     [ "$found" = "$machine" ] || stop "$binaries/$program is not a Linux program for $arch."

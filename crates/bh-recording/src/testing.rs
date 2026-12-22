@@ -38,6 +38,8 @@ pub(crate) const PASSWORD: &str = "only for the tests";
 pub(crate) const LOCKED_OUT: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 66);
 /// The one at this address takes no stream profiles of ours.
 pub(crate) const FULL: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 67);
+/// The one at this address is signed in to, but gives no stream.
+pub(crate) const DARK: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 68);
 
 /// A camera with a large and a small stream, a storage and the rule that comes with the system.
 pub(crate) fn puts() -> Vec<Put> {
@@ -161,6 +163,7 @@ pub(crate) struct Fake {
     shown: Arc<Mutex<Option<Fingerprint>>>,
     pub(crate) told: Told,
     is_full: bool,
+    is_dark: bool,
 }
 
 impl Driver for Fake {
@@ -214,6 +217,7 @@ impl Driver for Fake {
             Ok(Connected {
                 device: Arc::new(Self {
                     is_full: call.at.address == FULL.to_string(),
+                    is_dark: call.at.address == DARK.to_string(),
                     ..self.clone()
                 }),
                 way: Way {
@@ -273,11 +277,21 @@ impl Device for Fake {
 
     fn prepare<'a>(
         &'a self,
-        _: Call<'a>,
-        _: &'a str,
+        call: Call<'a>,
+        stream: &'a str,
         _: &'a [Transport],
         sink: Arc<dyn Sink>,
     ) -> Answer<'a, Box<dyn Session>> {
+        if self.is_dark {
+            // It is tried again only when a person asks.
+            let fault = Fault::SettingRefused {
+                setting: "stream".to_owned(),
+                value: stream.to_owned(),
+                reason: None,
+            };
+            let why = DriverError::new(fault, Step::SetUp, call.at);
+            return Box::pin(async move { Err(why) });
+        }
         let session: Box<dyn Session> = Box::new(Playing { sink, task: None });
         Box::pin(async move { Ok(session) })
     }

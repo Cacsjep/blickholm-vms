@@ -14,7 +14,7 @@ For Ubuntu 22.04 and 24.04, Debian 12 and 13. The tray app needs WebKitGTK 4.1, 
 ## Build
 
 ```sh
-cargo build --release --workspace --locked
+cargo build --release --workspace --exclude bh-sim-device --locked   # that one is a test program
 BH_MAINTAINER="Blickholm <address>" sh installer/debian/build.sh --version 0.1.0 --binaries target/release --output dist
 ```
 
@@ -34,6 +34,13 @@ Nothing is asked. Settings, database and certificate are made and the service st
 - **Who may administer:** root and the group `blickholm`. `sudo usermod -aG blickholm <user>`, then sign out and in again. The group may also read the log.
 - **Tray app:** starts at sign-in and is in the applications menu; opening it there while it runs shows its window. GNOME on Debian shows tray icons only with the extension `gnome-shell-extension-appindicator`. To switch the start off for everybody, replace the link in `/etc/xdg/autostart/` by a file with the same name that holds `[Desktop Entry]` and `Hidden=true`; an update leaves it alone.
 - **A new certificate:** the service reads the file as the user `blickholm-vms`, which may not look into most home folders. Copy it to `/tmp`, let only the group read it (`chgrp blickholm <file>`, `chmod 640 <file>`), and delete it afterwards.
+- **A storage on another disk or folder:** it must belong to the user `blickholm-vms`, who must also be able to enter every folder above it:
+
+  ```sh
+  sudo install -d -o blickholm-vms -g blickholm -m 0750 /srv/recordings
+  ```
+
+  Not below `/home`, `/root`, `/usr`, `/boot` or `/etc`: the unit makes these read-only for the service. It uses `ProtectSystem=full` and not `strict`, because `strict` would refuse every storage outside `/var/lib/blickholm-vms`. A purge does not delete such a storage.
 - **Without systemd** (container): nothing is started and nothing fails. When Postgres does not run either, the package says how to prepare the database later.
 
 | Where | What |
@@ -45,6 +52,25 @@ Nothing is asked. Settings, database and certificate are made and the service st
 | `blickholm-management.service`, `blickholm-recording.service` | the units; the names come from the programs (`bh-service`) |
 
 `<service>` is `management` or `recording`; the failover server is `recording` too.
+
+## Firewall
+
+The packages change no firewall. Where ufw or nftables refuses what comes in, allow this; `192.0.2.0/24` stands for the network of the cameras.
+
+| On | Allow in | For |
+| --- | --- | --- |
+| management server | TCP 7443 | the page and the recording servers |
+| recording and failover server | TCP 7444 | the management server, which passes the video to the page |
+| recording and failover server | UDP from the cameras' network, ports 32768 to 60999 | video, and the answers of cameras to a search |
+
+```sh
+sudo ufw allow proto udp from 192.0.2.0/24 to any port 32768:60999
+sudo nft add rule inet filter input ip saddr 192.0.2.0/24 udp dport 32768-60999 accept
+```
+
+The nftables line is for a table `inet filter` with a chain `input`. It is gone after a restart unless it is also in `/etc/nftables.conf`, and a rule in the chain that refuses must come after it.
+
+The service takes free ports from the range of the system, which `sysctl net.ipv4.ip_local_port_range` shows. Without the UDP rule video still works: when nothing arrives for 1.5 seconds the service changes to TCP, so the picture comes later. A search may then find no camera; adding one by its address works. The connections to the cameras go out, which matters only to a firewall that also limits what leaves.
 
 ## Remove and purge
 

@@ -1,15 +1,14 @@
 // Strips that several views of devices and cameras show.
 import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
-import { badge, banner, pill, sign, value } from '../../../js/ui.js';
+import { badge, banner, pill, run, sign, value } from '../../../js/ui.js';
 import { keyOf } from '../nodes/registry.js';
 import { stepText, thingBadge } from '../states.js';
 
 export const fact = (label, text) => h('div', { class: 'row' }, h('span', { class: 'grow' }, label), value(text));
 
-/** The state of a thing as a strip, and below it why it is so. `again()` runs from the button at a failure;
- *  `button` stands beside it. */
-export function stateStrip(label, again, button) {
+/** The state of a thing as a strip, and below it why it is so. `buttons` stand beside the cause. */
+export function stateStrip(label, ...buttons) {
   const end = h('span', { class: 'pocket' });
   const said = h('div', { class: 'notes', 'aria-live': 'polite' });
   let drawn = '';
@@ -20,9 +19,17 @@ export function stateStrip(label, again, button) {
       if (next === drawn) return;
       drawn = next;
       fill(end, state.state === 'applying' ? h('ak-spinner', { label: stepText(state.step) }) : badge(thingBadge(state)));
-      fill(said, state.state === 'failed' && banner('bad', errorText(state.error), again && pill(t('action.again'), again), button));
+      fill(said, state.state === 'failed' && banner('bad', errorText(state.error), buttons));
     },
   };
+}
+
+/** Has the recording server try a device now, with the streams of its cameras. `device()`: which one. `after()` reads anew. */
+export function retryButton(acts, device, after = () => {}) {
+  const el = pill(t('action.device.retry.label'), () => run(el, t('device.retry.doing'), async () => {
+    if (await acts.press('device.retry', device())) await after();
+  }));
+  return el;
 }
 
 /** Sentences as banners, drawn anew only when they are other ones. */

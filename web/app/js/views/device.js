@@ -2,13 +2,13 @@
 import { fill, h } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
 import { caption, pill } from '../../../js/ui.js';
-import { addressing, again as tryAgain, PLACES } from '../devices.js';
+import { addressing, PLACES } from '../devices.js';
 import { follow } from '../follow.js';
 import { editor } from '../form.js';
 import { keyOf } from '../nodes/registry.js';
 import { noticeTexts, unprotected } from '../states.js';
 import { rowList } from './server-row.js';
-import { fact, linkRow, stateStrip, warnings } from './strips.js';
+import { fact, linkRow, retryButton, stateStrip, warnings } from './strips.js';
 
 const EVERY = 2500;
 /** The connection is not the one the system remembers, and only a person can say that this is right. */
@@ -22,7 +22,7 @@ export function deviceView(app, { id }) {
   let seen = '';
   const trust = pill('', () => acts.press('device.trust', device));
   let isTrusting = null;
-  const state = stateStrip(t('view.parts'), () => tryAgain(acts, device), trust);
+  const state = stateStrip(t('view.parts'), retryButton(acts, () => device), trust);
   const open = warnings();
   const facts = h('div', { class: 'group' });
   const cameras = h('div', { class: 'group' });

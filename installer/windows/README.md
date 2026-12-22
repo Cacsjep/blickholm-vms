@@ -23,9 +23,11 @@ Both speak English and German and take the language of Windows; every other lang
 Needs Windows x64, the .NET SDK, and WiX 5.0.2 (`dotnet tool install --global wix --version 5.0.2`). The script adds the four WiX extensions in the same version when they are missing.
 
 ```powershell
-cargo build --release --workspace --locked
+cargo build --release --workspace --exclude bh-sim-device --locked
 .\installer\windows\build.ps1 -Binaries target\release
 ```
+
+`bh-sim-device` is a test program. Built together with the others, its features would get into the programs that are shipped.
 
 - `-Version` (else from `Cargo.toml`; three numbers), `-Output`, `-Cache` (downloads, else in the temporary folder; it is kept).
 - **What is fetched is checked:** Postgres against the SHA-256 pinned in `build.ps1` (a new version needs a new value), the two files of Microsoft by their signature, because their addresses always give the newest file. The output of the build names version and SHA-256 of what it carried. Delete the cache to get newer ones.
@@ -66,7 +68,7 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 | `C:\ProgramData\Blickholm VMS\<service>\` | settings, certificate, log, data |
 | `C:\ProgramData\Blickholm VMS\postgres\` | the database |
 | Services | `BlickholmManagement`, `BlickholmRecording` (LocalSystem), `blickholm-vms-postgres` (NetworkService). Ours start again after a failure and after exit code 75 |
-| Firewall | "Blickholm VMS Management Server", "Blickholm VMS Recording Server": incoming TCP for that program, on whichever port it is set to |
+| Firewall | "Blickholm VMS Management Server", "Blickholm VMS Recording Server": incoming TCP for that program, on whichever port it is set to. "Blickholm VMS recording server: video from cameras (UDP)": incoming UDP for `bh-recording.exe` on any port, because it picks the ports itself. All from any address, in all network profiles. Where a group policy ignores local rules, the administrator must add them there |
 | Start menu, common Startup folder | the tray app, once for each service |
 
 ## Update, repair, other role
