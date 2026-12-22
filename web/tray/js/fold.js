@@ -1,6 +1,6 @@
 // A strip that unfolds in place: what it is and how it stands at a glance, the rest when asked.
 import { fill, h, setText } from '../../js/dom.js';
-import { badge } from '../../js/ui.js';
+import { badge, comeIn } from '../../js/ui.js';
 
 /**
  * `make()` builds what is inside each time it opens: `{ el, update?(state), saysWhy? }`. With
@@ -34,7 +34,7 @@ export class Fold {
     this.#inside = on ? this.#make() : null;
     this.#head.setAttribute('aria-expanded', String(on));
     this.#body.hidden = !on;
-    fill(this.#body, on && h('div', { class: 'in' }, this.#inside.el));
+    fill(this.#body, on && comeIn(h('div', {}, this.#inside.el)));
     this.#paintReason();
     if (on) this.#inside.update?.(state);
   }

@@ -22,6 +22,11 @@ main, ak-dialog, ak-banner, ak-empty, .ak-toast { overflow-wrap: anywhere; }
 
 .about { color: var(--sec); }
 
+/* What comes in with something around it does not fade a second time, and who asked the system for
+   less motion gets none. */
+.in .in { animation: none; }
+@media (prefers-reduced-motion: reduce) { .in { animation: none; } }
+
 /* What an action says: that it runs, how it ended. */
 .notes { display: flex; flex-direction: column; gap: var(--inset); }
 .notes:not(:empty) { margin-block: var(--gap); }

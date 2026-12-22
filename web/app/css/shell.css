@@ -57,6 +57,7 @@
 .user-panel { width: calc(var(--row) * 9); max-width: calc(100vw - var(--gap) * 2); padding: var(--gap); border-radius: var(--pr); background: var(--panel); box-shadow: var(--shadow); }
 
 .shade { position: fixed; inset: 0; z-index: 19; background: color-mix(in srgb, var(--bg) 60%, transparent); animation: ak-in var(--t1) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .shade { animation: none; } }
 
 /* Narrow: the side comes in as a drawer over the view. The same width stands in shell.js. */
 @media (max-width: 900px) {

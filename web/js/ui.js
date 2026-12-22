@@ -26,6 +26,19 @@ export const pocket = (...things) => h('span', { class: 'pocket' }, things);
 /** A message that stays as long as it is true. `kind`: info, ok, warn or bad. */
 export const banner = (kind, text, ...buttons) => h('ak-banner', { kind }, h('span', {}, text), buttons);
 
+/** Lets `el` come in, once. The class goes when it has: with it the browser would play the animation
+ *  again each time `el` or something around it was hidden for a while. */
+export function comeIn(el) {
+  el.classList.add('in');
+  el.addEventListener('animationend', (e) => { if (e.target === el) standStill(el); });
+  return el;
+}
+
+/** Nothing in `el` comes in: it was there before and is only drawn again. */
+export function standStill(el) {
+  for (const one of [el, ...el.querySelectorAll('.in')]) one.classList.remove('in');
+}
+
 export const loading = () => h('ak-empty', { kind: 'loading', heading: t('page.reading') });
 
 export function failure(problem, again) {

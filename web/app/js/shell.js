@@ -3,7 +3,7 @@
 import { fill, h, setText } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
 import { keyOf, kindOf, pathTo } from './nodes/registry.js';
-import { banner, failure, loading, pill, sign } from '../../js/ui.js';
+import { banner, comeIn, failure, loading, pill, sign } from '../../js/ui.js';
 import { Tree } from './tree.js';
 import { userMenu } from './user-menu.js';
 
@@ -124,7 +124,7 @@ export class Shell {
     this.#leaveView();
     this.#shown = what;
     this.#view = make();
-    fill(this.#place, h('div', { class: 'in' }, this.#view.el));
+    fill(this.#place, comeIn(h('div', {}, this.#view.el)));
     fill(this.#actions, this.#view.actions);
     this.#actions.hidden = !this.#view.actions;
     this.#scroll.scrollTop = 0;

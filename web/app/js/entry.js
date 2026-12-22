@@ -3,13 +3,14 @@
 import { h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
 import { languageSwitch, themeSwitch } from '../../js/switches.js';
+import { comeIn } from '../../js/ui.js';
 
 /** `wide` for a card with steps. */
 export function entry(app, content, { wide = false } = {}) {
   return h('main', { class: 'entry' },
-    h('div', { class: `card in${wide ? ' wide' : ''}` },
+    comeIn(h('div', { class: `card${wide ? ' wide' : ''}` },
       h('header', { class: 'brand' }, h('h1', {}, t('product.name')), h('span', { class: 'mark', 'aria-hidden': 'true' })),
-      content),
+      content)),
     h('footer', { class: 'look' }, languageSwitch(() => app.repaint()), themeSwitch()));
 }
 

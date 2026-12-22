@@ -3,7 +3,7 @@
 import { fill, h } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
 import { entry } from '../entry.js';
-import { pill } from '../../../js/ui.js';
+import { comeIn, pill } from '../../../js/ui.js';
 import { administrator } from './administrator.js';
 import { language } from './language.js';
 import { summary } from './summary.js';
@@ -58,7 +58,7 @@ export function wizard(app, entered) {
       h('span', { class: 'name' }, t(`wizard.${name}`)))));
     step = STEPS[entered.step](self, entered);
     entered.problem = null;
-    fill(body, h('div', { class: 'in' }, step.el));
+    fill(body, comeIn(h('div', {}, step.el)));
     back.hidden = at() === 0;
     fill(next, step.next ?? t('wizard.next'));
   }

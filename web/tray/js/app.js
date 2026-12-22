@@ -6,7 +6,7 @@ import { nameKitButtons } from '../../js/kit-texts.js';
 import { languageSwitch, themeSwitch } from '../../js/switches.js';
 import { overall } from '../../js/health.js';
 import { askRestart } from './restart.js';
-import { badge, say } from '../../js/ui.js';
+import { badge, comeIn, say, standStill } from '../../js/ui.js';
 import { openView } from './view.js';
 
 const place = (id) => document.getElementById(id);
@@ -55,14 +55,16 @@ export class App {
   }
 
   #paint() {
+    const again = !!this.#view;
     this.#kind = this.kind;
     fill(place('name'), h('span', { class: 'pill small lead' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), t('product.name')));
     this.#paintFoot();
     this.#badge = '';
     this.#paintState();
     this.#view = openView(this, this.#first);
-    fill(place('page'), h('div', { class: 'in' }, this.#view.el));
+    fill(place('page'), comeIn(h('div', {}, this.#view.el)));
     this.#view.update(this.store.state);
+    if (again) standStill(place('page'));
   }
 
   #paintState() {
