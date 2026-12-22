@@ -121,6 +121,7 @@ impl Router {
         let Some(path) = segments(path) else {
             return Err(Response::error(
                 400,
+                "http.bad_path",
                 "The path of the request is not valid.",
             ));
         };
@@ -131,7 +132,7 @@ impl Router {
             .filter_map(|route| Some((route, route.pattern.matches(&path)?)))
             .collect();
         if fitting.is_empty() {
-            return Err(Response::error(404, "There is nothing at this path."));
+            return Err(not_found());
         }
 
         let mut methods: Vec<Method> = fitting
@@ -151,13 +152,15 @@ impl Router {
 
         match verdict(route.description.access, caller) {
             Verdict::Allowed => Ok((route, values)),
-            Verdict::Hidden => Err(Response::error(404, "There is nothing at this path.")),
+            Verdict::Hidden => Err(not_found()),
             Verdict::NeedsCertificate => Err(Response::error(
                 403,
+                "http.certificate_needed",
                 "This is for other Blickholm servers only: the caller must show its certificate.",
             )),
             Verdict::NeedsAdministrator => Err(Response::error(
                 403,
+                "http.administrator_needed",
                 "Only an administrator of this computer may do this: start the program as \
                  administrator and try again.",
             )),
@@ -185,9 +188,14 @@ impl Route {
         bh_log::error!("The handler of {method} {path} failed: {reason}");
         Response::error(
             500,
+            "http.handler_failed",
             "The service failed while it answered this request: see the log of the service.",
         )
     }
+}
+
+fn not_found() -> Response {
+    Response::error(404, "http.not_found", "There is nothing at this path.")
 }
 
 fn panic_text(ended: JoinError) -> String {

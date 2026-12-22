@@ -102,8 +102,10 @@ impl Request {
             let reason: String = broken.to_string().chars().take(200).collect();
             Response::error(
                 400,
+                "http.bad_json",
                 format!("The body of the request is not the JSON this route expects: {reason}."),
             )
+            .with_value("reason", reason)
         })
     }
 

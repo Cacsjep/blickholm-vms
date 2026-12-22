@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use bh_model::error::ModelError;
+use bh_model::error::{ApiError, ModelError};
 
 #[derive(Debug)]
 pub enum ConfigError {
@@ -97,5 +97,110 @@ impl std::error::Error for ConfigError {
             Self::Address(problem) => Some(problem),
             _ => None,
         }
+    }
+}
+
+impl ConfigError {
+    /// The code a page looks its text up by. `InFile` has the code of the problem in it.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Read { .. } => "settings.unreadable",
+            Self::Write { .. } => "settings.unwritable",
+            Self::TooLarge { .. } => "settings.too_large",
+            Self::Parse { .. } => "settings.not_understood",
+            Self::InFile { problem, .. } => problem.code(),
+            Self::ZeroPort { .. } => "settings.port_zero",
+            Self::Empty { .. } => "settings.empty_value",
+            Self::TooLong { .. } => "settings.value_too_long",
+            Self::Address(_) => "settings.bad_management_address",
+        }
+    }
+
+    /// Code, values and sentence together, as an interface sends them.
+    pub fn api_error(&self) -> ApiError {
+        let mut answer = ApiError::new(self.code(), self.to_string());
+        match self {
+            Self::Read { path, source } | Self::Write { path, source } => answer
+                .with("path", path.display().to_string())
+                .with("reason", source.to_string()),
+            Self::TooLarge { path } => answer.with("path", path.display().to_string()),
+            Self::Parse { path, what } => answer
+                .with("path", path.display().to_string())
+                .with("reason", what),
+            Self::InFile { path, problem } => {
+                answer.values = problem.api_error().values;
+                answer.with("path", path.display().to_string())
+            }
+            Self::ZeroPort { which } | Self::Empty { which } | Self::TooLong { which } => {
+                answer.with("which", *which)
+            }
+            // `cause` is the code of the broken rule, so that a page can say that part too.
+            Self::Address(problem) => {
+                answer.values = problem.api_error().values;
+                answer.with("cause", problem.code())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use bh_model::error::is_code;
+
+    use super::*;
+
+    fn path() -> PathBuf {
+        PathBuf::from("settings.json")
+    }
+
+    fn address() -> ConfigError {
+        ConfigError::Address(ModelError::BadPort {
+            given: "vms.example:0".to_owned(),
+        })
+    }
+
+    #[test]
+    fn every_error_has_a_code_of_its_own() {
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        let every = [
+            ConfigError::Read {
+                path: path(),
+                source: denied(),
+            },
+            ConfigError::Write {
+                path: path(),
+                source: denied(),
+            },
+            ConfigError::TooLarge { path: path() },
+            ConfigError::Parse {
+                path: path(),
+                what: "line 1".to_owned(),
+            },
+            ConfigError::ZeroPort { which: "port" },
+            ConfigError::Empty { which: "port" },
+            ConfigError::TooLong { which: "port" },
+            address(),
+        ];
+        let codes: BTreeSet<&str> = every.iter().map(ConfigError::code).collect();
+        assert_eq!(codes.len(), every.len());
+        for code in codes {
+            assert!(is_code(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn api_error_keeps_the_cause_in_a_file() {
+        let error = ConfigError::InFile {
+            path: path(),
+            problem: Box::new(address()),
+        };
+        let answer = error.api_error();
+        assert_eq!(answer.code, "settings.bad_management_address");
+        assert_eq!(answer.values["path"], "settings.json");
+        assert_eq!(answer.values["given"], "vms.example:0");
+        assert_eq!(answer.values["cause"], "address.invalid_port");
+        assert_eq!(answer.error, error.to_string());
     }
 }

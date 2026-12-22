@@ -1,0 +1,28 @@
+[package]
+name = "bh-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-config = { workspace = true }
+bh-http = { workspace = true }
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+bh-service = { workspace = true }
+bh-tls = { workspace = true }
+serde = { workspace = true }
+# net: the listener; rt: background work and calls that block; time: the limit on stopping;
+# macros: select! and the tests.
+tokio = { workspace = true, features = ["net", "rt", "time", "macros"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

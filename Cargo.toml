@@ -21,6 +21,7 @@ bh-service = { path = "crates/bh-service" }
 bh-config = { path = "crates/bh-config" }
 bh-db = { path = "crates/bh-db" }
 bh-http = { path = "crates/bh-http" }
+bh-node = { path = "crates/bh-node" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
 [workspace.metadata.bh]

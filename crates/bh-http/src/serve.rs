@@ -271,6 +271,7 @@ async fn answer(router: &Router, caller: Caller, request: hyper::Request<Incomin
             );
             Response::error(
                 503,
+                "http.timed_out",
                 "The request took too long and was given up: try it again.",
             )
         }
@@ -287,6 +288,7 @@ async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incomin
             Some(query) => Ok((found, query)),
             None => Err(Response::error(
                 400,
+                "http.bad_query",
                 "The query of the request is not valid.",
             )),
         });
@@ -301,10 +303,18 @@ async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incomin
         Ok(content) => content,
         Err(BodyError::TooLarge) => {
             drain(&mut body).await;
-            return Response::error(413, "The body of the request is larger than 1 MiB.");
+            return Response::error(
+                413,
+                "http.body_too_large",
+                "The body of the request is larger than 1 MiB.",
+            );
         }
         Err(BodyError::Broken(_)) => {
-            return Response::error(400, "The body of the request could not be read to its end.");
+            return Response::error(
+                400,
+                "http.body_incomplete",
+                "The body of the request could not be read to its end.",
+            );
         }
     };
     let request = Request {

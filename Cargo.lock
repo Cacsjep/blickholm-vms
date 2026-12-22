@@ -158,6 +158,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-node"
+version = "0.1.0"
+dependencies = [
+ "bh-config",
+ "bh-http",
+ "bh-log",
+ "bh-model",
+ "bh-service",
+ "bh-tls",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bh-service"
 version = "0.1.0"
 dependencies = [

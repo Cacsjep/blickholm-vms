@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bh_model::error::is_code;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
@@ -85,8 +86,9 @@ async fn start() -> Server {
 
 fn status<T: std::fmt::Debug>(outcome: Result<T, ClientError>) -> u16 {
     match outcome {
-        Err(ClientError::Refused { status, sentence }) => {
-            assert!(sentence.ends_with('.'), "{sentence}");
+        Err(ClientError::Refused { status, error }) => {
+            assert!(error.error.ends_with('.'), "{error:?}");
+            assert!(is_code(&error.code), "{error:?}");
             status
         }
         other => panic!("not refused: {other:?}"),

@@ -4,6 +4,7 @@
 use std::error::Error as _;
 use std::fmt;
 
+use bh_model::error::ApiError;
 use tokio_postgres::error::SqlState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +88,41 @@ impl DbError {
         }
         Self::Other { said: said(error) }
     }
+
+    /// The code a page looks its text up by.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unreachable { .. } => "database.unreachable",
+            Self::WrongLogin { .. } => "database.wrong_login",
+            Self::NoDatabase { .. } => "database.not_found",
+            Self::TimedOut => "database.timed_out",
+            Self::ConnectionLost { .. } => "database.connection_lost",
+            Self::SchemaNewer { .. } => "database.schema_newer",
+            Self::BadValue { .. } => "database.bad_value",
+            Self::Duplicate { .. } => "database.duplicate",
+            Self::Other { .. } => "database.failed",
+        }
+    }
+
+    /// Code, values and sentence together, as an interface sends them.
+    pub fn api_error(&self) -> ApiError {
+        let answer = ApiError::new(self.code(), self.to_string());
+        match self {
+            Self::Unreachable { host, port, said } => answer
+                .with("host", host)
+                .with("port", port.to_string())
+                .with("reason", said),
+            Self::WrongLogin { user } => answer.with("user", user),
+            Self::NoDatabase { name } => answer.with("name", name),
+            Self::TimedOut => answer,
+            Self::ConnectionLost { said } | Self::Other { said } => answer.with("reason", said),
+            Self::SchemaNewer { found, known } => answer
+                .with("found", found.to_string())
+                .with("known", known.to_string()),
+            Self::BadValue { entry, said } => answer.with("entry", entry).with("reason", said),
+            Self::Duplicate { rule } => answer.with("rule", rule),
+        }
+    }
 }
 
 fn is_wrong_login(code: Option<&SqlState>) -> bool {
@@ -160,12 +196,15 @@ impl std::error::Error for DbError {}
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use bh_model::error::is_code;
+
     use super::*;
 
-    #[test]
-    fn every_error_is_a_plain_sentence() {
+    fn every_error() -> Vec<DbError> {
         let said = || "connection closed".to_owned();
-        let every = [
+        vec![
             DbError::Unreachable {
                 host: "192.0.2.1".to_owned(),
                 port: 5432,
@@ -188,13 +227,35 @@ mod tests {
                 rule: "once".to_owned(),
             },
             DbError::Other { said: said() },
-        ];
-        for error in every {
+        ]
+    }
+
+    #[test]
+    fn every_error_is_a_plain_sentence() {
+        for error in every_error() {
             let text = error.to_string();
             assert!(text.ends_with('.'), "{text}");
             assert!(text.contains(": "), "no word on what to do: {text}");
             assert!(!text.contains("  ") && !text.contains('\n'), "{text}");
         }
+    }
+
+    #[test]
+    fn every_error_has_a_code_of_its_own() {
+        let codes: BTreeSet<&str> = every_error().iter().map(DbError::code).collect();
+        assert_eq!(codes.len(), every_error().len());
+        for code in codes {
+            assert!(is_code(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn api_error_keeps_the_cause() {
+        let answer = every_error()[0].api_error();
+        assert_eq!(answer.code, "database.unreachable");
+        assert_eq!(answer.values["host"], "192.0.2.1");
+        assert_eq!(answer.values["port"], "5432");
+        assert_eq!(answer.values["reason"], "connection closed");
     }
 
     #[test]

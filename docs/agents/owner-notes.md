@@ -58,4 +58,23 @@ The person who installs, sets up and repairs the system must like working with i
 - Work on many machines or many cameras is done once for all of them (point 7 is the first case).
 - A page or tray window is judged done only after going through it as the technician would, from a fresh installation.
 
+## 9. Statistics
+
+Every service can report numbers about itself, and the management server collects them, so the page shows the whole system in one place and over time.
+
+- What a service knows best about itself: load of processor, memory and disks, free space and how long the archive reaches, network in and out, per camera the bit rate, frames per second, lost frames and reconnects, per vision layer the time a frame takes, the state of each part (point 2).
+- The base is ready for it from V1 on: the status of a service has room for values with a name, a unit and a time, and the management server knows every service it can ask.
+- Numbers are kept with an upper end (how long, how fine), never without limit.
+- A number that says something is wrong (disk nearly full, frames lost) is shown with its cause as point 1 asks.
+
+## 10. Logs that show what broke, and an audit log
+
+When a customer sends logs, we must see what went on. And the product will need what an enterprise asks for, an audit log first. Not seventeen different logs: exactly two, each with one format.
+
+- **The service log** (what the program did, for us and the technician). Files, one folder a service, written by `bh-log` only, the same line format everywhere, with an upper end in size and age. Files, because the log must work exactly when the database or the network does not. A line that reports a failure carries the cause and the error code (point 1), and what it was doing for whom (which server, which camera, which request), so one line can be followed across services.
+- **One bundle for support.** From the page or the tray app, one action collects the logs of every service of the system, the versions, the states and the settings without secrets into one file to send. Nobody goes to each machine (points 7 and 8).
+- **The audit log** (who did what, for the customer). In Postgres, one table, written by the management server: who, when, from where, what was changed, the value before and after, and whether it was allowed. Lines are only added, never changed; how long they are kept is a setting. What the tray app changes at a service is reported there too.
+- Secrets never reach either log (`scrub`).
+- Decided by the lead: these two and no third. A new need (events of cameras, statistics) is data of the product with its own table, not another log.
+
 End of the guide.

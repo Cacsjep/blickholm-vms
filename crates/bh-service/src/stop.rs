@@ -13,7 +13,9 @@ pub struct Stop {
 }
 
 impl Stop {
-    pub(crate) fn new() -> Stop {
+    /// A stop that has not come. A service gets its own from [`run`](crate::run); this one is for
+    /// the tests of other crates.
+    pub fn new() -> Stop {
         Stop {
             requested: Arc::new(watch::Sender::new(false)),
         }
@@ -37,6 +39,12 @@ impl Stop {
     pub fn request(&self) {
         // Unlike `send`, this keeps the value also when nobody waits yet.
         self.requested.send_replace(true);
+    }
+}
+
+impl Default for Stop {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

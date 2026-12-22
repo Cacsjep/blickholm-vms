@@ -1,11 +1,12 @@
 //! The two clients: one over HTTPS to another server, one over the local channel.
 
-use std::fmt;
+mod error;
+
 use std::time::Duration;
 
-use bh_model::error::ApiError;
+use bh_model::error::{ApiError, is_code};
 use bh_model::fingerprint::Fingerprint;
-use bh_tls::{Connector, TlsError, TlsStream, Trust};
+use bh_tls::{Connector, TlsStream, Trust};
 use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper::client::conn::http1;
@@ -20,119 +21,11 @@ use tokio::time::timeout;
 use crate::adapter::{BodyError, Stream, read_body};
 use crate::local::{LocalName, system};
 
+pub use error::ClientError;
+
 /// Finding the address, connecting and the TLS handshake together.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 const CALL_LIMIT: Duration = Duration::from_secs(30);
-
-/// Why a call brought no value. `to` is the address or the local channel that was called.
-#[derive(Debug)]
-pub enum ClientError {
-    /// No connection came about.
-    Unreachable {
-        /// Who was called.
-        to: String,
-        /// What the system said.
-        reason: String,
-    },
-    /// The other side has another certificate than expected, or no secure connection came about.
-    Tls {
-        /// Who was called.
-        to: String,
-        /// What was wrong.
-        error: Box<TlsError>,
-    },
-    /// A time limit passed.
-    TimedOut {
-        /// Who was called.
-        to: String,
-    },
-    /// The connection broke, or what came back is not HTTP.
-    Broken {
-        /// Who was called.
-        to: String,
-        /// What went wrong.
-        reason: String,
-    },
-    /// The other side answered with a status outside 200 to 299.
-    Refused {
-        /// The HTTP status.
-        status: u16,
-        /// The sentence the other side gave.
-        sentence: String,
-    },
-    /// The answer is larger than [`crate::MAX_BODY`].
-    TooLarge {
-        /// Who was called.
-        to: String,
-    },
-    /// The answer is not the JSON that was expected.
-    BadAnswer {
-        /// Who was called.
-        to: String,
-        /// What does not fit.
-        reason: String,
-    },
-    /// The request could not be made from what the calling program gave.
-    BadRequest {
-        /// What is wrong with it.
-        reason: String,
-    },
-}
-
-impl fmt::Display for ClientError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreachable { to, reason } => write!(
-                f,
-                "No connection to {to} ({reason}): check the address and that the service runs \
-                 there."
-            ),
-            Self::Tls { to, error } => write!(
-                f,
-                "No secure connection to {to}: check that it is the right server and compare \
-                 its certificate ({error})."
-            ),
-            Self::TimedOut { to } => write!(
-                f,
-                "{to} did not answer in time: check that the service runs there and try again."
-            ),
-            Self::Broken { to, reason } => write!(
-                f,
-                "The connection to {to} broke before the answer was complete ({reason}): try \
-                 again."
-            ),
-            Self::Refused { status, sentence } => {
-                write!(
-                    f,
-                    "The request was refused with status {status}: {sentence}"
-                )
-            }
-            Self::TooLarge { to } => write!(
-                f,
-                "The answer of {to} is larger than 1 MiB: check that it is a Blickholm service."
-            ),
-            Self::BadAnswer { to, reason } => write!(
-                f,
-                "The answer of {to} was not understood ({reason}): check that it is a Blickholm \
-                 service of the same version."
-            ),
-            Self::BadRequest { reason } => write!(
-                f,
-                "The request could not be sent ({reason}): this is a mistake in the program, \
-                 please report it."
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ClientError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Tls { error, .. } => Some(error.as_ref()),
-            _ => None,
-        }
-    }
-}
 
 /// Calls other servers over HTTPS and shows them this server's certificate. One connection for
 /// each call; redirects are not followed.
@@ -179,8 +72,8 @@ impl Client {
         trust: &Trust,
     ) -> Result<(Bytes, Fingerprint), ClientError> {
         let to = call.to;
-        within(CALL_LIMIT, to, async {
-            let (stream, shown) = within(CONNECT_LIMIT, to, self.connect(to, trust)).await?;
+        within(CALL_LIMIT, to, true, async {
+            let (stream, shown) = within(CONNECT_LIMIT, to, false, self.connect(to, trust)).await?;
             Ok((exchange(stream, call).await?, shown))
         })
         .await
@@ -240,13 +133,13 @@ impl LocalClient {
 
     async fn call(&self, call: Call<'_>) -> Result<Bytes, ClientError> {
         let to = call.to;
-        within(CALL_LIMIT, to, async {
+        within(CALL_LIMIT, to, true, async {
             let connecting = async {
                 system::connect(self.name.path())
                     .await
                     .map_err(|error| unreachable(to, &error))
             };
-            let stream = within(CONNECT_LIMIT, to, connecting).await?;
+            let stream = within(CONNECT_LIMIT, to, false, connecting).await?;
             exchange(stream, call).await
         })
         .await
@@ -314,14 +207,20 @@ impl<'a> Call<'a> {
     }
 }
 
+/// `connected` says which step has this limit: connecting, or the call as a whole. Connecting has
+/// the shorter one, so what is late in the whole call is the answer.
 async fn within<T>(
     limit: Duration,
     to: &str,
+    connected: bool,
     work: impl Future<Output = Result<T, ClientError>>,
 ) -> Result<T, ClientError> {
     match timeout(limit, work).await {
         Ok(done) => done,
-        Err(_) => Err(ClientError::TimedOut { to: to.to_owned() }),
+        Err(_) => Err(ClientError::TimedOut {
+            to: to.to_owned(),
+            connected,
+        }),
     }
 }
 
@@ -340,7 +239,11 @@ where
     let to = call.to;
     let broken = |error: hyper::Error| ClientError::Broken {
         to: to.to_owned(),
-        reason: error.to_string(),
+        // `hyper` keeps what the system said apart from its own text.
+        reason: match std::error::Error::source(&error) {
+            Some(cause) => format!("{error}: {cause}"),
+            None => error.to_string(),
+        },
     };
     let request = call.into_http()?;
     let (mut sender, connection) = http1::handshake(Stream::new(stream))
@@ -370,12 +273,28 @@ fn accepted(status: u16, body: Bytes) -> Result<Bytes, ClientError> {
     if (200..=299).contains(&status) {
         return Ok(body);
     }
-    let sentence = match serde_json::from_slice::<ApiError>(&body) {
-        // The other side chooses the length, and the sentence goes to a screen and a log.
-        Ok(refusal) => refusal.error.chars().take(1000).collect(),
-        Err(_) => "it gave no reason.".to_owned(),
+    let error = match serde_json::from_slice::<ApiError>(&body) {
+        Ok(refusal) => bounded(refusal),
+        Err(_) => ApiError::new("", "it gave no reason."),
     };
-    Err(ClientError::Refused { status, sentence })
+    Err(ClientError::Refused { status, error })
+}
+
+/// The other side chooses every length, and the refusal goes to a screen and a log.
+fn bounded(refusal: ApiError) -> ApiError {
+    let code = if is_code(&refusal.code) {
+        refusal.code.as_str()
+    } else {
+        ""
+    };
+    let sentence: String = refusal.error.chars().take(1000).collect();
+    let mut kept = ApiError::new(code, sentence);
+    for (name, value) in refusal.values {
+        if name.len() <= 100 {
+            kept = kept.with(&name, value);
+        }
+    }
+    kept
 }
 
 fn read_json<T: DeserializeOwned>(to: &str, body: &[u8]) -> Result<T, ClientError> {
@@ -410,6 +329,42 @@ mod tests {
         );
         let refusal = accepted(502, Bytes::from_static(b"<html>")).unwrap_err();
         assert!(refusal.to_string().ends_with("it gave no reason."));
+    }
+
+    #[test]
+    fn a_refusal_keeps_code_and_values_within_limits() {
+        let read = |sent: &ApiError| {
+            let body = serde_json::to_vec(sent).unwrap();
+            match accepted(409, body.into()) {
+                Err(ClientError::Refused { error, .. }) => error,
+                other => panic!("not refused: {other:?}"),
+            }
+        };
+        let good = ApiError::new("registration.refused", "No.").with("name", "rec-01");
+        assert_eq!(read(&good), good);
+
+        let mut large = ApiError::new("<b>", "x".repeat(5000));
+        for number in 0..50 {
+            large.values.insert(format!("v{number}"), "x".repeat(5000));
+        }
+        large.values.insert("a".repeat(5000), String::new());
+        let kept = read(&large);
+        assert_eq!(kept.code, "");
+        assert_eq!(kept.error.len(), 1000);
+        assert_eq!(kept.values.len(), 16);
+        assert!(kept.values.iter().all(|(n, v)| n.len() + v.len() < 300));
+    }
+
+    #[tokio::test]
+    async fn a_time_limit_says_which_step_was_late() {
+        for (connected, code) in [
+            (false, "client.connect_timed_out"),
+            (true, "client.timed_out"),
+        ] {
+            let late = std::future::pending::<Result<(), ClientError>>();
+            let error = within(Duration::ZERO, "x", connected, late).await;
+            assert_eq!(error.unwrap_err().api_error().code, code);
+        }
     }
 
     #[test]

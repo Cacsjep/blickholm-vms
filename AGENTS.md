@@ -89,9 +89,11 @@ crates\bh-config\       layer 1  the settings a service reads before it reaches 
 crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
 crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local channel (named pipe, Unix socket),
                                  routes with who may call them, the two clients
-crates\bh-management\   layer 3  (planned) management server (library and program)
-crates\bh-recording\    layer 3  (planned) recording server, also in the failover role (library and program)
-crates\bh-tray\         layer 3  (planned) tray app, one code base for every service
+crates\bh-node\         layer 3  what every service has in common: start and end, settings, certificate, log, health,
+                                 the routes for the tray app
+crates\bh-management\   layer 4  (planned) management server (library and program)
+crates\bh-recording\    layer 4  (planned) recording server, also in the failover role (library and program)
+crates\bh-tray\         layer 4  (planned) tray app, one code base for every service
 xtask\                  the checks and helpers of section 6; standard library only
 web\                    (planned) the page: plain ES modules, web\kit\ is acapkit's UI
 installer\              (planned) WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
@@ -101,10 +103,9 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 ```
 
 - `cargo xtask map` prints what each crate is for, from its head comment; this list only says where things are.
-- A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layer 2 and 3 use any lower layer.
+- A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layers 2 to 4 use any lower layer.
 - Outside crates that more than one of our crates may name are listed in the root `Cargo.toml` (`[workspace.metadata.bh] shared`); every other outside crate has one home (2.2).
-- The concept's `core` is `bh-model`, its `service-kit` the crates of layer 1 and 2.
-- What comes after V1 (video pipeline, vision layers, event layer, connectors, agent, MCP) arrives as new crates in the same layers.
+-
 
 ---
 
