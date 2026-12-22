@@ -2,6 +2,7 @@
 // routes do and changes what it is told to change, so a whole way can be walked through.
 // Try: the password "wrong" at the sign-in; five times, and the attempts are too many.
 import { failure } from '../../tray/fake/data.js';
+import { SITE } from './data.js';
 import { SCENES } from './scenes.js';
 
 const TRIES = 5;
@@ -84,6 +85,6 @@ async function decide(world, method, id, action) {
   }
   const state = action === 'accept' ? 'accepted' : 'rejected';
   if (server.state === state) return bad(409, 'registration.already_in_state', `This registration is already ${state}.`, { state });
-  server.state = state;
+  Object.assign(server, { state, site: action === 'accept' ? SITE : null });
   return good(server);
 }

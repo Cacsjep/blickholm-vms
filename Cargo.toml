@@ -17,7 +17,9 @@ tokio = { version = "1", default-features = false }
 ring = { version = "0.17", default-features = false }
 windows-sys = { version = "0.61", default-features = false }
 bh-model = { path = "crates/bh-model" }
+bh-media = { path = "crates/bh-media" }
 bh-log = { path = "crates/bh-log" }
+bh-driver = { path = "crates/bh-driver" }
 bh-tls = { path = "crates/bh-tls" }
 bh-service = { path = "crates/bh-service" }
 bh-auth = { path = "crates/bh-auth" }
@@ -25,6 +27,7 @@ bh-config = { path = "crates/bh-config" }
 bh-db = { path = "crates/bh-db" }
 bh-http = { path = "crates/bh-http" }
 bh-node = { path = "crates/bh-node" }
+bh-action = { path = "crates/bh-action" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
 [workspace.metadata.bh]

@@ -5,10 +5,15 @@
 //! Values that come from outside are checked while they are read, so a type that exists is a
 //! type that passed its rule.
 
+pub mod access;
+pub mod action;
 pub mod error;
 pub mod fingerprint;
 pub mod id;
+pub mod name;
 pub mod registration;
+pub mod server;
 pub mod service;
+pub mod site;
 pub mod source;
 pub mod user;

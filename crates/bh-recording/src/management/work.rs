@@ -5,7 +5,8 @@ use std::time::Duration;
 use bh_http::ClientError;
 use bh_model::error::{ApiError, ModelError};
 use bh_model::fingerprint::Fingerprint;
-use bh_model::registration::{Registration, RegistrationRequest};
+use bh_model::registration::RegistrationRequest;
+use bh_model::server::Server;
 use bh_model::service::{ServiceInfo, ServiceKind};
 use bh_node::Node;
 use bh_tls::Trust;
@@ -68,7 +69,7 @@ pub(super) async fn keep(shared: Shared, pauses: Pauses) {
 
 /// Registers this server, or learns what became of its registration: it is the same question. The
 /// client sets the time limit.
-async fn ask(node: &Node, target: &Target) -> Result<Registration, ClientError> {
+async fn ask(node: &Node, target: &Target) -> Result<Server, ClientError> {
     let request = request(node).map_err(|problem| ClientError::BadRequest {
         reason: problem.to_string(),
     })?;

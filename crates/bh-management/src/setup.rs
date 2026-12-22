@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use bh_db::{Db, DbError};
 use bh_http::{Access, Method, Request, Response};
-use bh_model::user::{UserRole, check_password, check_user_name};
+use bh_model::user::{check_password, check_user_name};
 use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
 use crate::database::{Database, query_failed};
-use crate::session::{self, Sessions, SignedIn};
+use crate::session::{self, Sessions};
 use crate::with;
 
 const REMIND_PAUSE: Duration = Duration::from_secs(60 * 60);
@@ -94,7 +94,7 @@ async fn post(this: SetUp, request: Request) -> Result<Response, Response> {
     let hash = this.sessions.passwords().hash(wanted.password).await?;
     // Of two at the same time the database lets one through.
     let user = db
-        .create_first_user(&wanted.name, &hash, UserRole::Administrator)
+        .create_first_user(&wanted.name, &hash)
         .await
         .map_err(|why| query_failed(&why))?
         .ok_or_else(not_needed)?;
@@ -104,10 +104,10 @@ async fn post(this: SetUp, request: Request) -> Result<Response, Response> {
         session::place(session::address(request.caller()))
     );
 
-    let signed_in = SignedIn { user };
+    let signed_in = session::signed_in(&db, user).await?;
     let answer = Response::created(&signed_in);
     // The user is there, whatever comes of the session: without one they sign in.
-    let opened = session::open(&db, signed_in.user.id, answer.clone()).await;
+    let opened = session::open(&db, &signed_in.user.id, answer.clone()).await;
     Ok(opened.unwrap_or(answer))
 }
 

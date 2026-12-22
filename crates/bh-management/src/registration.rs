@@ -8,8 +8,9 @@ mod steps;
 
 use bh_http::{Access, Method, Request, Response};
 use bh_model::fingerprint::Fingerprint;
-use bh_model::id::ServerId;
-use bh_model::registration::{Decision, Registration, RegistrationRequest};
+use bh_model::id::{ServerId, SiteId};
+use bh_model::registration::RegistrationRequest;
+use bh_model::server::{Decision, Server};
 use bh_node::{Node, Service};
 
 use crate::database::Database;
@@ -17,7 +18,7 @@ use crate::session;
 use crate::with;
 use queue::Queue;
 
-pub use steps::{Asked, accepted, ask, decide, remove};
+pub use steps::{Asked, accept, accepted, ask, decide, remove};
 
 /// Whoever reaches the port may ask, so what nobody has decided about yet has an upper end.
 pub const MAX_PENDING: usize = 1000;
@@ -66,15 +67,22 @@ pub fn add(node: &Node, database: &Database, service: &mut Service) -> Registrat
 }
 
 impl Registrations {
-    /// [`decide`] in its turn.
-    pub(crate) async fn decide(
+    /// [`accept`] in its turn.
+    pub(crate) async fn accept(
         self,
         id: ServerId,
-        decision: Decision,
+        site: Option<SiteId>,
         by: String,
-    ) -> Result<Registration, Response> {
+    ) -> Result<Server, Response> {
         let database = self.database;
-        let work = async move { decide(&database.get()?, &id, decision, &by).await };
+        let work = async move { accept(&database.get()?, &id, site, &by).await };
+        self.changes.run(work).await?
+    }
+
+    /// Refuses a server in its turn, see [`decide`].
+    pub(crate) async fn refuse(self, id: ServerId, by: String) -> Result<Server, Response> {
+        let database = self.database;
+        let work = async move { decide(&database.get()?, &id, Decision::Reject, &by).await };
         self.changes.run(work).await?
     }
 
@@ -107,9 +115,9 @@ async fn post(this: Registrations, request: Request) -> Result<Response, Respons
     let work = async move { ask(&database.get()?, &shown, &wanted, MAX_PENDING).await };
     let asked = this.changes.run(work).await??;
     Ok(if asked.is_new {
-        Response::created(&asked.registration)
+        Response::created(&asked.server)
     } else {
-        Response::json(&asked.registration)
+        Response::json(&asked.server)
     })
 }
 
@@ -163,7 +171,7 @@ mod tests {
         .unwrap();
         let asked = peer
             .client()
-            .post_json::<_, Registration>(address, "/api/registrations", &request, &trust)
+            .post_json::<_, Server>(address, "/api/registrations", &request, &trust)
             .await;
         let mut refusals = vec![refused(asked)];
         for path in ["/api/registrations/self", "/api/servers/self"] {

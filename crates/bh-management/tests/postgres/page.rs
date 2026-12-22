@@ -6,8 +6,8 @@ use bh_management::features_with;
 use bh_management::session::{Limits, SignedIn};
 use bh_management::setup::Needed;
 use bh_management::system::SystemView;
+use bh_model::access::Right;
 use bh_model::error::ApiError;
-use bh_model::user::UserRole;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
@@ -68,7 +68,13 @@ async fn the_first_user_is_made_once() {
         assert_eq!(answer.status, 201);
         let made: SignedIn = answer.json();
         assert_eq!(made.user.name, NAME);
-        assert_eq!(made.user.role, UserRole::Administrator);
+        let every = [
+            Right::See,
+            Right::Configure,
+            Right::Operate,
+            Right::ManageAccess,
+        ];
+        assert_eq!(made.user.rights, every);
         let shown: SignedIn = browser.call("GET", "/api/session", None).await.json();
         assert_eq!(shown, made);
 

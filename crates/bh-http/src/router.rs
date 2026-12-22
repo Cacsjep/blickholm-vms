@@ -301,7 +301,7 @@ fn panic_text(ended: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bh_model::user::{UserId, UserRole};
+    use bh_model::id::UserId;
 
     use super::*;
 
@@ -431,9 +431,8 @@ mod tests {
 
     fn user() -> User {
         User {
-            id: UserId::new(7).unwrap(),
+            id: UserId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
             name: "one".to_owned(),
-            role: UserRole::Administrator,
         }
     }
 

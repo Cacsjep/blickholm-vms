@@ -16,7 +16,8 @@ use bh_config::Settings;
 use bh_http::ClientError;
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::registration::{Registration, RegistrationState};
+use bh_model::registration::RegistrationState;
+use bh_model::server::Server;
 use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -52,7 +53,7 @@ pub struct LinkView {
     /// Since when the state is this one, in seconds since 1970.
     pub since: u64,
     /// What the management server last said, also while it cannot be reached.
-    pub registration: Option<Registration>,
+    pub registration: Option<Server>,
     /// Why the state is refused, unreachable or another certificate.
     pub why: Option<ApiError>,
 }
@@ -124,7 +125,7 @@ struct Link {
     target: Option<Target>,
     state: LinkState,
     since: u64,
-    registration: Option<Registration>,
+    registration: Option<Server>,
     why: Option<ApiError>,
     /// Failed attempts one after the other.
     failures: u32,
@@ -159,7 +160,7 @@ impl Link {
 
     /// Takes what came of asking `asked`. When that is no longer the management server of this
     /// link, the answer came too late and changes nothing.
-    fn answered(&mut self, asked: &Target, answer: Result<Registration, ClientError>, now: u64) {
+    fn answered(&mut self, asked: &Target, answer: Result<Server, ClientError>, now: u64) {
         if self.target.as_ref() != Some(asked) {
             return;
         }
@@ -264,7 +265,7 @@ impl Shared {
             .send_modify(|link| *link = Link::new(Target::of(&self.node.settings()), now()));
     }
 
-    fn answered(&self, asked: &Target, answer: Result<Registration, ClientError>) {
+    fn answered(&self, asked: &Target, answer: Result<Server, ClientError>) {
         self.link
             .send_modify(|link| link.answered(asked, answer, now()));
     }
@@ -289,7 +290,7 @@ mod tests {
     use super::*;
     use testing::{other_certificate, registration, target, unreachable};
 
-    fn asked(answers: Vec<Result<Registration, ClientError>>) -> Link {
+    fn asked(answers: Vec<Result<Server, ClientError>>) -> Link {
         let mut link = Link::new(Some(target()), 0);
         for (second, answer) in (1..).zip(answers) {
             link.answered(&target(), answer, second);

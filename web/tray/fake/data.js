@@ -47,11 +47,13 @@ function server(number, state) {
   return {
     id: `00000000-0000-4000-8000-00000000000${number}`,
     name: `REC-0${number}`,
+    host_name: `rec-0${number}`,
     role: 'active',
     address: `192.0.2.${20 + number}:7444`,
     version: '0.1.0',
     fingerprint: print(number + 4),
     state,
+    site: state === 'accepted' ? '00000000-0000-4000-8000-000000009001' : null,
   };
 }
 

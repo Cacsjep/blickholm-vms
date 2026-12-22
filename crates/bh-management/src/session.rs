@@ -9,8 +9,10 @@ use std::time::{Duration, Instant};
 
 use bh_db::Db;
 use bh_http::{Access, Caller, Method, Request, Response, SESSION_COOKIE};
+use bh_model::access::{Held, Right, may};
 use bh_model::error::ApiError;
-use bh_model::user::{User, UserId, check_user_name};
+use bh_model::id::UserId;
+use bh_model::user::{User, check_user_name};
 use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
@@ -50,8 +52,25 @@ struct SignIn {
 /// The answer that says who is signed in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedIn {
-    pub user: User,
+    pub user: UserView,
 }
+
+/// The user and what they may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserView {
+    pub id: UserId,
+    pub name: String,
+    /// What they may do in the whole installation. A right they hold on some sites only is not
+    /// in it.
+    pub rights: Vec<Right>,
+}
+
+const RIGHTS: [Right; 4] = [
+    Right::See,
+    Right::Configure,
+    Right::Operate,
+    Right::ManageAccess,
+];
 
 pub fn add(node: &Node, database: &Database, limits: Limits, service: &mut Service) -> Sessions {
     let this = Sessions {
@@ -136,9 +155,9 @@ async fn post(this: Sessions, request: Request) -> Result<Response, Response> {
         failures.take_back(&by_address, now);
     }
 
-    let signed_in = SignedIn { user };
+    let signed_in = signed_in(&db, user).await?;
     let answer = Response::json(&signed_in);
-    let answer = open(&db, signed_in.user.id, answer).await?;
+    let answer = open(&db, &signed_in.user.id, answer).await?;
     bh_log::info!(
         "The user {:?} signed in from {}.",
         signed_in.user.name,
@@ -147,10 +166,10 @@ async fn post(this: Sessions, request: Request) -> Result<Response, Response> {
     Ok(answer)
 }
 
-async fn show(_: Sessions, request: Request) -> Result<Response, Response> {
+async fn show(this: Sessions, request: Request) -> Result<Response, Response> {
     // The router has asked the authenticator already.
     let user = request.user().cloned().ok_or_else(nobody)?;
-    let answer = Response::json(&SignedIn { user });
+    let answer = Response::json(&signed_in(&this.database.get()?, user).await?);
     // The database renews a session in use, so the browser has to keep its cookie as long.
     Ok(match request.cookie(SESSION_COOKIE) {
         Some(token) => answer.with_cookie(SESSION_COOKIE, token, VALID_SECONDS),
@@ -178,8 +197,29 @@ pub(crate) fn user_name(request: &Request) -> Result<String, Response> {
         .ok_or_else(nobody)
 }
 
+/// The user with the rights that their groups give them.
+pub(crate) async fn signed_in(db: &Db, user: User) -> Result<SignedIn, Response> {
+    let held = db
+        .held_by(&user.id)
+        .await
+        .map_err(|why| query_failed(&why))?;
+    Ok(SignedIn {
+        user: UserView {
+            id: user.id,
+            name: user.name,
+            rights: rights_everywhere(&held),
+        },
+    })
+}
+
+fn rights_everywhere(held: &[Held]) -> Vec<Right> {
+    // Only a grant on the whole installation reaches what lies in no site.
+    let is_held = |right: &Right| may(held, *right, &[]);
+    RIGHTS.into_iter().filter(is_held).collect()
+}
+
 /// Begins a session of this user and puts its cookie into the answer.
-pub(crate) async fn open(db: &Db, user: UserId, answer: Response) -> Result<Response, Response> {
+pub(crate) async fn open(db: &Db, user: &UserId, answer: Response) -> Result<Response, Response> {
     let token = bh_auth::new_token().map_err(|problem| auth_failed(&problem))?;
     db.create_session(&bh_auth::token_hash(&token), user, VALID_SECONDS)
         .await
@@ -316,6 +356,8 @@ fn too_many(wait: Duration) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use bh_model::access::{BuiltInRole, Scope};
+    use bh_model::id::SiteId;
     use serde_json::json;
 
     use super::*;
@@ -329,6 +371,18 @@ mod tests {
         for bad in ["", "a b", "a\0", "é", &too_long] {
             assert!(!is_token(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn only_a_grant_on_the_whole_installation_gives_rights_everywhere() {
+        let site = SiteId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap();
+        let held = |scope| Held {
+            role: BuiltInRole::Administrator,
+            scope,
+        };
+        assert_eq!(rights_everywhere(&[held(Scope::Installation)]), RIGHTS);
+        assert!(rights_everywhere(&[held(Scope::Site(site))]).is_empty());
+        assert!(rights_everywhere(&[]).is_empty());
     }
 
     #[test]

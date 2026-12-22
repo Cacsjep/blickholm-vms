@@ -153,6 +153,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "bh-action"
+version = "0.1.0"
+dependencies = [
+ "bh-model",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bh-auth"
 version = "0.1.0"
 dependencies = [
@@ -192,6 +202,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-driver"
+version = "0.1.0"
+dependencies = [
+ "bh-log",
+ "bh-media",
+ "bh-model",
+ "ring",
+]
+
+[[package]]
 name = "bh-http"
 version = "0.1.0"
 dependencies = [
@@ -228,6 +248,10 @@ dependencies = [
  "tokio",
  "tokio-postgres",
 ]
+
+[[package]]
+name = "bh-media"
+version = "0.1.0"
 
 [[package]]
 name = "bh-model"

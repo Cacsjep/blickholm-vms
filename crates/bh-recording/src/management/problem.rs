@@ -4,7 +4,7 @@
 use bh_http::ClientError;
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::registration::Registration;
+use bh_model::server::Server;
 use bh_node::{Activity, Health};
 use bh_tls::TlsError;
 
@@ -34,7 +34,7 @@ pub(super) fn address_not_ipv4(given: &str) -> ApiError {
     .with("given", given)
 }
 
-pub(super) fn refused(target: &Target, registration: &Registration) -> ApiError {
+pub(super) fn refused(target: &Target, registration: &Server) -> ApiError {
     let (address, name) = (&target.address, registration.name.as_str());
     ApiError::new(
         "management.refused",

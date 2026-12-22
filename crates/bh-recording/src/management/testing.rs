@@ -12,8 +12,10 @@ use bh_http::{
 };
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::id::ServerId;
-use bh_model::registration::{Registration, RegistrationRequest, RegistrationState};
+use bh_model::id::{ServerId, SiteId};
+use bh_model::name::DisplayName;
+use bh_model::registration::{RegistrationRequest, RegistrationState};
+use bh_model::server::Server;
 use bh_model::service::{HostName, RecordingRole, ServiceInfo, ServiceKind};
 use bh_node::{Node, PartState, Program};
 use bh_service::Stop;
@@ -35,15 +37,18 @@ pub(super) fn target() -> Target {
     }
 }
 
-pub(super) fn registration(state: RegistrationState) -> Registration {
-    Registration {
+pub(super) fn registration(state: RegistrationState) -> Server {
+    let site = SiteId::parse("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap();
+    Server {
         id: ServerId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
-        name: HostName::parse("rec.vms.example").unwrap(),
+        name: DisplayName::parse("Hall 1").unwrap(),
+        host_name: HostName::parse("rec.vms.example").unwrap(),
         role: RecordingRole::Active,
         address: "192.0.2.20:7444".to_owned(),
         version: "1.2.3".to_owned(),
         fingerprint: fingerprint("ef"),
         state,
+        site: (state == RegistrationState::Accepted).then_some(site),
     }
 }
 
@@ -227,8 +232,9 @@ fn register(
         .unwrap()
         .clone()
         .map_err(|problem| Response::from_error(503, problem))?;
-    let registration = Registration {
-        name: asked.name().clone(),
+    let registration = Server {
+        name: DisplayName::of_host(asked.name()),
+        host_name: asked.name().clone(),
         role: asked.role(),
         address: asked.address().to_owned(),
         version: asked.version().to_owned(),

@@ -79,18 +79,19 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 ## 3. Layout
 
 ```
-crates\bh-model\        layer 0  the one data model: ids, fingerprints, service info, registrations, kinds of source
-crates\bh-log\          layer 1  log lines and files (standard library only); text from outside goes through scrub()
-crates\bh-tls\          layer 1  the service's certificate as files, made when missing, exchanged while running;
-                                 connections in which each side is recognised by its fingerprint
-crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand; stop and restart
+crates\bh-model\        layer 0  the one data model: ids, sites, servers, users and rights, actions; no I/O
+crates\bh-media\        layer 0  a video frame and its header as bytes
+crates\bh-log\          layer 1  log lines and files; text from outside goes through scrub()
+crates\bh-tls\          layer 1  the service's certificate; connections recognised by fingerprint
+crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand
 crates\bh-auth\         layer 1  password hashes and session tokens (ring)
-crates\bh-config\       layer 1  the settings a service reads before it reaches the database, and where its files are
+crates\bh-config\       layer 1  the settings a service reads before it reaches the database
 crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
-crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local channel (named pipe, Unix socket),
-                                 routes with who may call them, the two clients
-crates\bh-node\         layer 3  what every service has in common: start and end, settings, certificate, log, health,
-                                 the routes for the tray app
+crates\bh-driver\       layer 1  the contract of camera drivers, their error codes, digest sign-in
+crates\bh-http\         layer 2  HTTP with JSON over HTTPS and the local channel, routes, the two clients
+crates\bh-action\       layer 2  the catalogue of actions and the one function that runs one
+crates\bh-rtsp\         layer 2  our own RTSP client: SDP, RTP, H.264 and H.265 to frames
+crates\bh-node\         layer 3  what every service has in common
 crates\bh-management\   layer 4  management server (library and program)
 crates\bh-recording\    layer 4  recording server, also in the failover role (library and program)
 crates\bh-tray\         layer 4  tray app, one code base for every service
@@ -207,6 +208,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
 - A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
 - In V1 the database is reached without TLS, so only on the same computer. The installer sets it up through `bh-setup`; no page asks for it. On Windows Postgres is the service `blickholm-vms-postgres`, on 127.0.0.1 from port 54320.
+- A right comes from a grant to a user group; `bh-model` decides. A function of the product is an action (`docs\architecture\ways.md`), run by `bh-action`.
 - After V1: `docs\architecture.md` section 3 lists what is decided.
 
 **Open** (not to be settled by a change): the trials and measurements of `docs\architecture.md` section 4.

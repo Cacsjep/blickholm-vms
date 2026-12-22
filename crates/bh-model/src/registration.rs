@@ -1,4 +1,5 @@
-//! How a recording server joins a management server, and who may connect afterwards.
+//! How a recording server asks a management server to join. What is kept of it afterwards is in
+//! [`crate::server`].
 
 use std::net::Ipv6Addr;
 
@@ -6,8 +7,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{ModelError, shown};
-use crate::fingerprint::Fingerprint;
-use crate::id::ServerId;
 use crate::service::{HostName, RecordingRole};
 
 /// What a recording server sends to join.
@@ -54,6 +53,7 @@ impl RegistrationRequest {
     }
 }
 
+/// How far a server is with joining.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RegistrationState {
@@ -62,63 +62,9 @@ pub enum RegistrationState {
     Rejected,
 }
 
-/// What the management server keeps.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Registration {
-    pub id: ServerId,
-    pub name: HostName,
-    pub role: RecordingRole,
-    #[serde(deserialize_with = "read_address")]
-    pub address: String,
-    pub version: String,
-    pub fingerprint: Fingerprint,
-    pub state: RegistrationState,
-}
-
-/// Why a server that shows a certificate is turned away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Refusal {
-    NotAcceptedYet,
-    Rejected,
-    OtherCertificate,
-}
-
-/// What the person at the management server does with a registration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Decision {
-    Accept,
-    Reject,
-}
-
-/// The state is looked at first: who is not accepted learns nothing about the stored certificate.
-pub fn may_connect(reg: &Registration, presented: &Fingerprint) -> Result<(), Refusal> {
-    match reg.state {
-        RegistrationState::Pending => Err(Refusal::NotAcceptedYet),
-        RegistrationState::Rejected => Err(Refusal::Rejected),
-        RegistrationState::Accepted if reg.fingerprint == *presented => Ok(()),
-        RegistrationState::Accepted => Err(Refusal::OtherCertificate),
-    }
-}
-
-/// Every decision may be taken back; taking the same one twice is reported, not ignored.
-pub fn next_state(
-    current: RegistrationState,
-    action: Decision,
-) -> Result<RegistrationState, ModelError> {
-    let next = match action {
-        Decision::Accept => RegistrationState::Accepted,
-        Decision::Reject => RegistrationState::Rejected,
-    };
-    if next == current {
-        return Err(ModelError::AlreadyInState { state: current });
-    }
-    Ok(next)
-}
-
-/// An IPv6 literal needs brackets, or its last group could not be told from the port.
-fn check_address(text: &str) -> Result<(), ModelError> {
+/// The rule for `host:port`. An IPv6 literal needs brackets, or its last group could not be told
+/// from the port.
+pub fn check_address(text: &str) -> Result<(), ModelError> {
     let bracketed = text.strip_prefix('[');
     let parts = match bracketed {
         Some(rest) => rest.split_once("]:"),
@@ -144,7 +90,7 @@ fn check_address(text: &str) -> Result<(), ModelError> {
     Ok(())
 }
 
-fn read_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+pub(crate) fn read_address<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let text = String::deserialize(deserializer)?;
     check_address(&text).map_err(D::Error::custom)?;
     Ok(text)

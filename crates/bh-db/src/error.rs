@@ -89,6 +89,15 @@ impl DbError {
         Self::Other { said: said(error) }
     }
 
+    /// A row `bh-model` refuses. The start of its id is enough to recognise it.
+    pub(crate) fn bad_value(entry: &str, id: &str, said: &str) -> Self {
+        let id: String = id.chars().take(100).collect();
+        Self::BadValue {
+            entry: format!("{entry} {id:?}"),
+            said: said.to_owned(),
+        }
+    }
+
     /// The code a page looks its text up by.
     pub fn code(&self) -> &'static str {
         match self {
@@ -220,7 +229,7 @@ mod tests {
             DbError::ConnectionLost { said: said() },
             DbError::SchemaNewer { found: 3, known: 2 },
             DbError::BadValue {
-                entry: "the registration 1".to_owned(),
+                entry: "the server 1".to_owned(),
                 said: "\"x\" is not a state: it must be pending.".to_owned(),
             },
             DbError::Duplicate {

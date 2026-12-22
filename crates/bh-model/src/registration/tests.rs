@@ -13,22 +13,6 @@ fn request(address: &str) -> Result<RegistrationRequest, ModelError> {
     )
 }
 
-fn fingerprint(pair: &str) -> Fingerprint {
-    Fingerprint::parse(&pair.repeat(32)).unwrap()
-}
-
-fn registration(state: RegistrationState) -> Registration {
-    Registration {
-        id: ServerId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
-        name: name(),
-        role: RecordingRole::Failover,
-        address: "192.0.2.10:8443".to_owned(),
-        version: "0.1.0".to_owned(),
-        fingerprint: fingerprint("ab"),
-        state,
-    }
-}
-
 #[test]
 fn accepts_names_and_ip_literals_with_a_port() {
     let good = [
@@ -115,63 +99,8 @@ fn reading_a_request_applies_the_rules() {
 }
 
 #[test]
-fn registration_goes_through_json() {
-    let kept = registration(RegistrationState::Pending);
-    let json = serde_json::to_string(&kept).unwrap();
-    assert!(json.contains(r#""state":"pending""#), "{json}");
-    assert_eq!(serde_json::from_str::<Registration>(&json).unwrap(), kept);
-    let broken = json.replace("192.0.2.10:8443", "192.0.2.10");
-    assert!(serde_json::from_str::<Registration>(&broken).is_err());
-}
-
-#[test]
-fn only_an_accepted_server_with_its_own_certificate_connects() {
-    let own = fingerprint("ab");
-    let other = fingerprint("cd");
-    let accepted = registration(RegistrationState::Accepted);
-    assert_eq!(may_connect(&accepted, &own), Ok(()));
-    assert_eq!(
-        may_connect(&accepted, &other),
-        Err(Refusal::OtherCertificate)
-    );
-    let pending = registration(RegistrationState::Pending);
-    let rejected = registration(RegistrationState::Rejected);
-    for presented in [&own, &other] {
-        assert_eq!(
-            may_connect(&pending, presented),
-            Err(Refusal::NotAcceptedYet)
-        );
-        assert_eq!(may_connect(&rejected, presented), Err(Refusal::Rejected));
-    }
-}
-
-#[test]
-fn decisions_move_between_the_states() {
-    use Decision::{Accept, Reject};
-    use RegistrationState::{Accepted, Pending, Rejected};
-
-    assert_eq!(next_state(Pending, Accept), Ok(Accepted));
-    assert_eq!(next_state(Pending, Reject), Ok(Rejected));
-    assert_eq!(next_state(Rejected, Accept), Ok(Accepted));
-    assert_eq!(next_state(Accepted, Reject), Ok(Rejected));
-    assert_eq!(
-        next_state(Accepted, Accept),
-        Err(ModelError::AlreadyInState { state: Accepted })
-    );
-    assert_eq!(
-        next_state(Rejected, Reject),
-        Err(ModelError::AlreadyInState { state: Rejected })
-    );
-}
-
-#[test]
-fn enums_are_written_in_snake_case() {
-    let json = serde_json::to_string(&Refusal::NotAcceptedYet).unwrap();
-    assert_eq!(json, "\"not_accepted_yet\"");
-    let json = serde_json::to_string(&Refusal::OtherCertificate).unwrap();
-    assert_eq!(json, "\"other_certificate\"");
-    let json = serde_json::to_string(&Decision::Accept).unwrap();
-    assert_eq!(json, "\"accept\"");
+fn a_state_is_written_in_snake_case() {
     let state = serde_json::from_str::<RegistrationState>("\"rejected\"").unwrap();
     assert_eq!(state, RegistrationState::Rejected);
+    assert_eq!(serde_json::to_string(&state).unwrap(), "\"rejected\"");
 }

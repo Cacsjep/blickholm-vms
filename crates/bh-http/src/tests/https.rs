@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bh_model::user::{User, UserId, UserRole};
+use bh_model::id::UserId;
+use bh_model::user::User;
 use bh_tls::{Acceptor, Connector, Identity, Trust, load_or_create};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -138,9 +139,8 @@ async fn a_user_route_needs_the_cookie_of_a_session() {
         .files("/", web)
         .authenticator(|token| async move {
             (token == "good").then(|| User {
-                id: UserId::new(7).unwrap(),
+                id: UserId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
                 name: "one".to_owned(),
-                role: UserRole::Administrator,
             })
         });
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

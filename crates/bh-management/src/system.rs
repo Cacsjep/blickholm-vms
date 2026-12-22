@@ -3,8 +3,8 @@
 
 use bh_http::{Access, Method, Request, Response};
 use bh_model::error::ApiError;
-use bh_model::id::ServerId;
-use bh_model::registration::{Decision, Registration};
+use bh_model::id::{ServerId, SiteId};
+use bh_model::server::Server;
 use bh_model::service::ServiceInfo;
 use bh_node::{Node, Part, Service};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,7 @@ struct System {
 pub struct SystemView {
     pub management: ManagementServer,
     /// In the order of their names.
-    pub servers: Vec<Registration>,
+    pub servers: Vec<Server>,
     /// Why `servers` is empty although there may be some.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub servers_error: Option<ApiError>,
@@ -38,6 +38,15 @@ pub struct ManagementServer {
     /// Seconds since 1970.
     pub running_since: u64,
     pub parts: Vec<Part>,
+}
+
+/// The body of accepting a server, which may also be left out.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Accept {
+    /// Needed only when there are several sites.
+    #[serde(default)]
+    site: Option<SiteId>,
 }
 
 pub fn add(node: &Node, database: &Database, registrations: &Registrations, service: &mut Service) {
@@ -59,7 +68,7 @@ pub fn add(node: &Node, database: &Database, registrations: &Registrations, serv
             Method::Post,
             "/api/servers/{id}/accept",
             Access::User,
-            "Accepts a recording server.",
+            "Accepts a recording server into a site, which has to be named when there are several.",
             with(&this, accept),
         )
         .route(
@@ -94,25 +103,28 @@ async fn show(this: System, _: Request) -> Response {
     })
 }
 
-async fn servers(database: &Database) -> Result<Vec<Registration>, ApiError> {
-    database.state()?.registrations().await.map_err(|problem| {
+async fn servers(database: &Database) -> Result<Vec<Server>, ApiError> {
+    database.state()?.servers().await.map_err(|problem| {
         bh_log::warn!("The recording servers could not be read: {problem}");
         problem.api_error()
     })
 }
 
 async fn accept(this: System, request: Request) -> Result<Response, Response> {
-    decided(this, request, Decision::Accept).await
+    let (id, by) = (id(&request)?, user_name(&request)?);
+    let wanted = if request.body().is_empty() {
+        Accept::default()
+    } else {
+        request.json::<Option<Accept>>()?.unwrap_or_default()
+    };
+    let server = this.registrations.accept(id, wanted.site, by).await?;
+    Ok(Response::json(&server))
 }
 
 async fn refuse(this: System, request: Request) -> Result<Response, Response> {
-    decided(this, request, Decision::Reject).await
-}
-
-async fn decided(this: System, request: Request, decision: Decision) -> Result<Response, Response> {
     let (id, by) = (id(&request)?, user_name(&request)?);
-    let changed = this.registrations.decide(id, decision, by).await?;
-    Ok(Response::json(&changed))
+    let server = this.registrations.refuse(id, by).await?;
+    Ok(Response::json(&server))
 }
 
 async fn delete(this: System, request: Request) -> Result<Response, Response> {

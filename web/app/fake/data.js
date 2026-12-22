@@ -14,16 +14,22 @@ function addressOf(number, role) {
   return number <= 230 ? `192.0.2.${number + 20}` : `198.51.100.${number - 230}`;
 }
 
+/** The only site there is. */
+export const SITE = idOf(9001);
+
 /** `role`: active or failover. `state`: pending, accepted or rejected. */
 export function server(number, state, role = 'active') {
+  const name = `${role === 'failover' ? 'SPARE' : 'REC'}-${two(number)}`;
   return {
     id: idOf(role === 'failover' ? number + 5000 : number),
-    name: `${role === 'failover' ? 'SPARE' : 'REC'}-${two(number)}`,
+    name,
+    host_name: name.toLowerCase(),
     role,
     address: `${addressOf(number, role)}:7444`,
     version: number % 7 ? '0.1.0' : '0.0.9',
     fingerprint: print(number + (role === 'failover' ? 50 : 4)),
     state,
+    site: state === 'accepted' ? SITE : null,
   };
 }
 
@@ -33,7 +39,7 @@ export function world() {
   return {
     needsSetup: false,
     signedIn: true,
-    user: { id: 1, name: 'admin', role: 'administrator' },
+    user: { id: idOf(8001), name: 'admin', rights: ['see', 'configure', 'operate', 'manage_access'] },
     /** Set to an error when the database does not answer. */
     down: null,
     /** The first request for the system finds the session ended. */

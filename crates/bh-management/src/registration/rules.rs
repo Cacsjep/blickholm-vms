@@ -5,10 +5,11 @@ use std::net::IpAddr;
 
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::id::ServerId;
-use bh_model::registration::{
-    Refusal, Registration, RegistrationRequest, RegistrationState, may_connect,
-};
+use bh_model::id::{ServerId, SiteId};
+use bh_model::name::DisplayName;
+use bh_model::registration::{RegistrationRequest, RegistrationState};
+use bh_model::server::{Refusal, Server, may_connect};
+use bh_model::site::Site;
 
 const MAX_VERSION: usize = 64;
 
@@ -48,41 +49,64 @@ pub(super) fn seen_address(from: Option<IpAddr>, reported: &str) -> Result<Strin
     }
 }
 
-pub(super) fn created(
-    id: ServerId,
-    shown: &Fingerprint,
-    request: &RegistrationRequest,
-) -> Registration {
-    Registration {
+pub(super) fn created(id: ServerId, shown: &Fingerprint, request: &RegistrationRequest) -> Server {
+    Server {
         id,
-        name: request.name().clone(),
+        name: DisplayName::of_host(request.name()),
+        host_name: request.name().clone(),
         role: request.role(),
         address: request.address().to_owned(),
         version: request.version().to_owned(),
         fingerprint: shown.clone(),
         state: RegistrationState::Pending,
+        site: None,
     }
 }
 
-/// What a known server says about itself counts; id, certificate and state are not its to change.
-pub(super) fn updated(known: &Registration, request: &RegistrationRequest) -> Registration {
-    Registration {
+/// What a known server says about itself counts. Its id, its certificate, what people call it and
+/// what they decided about it are not its to change.
+pub(super) fn updated(known: &Server, request: &RegistrationRequest) -> Server {
+    Server {
+        name: known.name.clone(),
         state: known.state,
+        site: known.site.clone(),
         ..created(known.id.clone(), &known.fingerprint, request)
     }
 }
 
-pub(super) fn count_pending(all: &[Registration]) -> usize {
+/// The site an accepted server goes to: the one that was named, or the only one there is.
+pub(super) fn site_for(sites: &[Site], wanted: Option<SiteId>) -> Result<SiteId, ApiError> {
+    match (wanted, sites) {
+        (Some(wanted), _) if sites.iter().any(|site| site.id == wanted) => Ok(wanted),
+        (Some(wanted), _) => {
+            let id = wanted.as_str();
+            let sentence = format!(
+                "The server was not accepted, because there is no site with the id {id}: load the \
+                 sites again and choose one of them."
+            );
+            Err(ApiError::new("registration.site_unknown", sentence).with("site", id))
+        }
+        (None, [only]) => Ok(only.id.clone()),
+        (None, _) => {
+            let count = sites.len();
+            let sentence = format!(
+                "The server was not accepted, because this installation has {count} sites and none \
+                 was named: choose the site the server belongs to."
+            );
+            Err(ApiError::new("registration.site_needed", sentence)
+                .with("count", count.to_string()))
+        }
+    }
+}
+
+pub(super) fn count_pending(all: &[Server]) -> usize {
     all.iter()
         .filter(|one| one.state == RegistrationState::Pending)
         .count()
 }
 
 /// Lets an accepted server through. `known` is what is stored for the certificate it showed.
-pub(super) fn admit(
-    known: Option<Registration>,
-    shown: &Fingerprint,
-) -> Result<Registration, ApiError> {
+pub(super) fn admit(known: Option<Server>, shown: &Fingerprint) -> Result<Server, ApiError> {
     let Some(known) = known else {
         return Err(not_accepted(
             "unknown",
@@ -170,15 +194,25 @@ mod tests {
         .unwrap()
     }
 
-    fn registration(state: RegistrationState) -> Registration {
-        Registration {
+    fn server(state: RegistrationState) -> Server {
+        Server {
             id: id(),
-            name: HostName::parse("rec-01.vms.example").unwrap(),
+            name: DisplayName::parse("rec-01.vms.example").unwrap(),
+            host_name: HostName::parse("rec-01.vms.example").unwrap(),
             role: RecordingRole::Active,
             address: "192.0.2.7:7444".to_owned(),
             version: "0.1.0".to_owned(),
             fingerprint: fingerprint("ab"),
             state,
+            site: (state == RegistrationState::Accepted).then(|| site(1).id),
+        }
+    }
+
+    fn site(number: u8) -> Site {
+        Site {
+            id: SiteId::parse(&format!("00000000-0000-4000-8000-00000000000{number}")).unwrap(),
+            name: DisplayName::parse("Main site").unwrap(),
+            parent: None,
         }
     }
 
@@ -205,23 +239,26 @@ mod tests {
         let request = request("rec-01.vms.example", RecordingRole::Active, "0.1.0");
         assert_eq!(
             created(id(), &fingerprint("ab"), &request),
-            registration(RegistrationState::Pending)
+            server(RegistrationState::Pending)
         );
     }
 
     #[test]
-    fn asking_again_never_changes_id_certificate_or_state() {
+    fn asking_again_changes_only_what_the_server_says_about_itself() {
         for state in [
             RegistrationState::Pending,
             RegistrationState::Accepted,
             RegistrationState::Rejected,
         ] {
-            let known = registration(state);
+            let known = Server {
+                name: DisplayName::parse("Hall 1").unwrap(),
+                ..server(state)
+            };
             let same = request("rec-01.vms.example", RecordingRole::Active, "0.1.0");
             assert_eq!(updated(&known, &same), known);
             let other = request("rec-02.vms.example", RecordingRole::Failover, "0.2.0");
-            let expected = Registration {
-                name: other.name().clone(),
+            let expected = Server {
+                host_name: other.name().clone(),
                 role: RecordingRole::Failover,
                 version: "0.2.0".to_owned(),
                 ..known.clone()
@@ -231,14 +268,27 @@ mod tests {
     }
 
     #[test]
+    fn a_server_goes_to_the_named_site_or_to_the_only_one() {
+        let (one, two) = ([site(1)], [site(1), site(2)]);
+        assert_eq!(site_for(&one, None), Ok(site(1).id));
+        assert_eq!(site_for(&two, Some(site(2).id)), Ok(site(2).id));
+        let refusal = site_for(&two, None).unwrap_err();
+        assert_eq!(refusal.code, "registration.site_needed");
+        assert_eq!(refusal.values["count"], "2");
+        let refusal = site_for(&one, Some(site(2).id)).unwrap_err();
+        assert_eq!(refusal.code, "registration.site_unknown");
+        assert_eq!(refusal.values["site"], site(2).id.as_str());
+    }
+
+    #[test]
     fn only_an_accepted_server_is_admitted() {
         let shown = fingerprint("ab");
-        let good = registration(RegistrationState::Accepted);
+        let good = server(RegistrationState::Accepted);
         assert_eq!(admit(Some(good.clone()), &shown), Ok(good.clone()));
         let cases = [
             (None, "unknown"),
-            (Some(registration(RegistrationState::Pending)), "pending"),
-            (Some(registration(RegistrationState::Rejected)), "rejected"),
+            (Some(server(RegistrationState::Pending)), "pending"),
+            (Some(server(RegistrationState::Rejected)), "rejected"),
         ];
         for (known, state) in cases {
             let refusal = admit(known, &shown).unwrap_err();
@@ -251,10 +301,10 @@ mod tests {
     #[test]
     fn only_pending_ones_count_against_the_limit() {
         let all = [
-            registration(RegistrationState::Pending),
-            registration(RegistrationState::Accepted),
-            registration(RegistrationState::Rejected),
-            registration(RegistrationState::Pending),
+            server(RegistrationState::Pending),
+            server(RegistrationState::Accepted),
+            server(RegistrationState::Rejected),
+            server(RegistrationState::Pending),
         ];
         assert_eq!(count_pending(&all), 2);
     }
@@ -278,11 +328,13 @@ mod tests {
             unknown(),
             not_found(&id()),
             too_many(3),
+            site_for(&[site(1), site(2)], None).unwrap_err(),
+            site_for(&[], Some(site(1).id)).unwrap_err(),
             check_version("").unwrap_err(),
             seen_address(None, "192.0.2.7:7444").unwrap_err(),
             admit(None, &shown).unwrap_err(),
-            admit(Some(registration(RegistrationState::Pending)), &shown).unwrap_err(),
-            admit(Some(registration(RegistrationState::Rejected)), &shown).unwrap_err(),
+            admit(Some(server(RegistrationState::Pending)), &shown).unwrap_err(),
+            admit(Some(server(RegistrationState::Rejected)), &shown).unwrap_err(),
         ];
         for refusal in refusals {
             let text = &refusal.error;

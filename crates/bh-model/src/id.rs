@@ -1,44 +1,96 @@
-//! Ids given out by the database.
+//! Ids given out by the database. Every id is a random UUID, so that two sites which are joined
+//! later never hold the same one.
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ModelError, shown};
 
-/// The id of a server: a UUID in its hyphenated text form, kept in lower case.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct ServerId(String);
+/// The kinds of things that have an id. An action names its targets by them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Site,
+    Server,
+    User,
+    Group,
+    Role,
+    Grant,
+}
 
-impl ServerId {
-    pub fn parse(text: &str) -> Result<Self, ModelError> {
-        let shaped = text.len() == 36
-            && text.chars().enumerate().all(|(at, c)| match at {
-                8 | 13 | 18 | 23 => c == '-',
-                _ => c.is_ascii_hexdigit(),
-            });
-        if !shaped {
-            return Err(ModelError::BadServerId { given: shown(text) });
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Site => "site",
+            Self::Server => "server",
+            Self::User => "user",
+            Self::Group => "group",
+            Self::Role => "role",
+            Self::Grant => "grant",
         }
-        Ok(Self(text.to_ascii_lowercase()))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
-impl TryFrom<String> for ServerId {
-    type Error = ModelError;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        Self::parse(&text)
-    }
+/// Whether this is a UUID in its hyphenated text form, in either case.
+pub(crate) fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.chars().enumerate().all(|(at, c)| match at {
+            8 | 13 | 18 | 23 => c == '-',
+            _ => c.is_ascii_hexdigit(),
+        })
 }
 
-impl From<ServerId> for String {
-    fn from(id: ServerId) -> Self {
-        id.0
-    }
+macro_rules! uuid_ids {
+    ($($(#[$doc:meta])* $name:ident is $kind:ident;)+) => {$(
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn parse(text: &str) -> Result<Self, ModelError> {
+                if !is_uuid(text) {
+                    return Err(ModelError::BadId {
+                        kind: Kind::$kind,
+                        given: shown(text),
+                    });
+                }
+                Ok(Self(text.to_ascii_lowercase()))
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = ModelError;
+
+            fn try_from(text: String) -> Result<Self, Self::Error> {
+                Self::parse(&text)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(id: $name) -> Self {
+                id.0
+            }
+        }
+    )+};
+}
+
+uuid_ids! {
+    /// The id of a site: a UUID in its hyphenated text form, kept in lower case, as every id here.
+    SiteId is Site;
+    /// The id of a server.
+    ServerId is Server;
+    /// The id of a user.
+    UserId is User;
+    /// The id of a user group.
+    GroupId is Group;
+    /// The id of a role.
+    RoleId is Role;
+    /// The id of a grant.
+    GrantId is Grant;
 }
 
 #[cfg(test)]
@@ -69,6 +121,39 @@ mod tests {
         ];
         for text in bad {
             assert!(ServerId::parse(text).is_err(), "{text:?} was accepted");
+        }
+    }
+
+    #[test]
+    fn a_refused_id_says_which_kind_it_should_have_been() {
+        let kind_of = |broken: ModelError| match broken {
+            ModelError::BadId { kind, .. } => Some(kind),
+            _ => None,
+        };
+        let found = [
+            SiteId::parse("7").map_err(kind_of).err(),
+            ServerId::parse("7").map_err(kind_of).err(),
+            UserId::parse("7").map_err(kind_of).err(),
+            GroupId::parse("7").map_err(kind_of).err(),
+            RoleId::parse("7").map_err(kind_of).err(),
+            GrantId::parse("7").map_err(kind_of).err(),
+        ];
+        let wanted = [
+            Kind::Site,
+            Kind::Server,
+            Kind::User,
+            Kind::Group,
+            Kind::Role,
+            Kind::Grant,
+        ];
+        assert_eq!(found, wanted.map(|kind| Some(Some(kind))));
+    }
+
+    #[test]
+    fn a_kind_is_written_as_its_text() {
+        for kind in [Kind::Site, Kind::Server, Kind::User, Kind::Group] {
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(json, format!("\"{}\"", kind.as_str()));
         }
     }
 

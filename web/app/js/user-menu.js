@@ -19,7 +19,7 @@ export function userMenu(app) {
   }));
   const panel = h('div', { class: 'user-panel', role: 'dialog', 'aria-label': t('user.menu'), popover: 'manual' },
     h('div', { class: 'group' },
-      h('div', { class: 'row' }, h('span', { class: 'grow' }, h('span', { class: 'title' }, app.user.name), h('span', { class: 'sub' }, t(`user.role.${app.user.role}`)))),
+      h('div', { class: 'row' }, h('span', { class: 'grow' }, h('span', { class: 'title' }, app.user.name))),
       strip(t('foot.language'), languageSwitch(() => app.repaint())),
       strip(t('foot.theme'), themeSwitch())),
     h('div', { class: 'acts' }, out));

@@ -182,6 +182,11 @@ pub(crate) fn text(row: &Row, at: usize) -> Result<&str, DbError> {
     row.try_get(at).map_err(|error| DbError::from_query(&error))
 }
 
+/// The text in the column at `at`, or `None` when the column is empty.
+pub(crate) fn maybe_text(row: &Row, at: usize) -> Result<Option<&str>, DbError> {
+    row.try_get(at).map_err(|error| DbError::from_query(&error))
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;

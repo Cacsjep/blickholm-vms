@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::id::Kind;
 use crate::registration::RegistrationState;
 use crate::service::RecordingRole;
 
@@ -12,7 +13,8 @@ use crate::service::RecordingRole;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelError {
-    BadServerId {
+    BadId {
+        kind: Kind,
         given: String,
     },
     BadFingerprint {
@@ -37,10 +39,7 @@ pub enum ModelError {
     AlreadyInState {
         state: RegistrationState,
     },
-    BadUserId {
-        given: String,
-    },
-    BadUserRole {
+    BadDisplayName {
         given: String,
     },
     BadUserName {
@@ -53,10 +52,11 @@ pub enum ModelError {
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BadServerId { given } => write!(
+            Self::BadId { kind, given } => write!(
                 f,
-                "{given:?} is not a server id: it must be 36 characters, hex digits in groups \
-                 of 8, 4, 4, 4 and 12 joined by hyphens."
+                "{given:?} is not the id of a {}: it must be 36 characters, hex digits in groups \
+                 of 8, 4, 4, 4 and 12 joined by hyphens.",
+                kind.as_str()
             ),
             Self::BadFingerprint { given } => write!(
                 f,
@@ -96,13 +96,10 @@ impl fmt::Display for ModelError {
                 "This registration is already {}: only a different decision changes it.",
                 state_text(*state)
             ),
-            Self::BadUserId { given } => write!(
+            Self::BadDisplayName { given } => write!(
                 f,
-                "{given:?} is not a user id: it must be a number from 1 upwards."
-            ),
-            Self::BadUserRole { given } => write!(
-                f,
-                "{given:?} is not a role of a user: it must be administrator."
+                "{given:?} is not a name: it must be 1 to 64 characters without control \
+                 characters."
             ),
             Self::BadUserName { given } => write!(
                 f,
@@ -122,7 +119,14 @@ impl ModelError {
     /// The code of this rule, see [`ApiError::code`].
     pub fn code(&self) -> &'static str {
         match self {
-            Self::BadServerId { .. } => "server_id.invalid",
+            Self::BadId { kind, .. } => match kind {
+                Kind::Site => "site_id.invalid",
+                Kind::Server => "server_id.invalid",
+                Kind::User => "user_id.invalid",
+                Kind::Group => "group_id.invalid",
+                Kind::Role => "role_id.invalid",
+                Kind::Grant => "grant_id.invalid",
+            },
             Self::BadFingerprint { .. } => "fingerprint.invalid",
             Self::BadHostName { .. } => "host_name.invalid",
             Self::BadAddress { .. } => "address.invalid",
@@ -131,8 +135,7 @@ impl ModelError {
             Self::RoleOnManagement { .. } => "role.not_on_management",
             Self::MissingRole => "role.missing",
             Self::AlreadyInState { .. } => "registration.already_in_state",
-            Self::BadUserId { .. } => "user.id_invalid",
-            Self::BadUserRole { .. } => "user.role_invalid",
+            Self::BadDisplayName { .. } => "name.invalid",
             Self::BadUserName { .. } => "user.name_invalid",
             Self::WeakPassword => "user.password_weak",
         }
@@ -142,14 +145,13 @@ impl ModelError {
     pub fn api_error(&self) -> ApiError {
         let answer = ApiError::new(self.code(), self.to_string());
         match self {
-            Self::BadServerId { given }
+            Self::BadId { given, .. }
             | Self::BadFingerprint { given }
             | Self::BadHostName { given }
             | Self::BadAddress { given }
             | Self::BadAddressHost { given }
             | Self::BadPort { given }
-            | Self::BadUserId { given }
-            | Self::BadUserRole { given }
+            | Self::BadDisplayName { given }
             | Self::BadUserName { given } => answer.with("given", given),
             Self::RoleOnManagement { role } => answer.with("role", role_text(*role)),
             Self::MissingRole | Self::WeakPassword => answer,
@@ -237,8 +239,19 @@ mod tests {
 
     fn every_error() -> Vec<ModelError> {
         let given = || "x y".to_owned();
-        vec![
-            ModelError::BadServerId { given: given() },
+        let kinds = [
+            Kind::Site,
+            Kind::Server,
+            Kind::User,
+            Kind::Group,
+            Kind::Role,
+            Kind::Grant,
+        ];
+        let ids = kinds.map(|kind| ModelError::BadId {
+            kind,
+            given: given(),
+        });
+        let mut all = vec![
             ModelError::BadFingerprint { given: given() },
             ModelError::BadHostName { given: given() },
             ModelError::BadAddress { given: given() },
@@ -251,11 +264,12 @@ mod tests {
             ModelError::AlreadyInState {
                 state: RegistrationState::Accepted,
             },
-            ModelError::BadUserId { given: given() },
-            ModelError::BadUserRole { given: given() },
+            ModelError::BadDisplayName { given: given() },
             ModelError::BadUserName { given: given() },
             ModelError::WeakPassword,
-        ]
+        ];
+        all.extend(ids);
+        all
     }
 
     #[test]

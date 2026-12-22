@@ -16,14 +16,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bh_db::{ConnectOptions, Db};
 use bh_http::ClientError;
 use bh_management::database::{self, DatabaseChange};
-use bh_management::registration::{accepted, ask, decide, remove};
+use bh_management::registration::{accept, accepted, ask, decide, remove};
 use bh_management::session::Limits;
 use bh_management::system::SystemView;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::registration::{Decision, Registration, RegistrationRequest, RegistrationState};
+use bh_model::registration::{RegistrationRequest, RegistrationState};
+use bh_model::server::{Decision, Server};
 use bh_model::service::{HostName, RecordingRole, ServiceKind};
 use bh_node::{Node, PartState, Service};
 use bh_tls::Trust;
+use serde_json::json;
 use testing::{Browser, Folder, Running, code_of, open, part, refused, until};
 use tokio_postgres::config::Host;
 use tokio_postgres::{Client, Config, NoTls};
@@ -135,34 +137,32 @@ impl Peer {
         }
     }
 
-    async fn ask(&self, request: &RegistrationRequest) -> Registration {
+    async fn ask(&self, request: &RegistrationRequest) -> Server {
         let (path, trust) = ("/api/registrations", Trust::FirstContact);
         let client = self.node.client();
         let answer = client
-            .post_json::<_, Registration>(&self.address, path, request, &trust)
+            .post_json::<_, Server>(&self.address, path, request, &trust)
             .await;
         answer.unwrap().0
     }
 
-    async fn get(&self, path: &str) -> Result<Registration, ClientError> {
+    async fn get(&self, path: &str) -> Result<Server, ClientError> {
         let client = self.node.client();
         let (registration, _) = client
-            .get_json::<Registration>(&self.address, path, &Trust::FirstContact)
+            .get_json::<Server>(&self.address, path, &Trust::FirstContact)
             .await?;
         Ok(registration)
     }
 }
 
-async fn decided(browser: &mut Browser, of: &Registration, decision: Decision) {
-    let (word, expected) = match decision {
-        Decision::Accept => ("accept", RegistrationState::Accepted),
-        Decision::Reject => ("refuse", RegistrationState::Rejected),
-    };
+/// `word` is `accept` or `refuse`.
+async fn decided(browser: &mut Browser, of: &Server, word: &str) -> Server {
     let path = format!("/api/servers/{}/{word}", of.id.as_str());
     let answer = browser.call("POST", &path, None).await;
     assert_eq!(answer.status, 200);
-    let changed: Registration = answer.json();
-    assert_eq!((&changed.id, changed.state), (&of.id, expected));
+    let changed: Server = answer.json();
+    assert_eq!(changed.id, of.id);
+    changed
 }
 
 #[tokio::test]
@@ -193,16 +193,23 @@ async fn a_recording_server_joins_and_is_taken_away_again() {
         let (_, error) = refused(peer.get(guarded).await);
         assert_eq!(error.values["state"], "pending");
 
-        decided(&mut browser, &first, Decision::Accept).await;
+        let accepted = decided(&mut browser, &first, "accept").await;
+        assert_eq!(accepted.state, RegistrationState::Accepted);
+        assert!(accepted.site.is_some());
         let server = peer.get(guarded).await.unwrap();
         assert_eq!(server.state, RegistrationState::Accepted);
         let newer = peer.ask(&request("rec-02.vms.example", "0.2.0")).await;
         assert_eq!((&newer.id, newer.version.as_str()), (&first.id, "0.2.0"));
         assert_eq!(newer.state, RegistrationState::Accepted);
+        // People know it under the name it had; only its host name follows.
+        assert_eq!((&newer.name, &newer.site), (&first.name, &accepted.site));
+        assert_eq!(newer.host_name.as_str(), "rec-02.vms.example");
         let system: SystemView = browser.call("GET", "/api/system", None).await.json();
         assert_eq!((system.servers, system.servers_error), (vec![newer], None));
 
-        decided(&mut browser, &first, Decision::Reject).await;
+        let rejected = decided(&mut browser, &first, "refuse").await;
+        assert_eq!(rejected.state, RegistrationState::Rejected);
+        assert_eq!(rejected.site, None);
         let (status, error) = refused(peer.get(guarded).await);
         assert_eq!((status, error.values["state"].as_str()), (403, "rejected"));
 
@@ -226,13 +233,11 @@ async fn steps_that_make_no_sense_are_refused() {
         db.migrate().await.unwrap();
         let shown = Fingerprint::parse(&"ab".repeat(32)).unwrap();
         let wanted = request("rec-01.vms.example", "0.1.0");
-        let id = ask(&db, &shown, &wanted, 1).await.unwrap().registration.id;
+        let id = ask(&db, &shown, &wanted, 1).await.unwrap().server.id;
 
-        decide(&db, &id, Decision::Accept, "admin").await.unwrap();
+        accept(&db, &id, None, "admin").await.unwrap();
         assert!(accepted(&db, &shown).await.is_ok());
-        let twice = decide(&db, &id, Decision::Accept, "admin")
-            .await
-            .unwrap_err();
+        let twice = accept(&db, &id, None, "admin").await.unwrap_err();
         assert_eq!(twice.status(), 409);
         assert_eq!(code_of(&twice), "registration.already_in_state");
 
@@ -246,6 +251,36 @@ async fn steps_that_make_no_sense_are_refused() {
             assert_eq!(gone.status(), 404);
             assert_eq!(code_of(&gone), "registration.not_found");
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: cargo xtask test-db"]
+async fn with_several_sites_accepting_needs_the_site() {
+    with_database(|settings| async move {
+        let running = page::start(settings.clone(), Limits::default()).await;
+        let mut browser = page::set_up(&running).await;
+        let peer = Peer::new(&running);
+        let asked = peer.ask(&request("rec-01.vms.example", "0.1.0")).await;
+        let second = "insert into bh_site (name) values ('Second site')";
+        plain(&settings).await.batch_execute(second).await.unwrap();
+
+        let path = format!("/api/servers/{}/accept", asked.id.as_str());
+        let answer = browser.call("POST", &path, None).await;
+        let expected = (400, "registration.site_needed".to_owned());
+        assert_eq!(answer.refusal(), expected);
+
+        let sites = connect(&settings).await.sites().await.unwrap();
+        let site = sites
+            .iter()
+            .find(|site| site.name.as_str() == "Second site");
+        let site = site.unwrap().id.clone();
+        let body = json!({ "site": site });
+        let answer = browser.call("POST", &path, Some(&body)).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.json::<Server>().site, Some(site));
+        running.end().await;
     })
     .await;
 }
@@ -268,8 +303,8 @@ async fn pending_registrations_have_an_upper_end() {
         // Who is known is still answered.
         assert!(!ask(&db, &shown("bb"), &wanted, 2).await.unwrap().is_new);
 
-        let id = first.registration.id;
-        decide(&db, &id, Decision::Accept, "admin").await.unwrap();
+        let id = first.server.id;
+        accept(&db, &id, None, "admin").await.unwrap();
         assert!(ask(&db, &shown("cc"), &wanted, 2).await.unwrap().is_new);
     })
     .await;
@@ -302,7 +337,7 @@ async fn the_database_is_exchanged_without_a_restart() {
         assert!(!view.restart_needed);
         ready(&running.node).await;
         let db = database.get().ok().unwrap();
-        assert!(db.registrations().await.unwrap().is_empty());
+        assert!(db.servers().await.unwrap().is_empty());
 
         let wrong = DatabaseChange {
             password: "not-the-password".to_owned(),
