@@ -29,8 +29,18 @@ cargo build --release --workspace --locked
 
 - `-Version` (else from `Cargo.toml`; three numbers), `-Output`, `-Cache` (downloads, else in the temporary folder; it is kept).
 - **First run:** three SHA-256 values at the top of `build.ps1` are empty. The script downloads, prints the hashes and stops. Check the files as the comment there says, fill the values in, start again.
-- **`assets\blickholm.ico`** (16, 24, 32, 48, 64, 256 pixels) and **`assets\blickholm.png`** (64 pixels) are made from `web\brand\favicon.svg`, never redrawn. Without them the script stops.
+- **`assets\blickholm.ico`** (inside: 16, 20, 24, 32, 40, 48, 64 and 256 pixels, 32 bit) and **`assets\blickholm.png`** (64 x 64 pixels) are made from `web\brand\favicon.svg`, never redrawn. Without them the script stops.
 - **Signing** is not done yet. Its one place is `Invoke-Signing` in `build.ps1`.
+
+## What it brings from others
+
+The addresses and versions are at the top of `build.ps1`.
+
+| Part | Version | From | Installed |
+| --- | --- | --- | --- |
+| Postgres | 16.16, Windows x64 | the zip archive of EDB (`get.enterprisedb.com`), without tools and documentation | with a management server |
+| Visual C++ 2015-2022 runtime, x64 | the newest 14.x on the day of the download | Microsoft (`aka.ms/vs/17/release/vc_redist.x64.exe`); Postgres needs it | silently, when none from 14.40 on is there |
+| WebView2 runtime, x64 | the newest on the day of the download | Microsoft (Evergreen Standalone Installer) | silently, when none is there for the whole computer |
 
 ## Install
 
@@ -61,9 +71,10 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 
 ## Update, repair, other role
 
+- **Change the role:** run the same installer again, or *Change* in Windows' list of apps, then *Change role*: the page of the first installation, with what the computer is now. What is added gets its service, tray app and firewall rule; what is unticked loses them and keeps its data. Between recording and failover only the setting changes, and the service restarts. The page shows what was chosen in the installer last, not a role changed at the service itself.
 - **Update:** run the newer installer. Roles, settings, certificates and database stay. When it fails, the old version comes back. An older installer over a newer version is refused.
-- **Repair:** run the same installer again, or "Uninstall" in Windows' list of apps: both open the window with *Repair* and *Uninstall*.
-- **Another role:** uninstall, keep the data, install again and choose anew.
+- **Repair:** the same window, *Repair*. *Uninstall* in Windows' list of apps opens it too.
+- **Change the role without a window:** only with the MSI, by its parts `Management`, `Recording`, `RoleActive`, `RoleFailover`; `BH_ROLES` counts only at the first installation. From recording to failover: `msiexec /i <msi> /qn ADDLOCAL=RoleFailover REMOVE=RoleActive REINSTALL=Recording`.
 - The tray apps of all signed-in people are ended. That of the person who installs starts again at once, those of others at their next sign-in.
 
 ## Uninstall: what is left
@@ -73,10 +84,10 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 | `C:\ProgramData\Blickholm VMS\`: settings, certificates, logs, the database and the password of its administrator | yes | no |
 | `%LOCALAPPDATA%\Blickholm VMS\` of the person who uninstalls (tray app: log, language, web view) | yes | no |
 | The same folder of other people who used the tray app | yes | **yes**, delete by hand |
-| Programs, services, firewall rules, shortcuts | no | no |
+| Programs, services, firewall rules, shortcuts, registry values | no | no |
 | Microsoft WebView2, Visual C++ runtime | yes | yes: other programs may use them |
 
-- The data of a service that is not installed now, kept from an earlier time, is not touched.
+- "Removed" takes all data of ours, also that of a role this computer had before.
 - Deleted data does not come back when a later step of the removal fails.
 
 ## Try it by hand
@@ -89,4 +100,6 @@ On a fresh virtual machine, with a snapshot, once in English and once in German:
 4. `/quiet` with and without `BH_ROLES`, with both `recording` and `failover` (refused), without internet.
 5. Update to a higher version with data in it; the older installer afterwards (refused).
 6. A failure: put a file into an otherwise empty `C:\ProgramData\Blickholm VMS\postgres\` first. The installation is taken back, and *Open the log* leads to the reason.
-7. Uninstall with data kept, install again: the administrator is still there. Uninstall with data removed: compare with the table above.
+7. Change the role: add management to a recording server, take it away again, switch to failover and back. Look at the services, the startup shortcuts and `role` in the settings each time.
+8. Settings that name a database elsewhere, kept from before: the installation goes through and the management server starts.
+9. Uninstall with data kept, install again: the administrator is still there. Uninstall with data removed: compare with the table above.

@@ -7,14 +7,17 @@
     <WixVariable Id="WixUIBannerBmp" Value="$(Work)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(Work)\dialog.bmp" />
 
-    <!-- What an unattended installation would say is chosen already when a person does it. -->
+    <!-- Ticked beforehand: what the computer is now, or at first what BH_ROLES says. -->
     <SetProperty Action="TickManagement" Id="BH_UI_MANAGEMENT" Value="1" Sequence="ui" After="CostFinalize"
-                 Condition="BH_ROLES ~&gt;&lt; &quot;management&quot;" />
+                 Condition="!Management=3 OR (NOT Installed AND BH_ROLES ~&gt;&lt; &quot;management&quot;)" />
     <SetProperty Action="TickRecording" Id="BH_UI_RECORDING" Value="1" Sequence="ui" After="TickManagement"
-                 Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot;" />
+                 Condition="!RoleActive=3 OR (NOT Installed AND BH_ROLES ~&gt;&lt; &quot;recording&quot;)" />
     <SetProperty Action="TickFailover" Id="BH_UI_FAILOVER" Value="1" Sequence="ui" After="TickRecording"
-                 Condition="BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+                 Condition="!RoleFailover=3 OR (NOT Installed AND BH_ROLES ~&gt;&lt; &quot;failover&quot;)" />
     <Property Id="BH_MODE" Value="install" />
+    <Property Id="BH_GO" Value="!(loc.InstallButton)" />
+    <SetProperty Action="NameChange" Id="BH_GO" Value="!(loc.ChangeApplyButton)" Sequence="ui" After="TickFailover"
+                 Condition="Installed" />
 
     <UI Id="BhDialogs">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
@@ -34,7 +37,7 @@
       <DialogRef Id="MaintainDlg" />
       <DialogRef Id="DoneDlg" />
 
-      <!-- The one question of an installation. Recording and failover are the same program and exclude each other,
+      <!-- The one question of an installation, and the same page to change the answer later. Recording and failover are the same program and exclude each other,
            so choosing one switches the other off. -->
       <Dialog Id="RolesDlg" Width="370" Height="270" Title="!(loc.WindowTitle)">
         <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
@@ -50,16 +53,31 @@
         <Control Id="Failover" Type="CheckBox" X="20" Y="162" Width="330" Height="14" Property="BH_UI_FAILOVER" CheckBoxValue="1" Text="!(loc.RoleFailover)"
                  DisableCondition="BH_UI_RECORDING" EnableCondition="NOT BH_UI_RECORDING" />
         <Control Id="FailoverText" Type="Text" X="33" Y="177" Width="317" Height="20" NoPrefix="yes" Text="!(loc.RoleFailoverText)" />
-        <Control Id="Combine" Type="Text" X="20" Y="206" Width="330" Height="22" NoPrefix="yes" Text="!(loc.RolesCombine)" />
-        <Control Id="Install" Type="PushButton" X="220" Y="243" Width="76" Height="17" Default="yes" ElevationShield="yes"
-                 Text="!(loc.InstallButton)" DisableCondition="NOT (BH_UI_MANAGEMENT OR BH_UI_RECORDING OR BH_UI_FAILOVER)"
+        <Control Id="Combine" Type="Text" X="20" Y="206" Width="330" Height="22" NoPrefix="yes" Text="!(loc.RolesCombine)"
+                 HideCondition="Installed" />
+        <Control Id="ChangeNote" Type="Text" X="20" Y="206" Width="330" Height="22" NoPrefix="yes" Text="!(loc.RolesChange)" Hidden="yes"
+                 ShowCondition="Installed" />
+        <Control Id="Back" Type="PushButton" X="154" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" Hidden="yes"
+                 ShowCondition="Installed">
+          <Publish Event="NewDialog" Value="MaintainDlg" />
+        </Control>
+        <!-- One button for both: a part is added when it is not there, and taken away when it is not wanted. When only the
+             role changes, Recording is installed again: that stops the service, runs bh-setup and starts it. -->
+        <Control Id="Go" Type="PushButton" X="220" Y="243" Width="76" Height="17" Default="yes" ElevationShield="yes"
+                 Text="[BH_GO]" DisableCondition="NOT (BH_UI_MANAGEMENT OR BH_UI_RECORDING OR BH_UI_FAILOVER)"
                  EnableCondition="BH_UI_MANAGEMENT OR BH_UI_RECORDING OR BH_UI_FAILOVER">
-          <Publish Event="AddLocal" Value="Management" Condition="BH_UI_MANAGEMENT" />
+          <Publish Property="BH_MODE" Value="change" Condition="Installed" />
+          <Publish Property="WixUI_InstallMode" Value="Change" Condition="Installed" />
+          <Publish Event="AddLocal" Value="Management" Condition="BH_UI_MANAGEMENT AND !Management&lt;&gt;3" />
           <Publish Event="Remove" Value="Management" Condition="NOT BH_UI_MANAGEMENT" />
-          <Publish Event="AddLocal" Value="Recording" Condition="BH_UI_RECORDING OR BH_UI_FAILOVER" />
+          <Publish Event="AddLocal" Value="Recording" Condition="(BH_UI_RECORDING OR BH_UI_FAILOVER) AND !Recording&lt;&gt;3" />
           <Publish Event="Remove" Value="Recording" Condition="NOT (BH_UI_RECORDING OR BH_UI_FAILOVER)" />
-          <Publish Property="BH_RECORDING_ROLE" Value="active" Condition="BH_UI_RECORDING" />
-          <Publish Property="BH_RECORDING_ROLE" Value="failover" Condition="BH_UI_FAILOVER" />
+          <Publish Event="AddLocal" Value="RoleActive" Condition="BH_UI_RECORDING AND !RoleActive&lt;&gt;3" />
+          <Publish Event="Remove" Value="RoleActive" Condition="NOT BH_UI_RECORDING" />
+          <Publish Event="AddLocal" Value="RoleFailover" Condition="BH_UI_FAILOVER AND !RoleFailover&lt;&gt;3" />
+          <Publish Event="Remove" Value="RoleFailover" Condition="NOT BH_UI_FAILOVER" />
+          <Publish Event="Reinstall" Value="Recording"
+                   Condition="!Recording=3 AND ((BH_UI_RECORDING AND !RoleActive&lt;&gt;3) OR (BH_UI_FAILOVER AND !RoleFailover&lt;&gt;3))" />
           <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition="OutOfDiskSpace = 1" />
           <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
         </Control>

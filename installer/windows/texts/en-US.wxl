@@ -20,6 +20,11 @@
   <String Id="UpdateText" Value="An older version is installed. Its settings, certificates and database stay as they are.&#13;&#10;&#13;&#10;The services stop during the update and start again afterwards. Until then this computer does not record and its page does not answer." />
   <String Id="UpdateButton" Value="&amp;Update" />
   <String Id="MaintainTitle" Value="{\WixUI_Font_Title}Blickholm VMS [ProductVersion] is installed" />
+  <String Id="RolesChange" Value="What you untick is taken off this computer, its data is kept. Recording and failover exclude each other." />
+  <String Id="ChangeApplyButton" Value="&amp;Apply" />
+  <String Id="ChangeButton" Value="&amp;Change role..." />
+  <String Id="ChangeText" Value="Makes this computer something else: adds or removes the management, recording or failover server." />
+  <String Id="DoneChanged" Value="The role of this computer is changed and its services run." />
   <String Id="RepairButton" Value="Re&amp;pair" />
   <String Id="RepairText" Value="Puts back missing or damaged programs, services and firewall rules. The services restart. Settings and data stay." />
   <String Id="RemoveNextButton" Value="&amp;Uninstall..." />

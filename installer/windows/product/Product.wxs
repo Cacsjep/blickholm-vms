@@ -18,7 +18,6 @@
     <Icon Id="Blickholm.ico" SourceFile="$(Assets)\blickholm.ico" />
     <Property Id="ARPPRODUCTICON" Value="Blickholm.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://blickholm.com/" />
-    <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="MsiLogging" Value="voicewarmup" />
     <!-- Our programs are ended by our own actions. The Restart Manager would ask about them. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
@@ -28,8 +27,6 @@
     <Property Id="BH_PORT_MANAGEMENT" Secure="yes" />
     <Property Id="BH_PORT_RECORDING" Secure="yes" />
     <Property Id="BH_REMOVE_DATA" Secure="yes" />
-    <!-- active or failover; set from BH_ROLES or by the window, never by hand. -->
-    <Property Id="BH_RECORDING_ROLE" Secure="yes" />
 
     <!-- UILevel 5 is the full window, which asks. A message holds at most 255 characters. -->
     <Launch Message="!(loc.RolesMissing)"
@@ -54,6 +51,16 @@
       <ComponentRef Id="RecordingProgram" />
       <ComponentRef Id="RecordingShortcuts" />
       <ComponentRef Id="RecordingFirewall" />
+    </Feature>
+    <!-- One of the two goes with Recording. Windows Installer remembers which, also through an update, so the window
+         can show the role a computer has. bh-setup writes it into the settings (Setup.wxs). -->
+    <Feature Id="RoleActive" Title="!(loc.RoleRecording)" Level="2" AllowAdvertise="no">
+      <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot;" />
+      <ComponentRef Id="RoleActiveMark" />
+    </Feature>
+    <Feature Id="RoleFailover" Title="!(loc.RoleFailover)" Level="2" AllowAdvertise="no">
+      <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
+      <ComponentRef Id="RoleFailoverMark" />
     </Feature>
 
     <!-- A fragment comes in when something in it is named; these name the ones without components. -->

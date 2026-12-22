@@ -5,6 +5,16 @@
      command line of a deferred action is the property with the action's own name. Any exit code but 0 ends the
      installation, and what was done is taken back: the rollback action stands before the action it undoes. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- A part needs something to install. These two values are only that, and nobody reads them. -->
+  <Fragment>
+    <Component Id="RoleActiveMark" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Blickholm VMS" Name="RoleActive" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="RoleFailoverMark" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Blickholm VMS" Name="RoleFailover" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Fragment>
+
   <Fragment>
     <!-- Data of an earlier installation is never taken back by a failed one. -->
     <Property Id="BH_HAD_MANAGEMENT" Secure="yes">
@@ -17,16 +27,19 @@
       <DirectorySearch Id="FindDatabase" Path="[CommonAppDataFolder]Blickholm VMS\postgres" Depth="0" />
     </Property>
 
-    <!-- The role is only said when somebody said it: bh-setup writes a given role into existing settings, and an
-         update or repair must not turn a failover server into an active one. -->
-    <SetProperty Action="ReadFailoverRole" Id="BH_RECORDING_ROLE" Value="failover" Sequence="execute"
-                 After="CostFinalize" Condition="NOT BH_RECORDING_ROLE AND BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
-    <SetProperty Action="ReadActiveRole" Id="BH_RECORDING_ROLE" Value="active" Sequence="execute"
-                 After="ReadFailoverRole" Condition="NOT BH_RECORDING_ROLE AND BH_ROLES ~&gt;&lt; &quot;recording&quot;" />
-    <SetProperty Action="WordRole" Id="BhRoleWords" Value=" --role [BH_RECORDING_ROLE]" Sequence="execute"
-                 After="ReadActiveRole" Condition="BH_RECORDING_ROLE" />
+    <!-- The role is said only when it was chosen just now: at first, or in a change. bh-setup writes it also into
+         settings that exist, and the role can be changed at the service too (PUT /local/settings/role): an update or
+         a repair must not turn that back. -->
+    <SetProperty Action="WordActiveRole" Id="BhRoleWords" Value=" --role active" Sequence="execute"
+                 After="InstallInitialize" Condition="&amp;RoleActive=3 AND !RoleActive&lt;&gt;3 AND NOT WIX_UPGRADE_DETECTED" />
+    <SetProperty Action="WordFailoverRole" Id="BhRoleWords" Value=" --role failover" Sequence="execute"
+                 After="WordActiveRole" Condition="&amp;RoleFailover=3 AND !RoleFailover&lt;&gt;3 AND NOT WIX_UPGRADE_DETECTED" />
+    <SetProperty Action="WordOldActiveRole" Id="BhOldRoleWords" Value=" --role active" Sequence="execute"
+                 After="WordFailoverRole" Condition="!RoleActive=3" />
+    <SetProperty Action="WordOldFailoverRole" Id="BhOldRoleWords" Value=" --role failover" Sequence="execute"
+                 After="WordOldActiveRole" Condition="!RoleFailover=3" />
     <SetProperty Action="WordManagementPort" Id="BhManagementPortWords" Value=" --port [BH_PORT_MANAGEMENT]"
-                 Sequence="execute" After="WordRole" Condition="BH_PORT_MANAGEMENT" />
+                 Sequence="execute" After="WordOldFailoverRole" Condition="BH_PORT_MANAGEMENT" />
     <SetProperty Action="WordRecordingPort" Id="BhRecordingPortWords" Value=" --port [BH_PORT_RECORDING]"
                  Sequence="execute" After="WordManagementPort" Condition="BH_PORT_RECORDING" />
 
@@ -66,12 +79,18 @@
                  Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; remove-data --service recording" />
     <CustomAction Id="UndoRecordingSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- A change of role that fails gives the settings the old role again. -->
+    <SetProperty Id="UndoRole" Sequence="execute" Before="UndoRole"
+                 Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; settings init --service recording[BhOldRoleWords]" />
+    <CustomAction Id="UndoRole" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
     <SetProperty Id="PrepareRecordingSettings" Sequence="execute" Before="PrepareRecordingSettings"
                  Value="&quot;[INSTALLFOLDER]bh-setup.exe&quot; settings init --service recording[BhRoleWords][BhRecordingPortWords]" />
     <CustomAction Id="PrepareRecordingSettings" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="check" />
 
-    <!-- `&Feature=3` is true when the part is installed now: at first, in an update and in a repair. -->
+    <!-- `&Feature=3` is true when the part is installed now: at first, in an update, in a repair,
+         and for Recording also when only its role changes (Dialogs.wxs installs it again then, which restarts it). -->
     <InstallExecuteSequence>
       <Custom Action="FlagManagement" After="InstallServices" Condition="&amp;Management=3" />
       <Custom Action="FlagRecording" After="FlagManagement" Condition="&amp;Recording=3" />
@@ -80,7 +99,8 @@
       <Custom Action="UndoDatabase" After="PrepareManagementSettings" Condition="&amp;Management=3 AND NOT BH_HAD_DATABASE" />
       <Custom Action="PrepareDatabase" After="UndoDatabase" Condition="&amp;Management=3" />
       <Custom Action="UndoRecordingSettings" After="PrepareDatabase" Condition="&amp;Recording=3 AND NOT BH_HAD_RECORDING" />
-      <Custom Action="PrepareRecordingSettings" After="UndoRecordingSettings" Condition="&amp;Recording=3" />
+      <Custom Action="UndoRole" After="UndoRecordingSettings" Condition="!Recording=3 AND BhRoleWords AND BhOldRoleWords" />
+      <Custom Action="PrepareRecordingSettings" After="UndoRole" Condition="&amp;Recording=3" />
     </InstallExecuteSequence>
 
     <UI>

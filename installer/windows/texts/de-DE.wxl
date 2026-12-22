@@ -20,6 +20,11 @@
   <String Id="UpdateText" Value="Eine ältere Version ist installiert. Einstellungen, Zertifikate und Datenbank bleiben, wie sie sind.&#13;&#10;&#13;&#10;Die Dienste halten während der Aktualisierung an und starten danach wieder. Bis dahin zeichnet dieser Computer nicht auf und seine Webseite antwortet nicht." />
   <String Id="UpdateButton" Value="&amp;Aktualisieren" />
   <String Id="MaintainTitle" Value="{\WixUI_Font_Title}Blickholm VMS [ProductVersion] ist installiert" />
+  <String Id="RolesChange" Value="Was Sie abwählen, wird von diesem Computer entfernt, seine Daten bleiben. Aufzeichnung und Failover schließen sich aus." />
+  <String Id="ChangeApplyButton" Value="&amp;Übernehmen" />
+  <String Id="ChangeButton" Value="Rolle &amp;ändern..." />
+  <String Id="ChangeText" Value="Macht diesen Computer zu etwas anderem: Management-, Aufzeichnungs- oder Failover-Server hinzufügen oder entfernen." />
+  <String Id="DoneChanged" Value="Die Rolle dieses Computers ist geändert, die Dienste laufen." />
   <String Id="RepairButton" Value="Re&amp;parieren" />
   <String Id="RepairText" Value="Stellt fehlende oder beschädigte Programme, Dienste und Firewallregeln wieder her. Die Dienste starten neu. Einstellungen und Daten bleiben." />
   <String Id="RemoveNextButton" Value="&amp;Deinstallieren..." />

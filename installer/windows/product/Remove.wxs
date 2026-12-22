@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Uninstalling with "remove the data": after the services are gone, before bh-setup itself goes. Never while an
      update takes the old version away (UPGRADINGPRODUCTCODE). What is deleted here cannot be brought back when a
-     later step fails. -->
+     later step fails. All of our data goes, also that of a role this computer had before; nothing there is no error. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
     <SetProperty Id="RemoveDatabase" Sequence="execute" Before="RemoveDatabase"
@@ -27,9 +27,9 @@
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="RemoveDatabase" After="DeleteServices" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Management=3" />
-      <Custom Action="RemoveManagementData" After="RemoveDatabase" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Management=3" />
-      <Custom Action="RemoveRecordingData" After="RemoveManagementData" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE AND !Recording=3" />
+      <Custom Action="RemoveDatabase" After="DeleteServices" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveManagementData" After="RemoveDatabase" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveRecordingData" After="RemoveManagementData" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveTrayFiles" After="RemoveRecordingData" Condition="REMOVE~=&quot;ALL&quot; AND BH_REMOVE_DATA=&quot;1&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

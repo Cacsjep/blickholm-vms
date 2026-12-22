@@ -10,8 +10,7 @@
       <ServiceInstall Id="ManagementService" Name="BlickholmManagement"
                       DisplayName="Blickholm VMS Management Server" Description="!(loc.ManagementServiceDescription)"
                       Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes" Arguments="--service">
-        <!-- Registered by bh-setup before this service is started. -->
-        <ServiceDependency Id="blickholm-vms-postgres" />
+        <!-- No dependency on Postgres: the database may be elsewhere, and the program connects again by itself. -->
         <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
                             ThirdFailureActionType="restart" RestartServiceDelayInSeconds="2" ResetPeriodInDays="1" />
       </ServiceInstall>

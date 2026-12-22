@@ -43,8 +43,8 @@
 
     <InstallExecuteSequence>
       <Custom Action="EndTray" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
-      <Custom Action="StartTray" After="InstallFinalize" Condition="UILevel &lt; 5 AND &amp;Management=3" />
-      <Custom Action="StartSecondTray" After="StartTray" Condition="UILevel &lt; 5 AND &amp;Recording=3" />
+      <Custom Action="StartTray" After="InstallFinalize" Condition="UILevel &lt; 5 AND (&amp;Management=3 OR (!Management=3 AND NOT &amp;Management=2))" />
+      <Custom Action="StartSecondTray" After="StartTray" Condition="UILevel &lt; 5 AND (&amp;Recording=3 OR (!Recording=3 AND NOT &amp;Recording=2))" />
     </InstallExecuteSequence>
   </Fragment>
 </Wix>

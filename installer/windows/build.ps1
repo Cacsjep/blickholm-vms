@@ -170,7 +170,7 @@ foreach ($program in $programs) {
 }
 $assets = Join-Path $here 'assets'
 foreach ($asset in 'blickholm.ico', 'blickholm.png') {
-    if (-not (Test-Path (Join-Path $assets $asset))) { throw "$asset is not in ${assets}. It is made from web\brand\favicon.svg; README.md says how." }
+    if (-not (Test-Path (Join-Path $assets $asset))) { throw "$asset is not in ${assets}. It is made from web\brand\favicon.svg; README.md says in which sizes." }
 }
 if (-not (Get-Command wix -ErrorAction SilentlyContinue)) { throw "WiX is missing: dotnet tool install --global wix --version $wixVersion" }
 $installed = (& wix --version | Out-String).Trim()

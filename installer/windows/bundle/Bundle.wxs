@@ -8,7 +8,7 @@
   <!-- The upgrade code of the bundle is its own, not that of the MSI. It never changes. -->
   <Bundle Name="Blickholm VMS" Manufacturer="Blickholm" Version="$(Version)"
           UpgradeCode="1CE5AD6B-9D56-4721-ACD8-EF387B88EC5D"
-          IconSourceFile="$(Assets)\blickholm.ico" AboutUrl="https://blickholm.com/" DisableModify="yes">
+          IconSourceFile="$(Assets)\blickholm.ico" AboutUrl="https://blickholm.com/">
     <BootstrapperApplication>
       <bal:WixInternalUIBootstrapperApplication LogoFile="$(Assets)\blickholm.png" LocalizationFile="$(Here)\prerequisites.en.wxl" />
       <Payload Name="1031\wixpreq.wxl" SourceFile="$(Here)\prerequisites.de.wxl" />
