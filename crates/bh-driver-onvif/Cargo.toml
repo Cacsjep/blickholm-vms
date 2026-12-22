@@ -16,6 +16,8 @@ workspace = true
 bh-driver = { workspace = true }
 bh-log = { workspace = true }
 bh-media = { workspace = true }
+# The fingerprint a camera is known by.
+bh-model = { workspace = true }
 bh-onvif = { workspace = true }
 bh-rtsp = { workspace = true }
 # net: the datagrams of the search; time: the limits; rt: many addresses at once, and switching
@@ -25,5 +27,6 @@ tokio = { workspace = true, features = ["net", "rt", "time", "macros"] }
 [dev-dependencies]
 # The video of the invented camera.
 bh-rtsp = { workspace = true, features = ["testing"] }
-# Its ONVIF side.
+# Its ONVIF side, with and without HTTPS.
+bh-tls = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }

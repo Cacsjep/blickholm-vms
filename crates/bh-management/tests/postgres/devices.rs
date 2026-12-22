@@ -262,6 +262,50 @@ async fn a_camera_is_found_set_and_removed() {
 
 #[tokio::test]
 #[ignore = "needs Postgres: cargo xtask test-db"]
+async fn another_certificate_is_remembered_only_when_a_person_says_so() {
+    with_database(|settings| async move {
+        let running = page::start(settings.clone(), Limits::default()).await;
+        let mut browser = page::set_up(&running).await;
+        let peer = Peer::new(&running);
+        let server = joined(&mut browser, &peer, "rec-01.vms.example").await;
+        let device = camera(&mut browser, &server, FIRST).await;
+        let (old, new) = ("ab".repeat(32), "cd".repeat(32));
+        let shown = |certificate: &str| {
+            let way = json!({ "encrypted": true, "method": "digest" });
+            let facts = json!({ "certificate": certificate, "way": way });
+            json!({ "seen": [{ "device": device, "facts": facts }] })
+        };
+        let seen = |config: &Value| config["change"]["put"][0]["value"]["seen"].clone();
+
+        peer.report(shown(&old)).await;
+        peer.report(shown(&new)).await;
+        let config = peer.config(&json!(0)).await;
+        assert_eq!(seen(&config)["certificate"], old);
+        assert_eq!(seen(&config)["way"]["encrypted"], true);
+
+        let revision = config["change"]["revision"].clone();
+        let answer = done(&mut browser, "device.trust", &device, json!({})).await;
+        assert_eq!(answer["thing"]["id"], device);
+        assert_eq!(answer["thing"]["seen"]["certificate"], Value::Null);
+        let config = peer.config(&revision).await;
+        assert_eq!(kinds(&config), ["device"]);
+        assert_eq!(seen(&config)["certificate"], Value::Null);
+        assert_eq!(seen(&config)["way"], Value::Null);
+        assert_eq!(config["passwords"][0]["password"], FIRST);
+        let entries = connect(&settings).await.audit(None).await.unwrap();
+        assert_eq!(entries[0].entry.action, "device.trust");
+        assert_eq!(json!(entries[0].entry.before)["seen"]["certificate"], old);
+
+        peer.report(shown(&new)).await;
+        let config = peer.config(&json!(0)).await;
+        assert_eq!(seen(&config)["certificate"], new);
+        running.end().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: cargo xtask test-db"]
 async fn rules_and_storages_are_changed() {
     with_database(|settings| async move {
         let running = page::start(settings, Limits::default()).await;

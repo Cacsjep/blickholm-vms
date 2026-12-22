@@ -32,6 +32,8 @@ fn target() -> Option<Target> {
         host,
         port,
         login,
+        certificate: None,
+        encrypted: false,
         before: None,
     })
 }

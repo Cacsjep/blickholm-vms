@@ -26,7 +26,7 @@ pub struct Failure {
 }
 
 impl Failure {
-    pub(crate) fn new(fault: Fault) -> Self {
+    pub fn new(fault: Fault) -> Self {
         Self {
             fault,
             detail: String::new(),
@@ -34,7 +34,8 @@ impl Failure {
         }
     }
 
-    pub(crate) fn with_detail(mut self, detail: String) -> Self {
+    /// It goes to the log as it is: logins are taken out before.
+    pub fn with_detail(mut self, detail: String) -> Self {
         self.detail = detail;
         self
     }

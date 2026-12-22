@@ -152,9 +152,3 @@ async fn http_that_does_not_carry_rtsp_has_its_code() {
     }
     assert_eq!(code(connect(wrong).await), "driver.auth.wrong_password");
 }
-
-#[tokio::test]
-async fn encrypted_rtsp_is_a_gap_with_a_name() {
-    let error = connect(over(Transport::Secure, 1)).await.err().unwrap();
-    assert!(error.to_string().contains("not built yet"), "{error}");
-}

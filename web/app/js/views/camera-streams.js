@@ -55,7 +55,7 @@ function one(app, first, changed) {
     },
   });
   return {
-    el: h('div', {}, name, state.el, h('div', { class: 'group' },
+    el: h('div', { class: 'part' }, name, state.el, h('div', { class: 'group' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.uses')), uses),
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.offer')), offer)),
     stream.profile === 'camera' && h('p', { class: 'hint' }, t('stream.not_ours')),

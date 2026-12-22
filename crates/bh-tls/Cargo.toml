@@ -22,7 +22,7 @@ ring = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Reads PFX files; pbes1 is the encryption older Windows versions write them with.
 p12-keystore = { version = "0.4", default-features = false, features = ["pbes1"] }
-tokio = { workspace = true, features = ["net", "io-util", "fs", "sync"] }
+tokio = { workspace = true, features = ["net", "io-util", "fs", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # Reads subject, names and validity.
 x509-parser = { version = "0.18", default-features = false }

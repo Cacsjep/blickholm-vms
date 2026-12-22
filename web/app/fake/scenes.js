@@ -1,7 +1,7 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
 import { camera } from './cameras.js';
-import { deviceId, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
+import { certificateChanged, deviceId, encryptionLost, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
 import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
@@ -57,6 +57,12 @@ const recording = (hash, change = () => {}, start = {}) => scene((it) => {
   all.rules.push(rule(2, 'Entrance, all day', { while: 'always', cameras: { which: 'these', sensors: [sensorId(1)] } }, { days: 14, storage: 'Longest', stream: 'small' }));
   change(all, it);
 }, { hash, ...start });
+
+/** A device whose connection is not the one that is remembered. */
+const untrusted = (error, change) => recording(`#/device/${deviceId(9)}`, (all, it) => {
+  all.add(idOf(1), 9, 'Back door', { state: { state: 'failed', step: 'secure', error: error() } });
+  change?.(it);
+});
 
 /** The wizard as it stands at a step. */
 const adding = (given) => recording(`#/server/${idOf(1)}`, () => {}, { adding: { server: idOf(1), given } });
@@ -131,6 +137,10 @@ export const SCENES = {
   'device-notices': recording(`#/device/${deviceId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'camera-notices': recording(`#/sensor/${sensorId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'device-refused': recording(`#/device/${deviceId(3)}`),
+  'device-certificate': untrusted(certificateChanged),
+  'device-certificate-lost': untrusted(encryptionLost),
+  // Without the right to configure there is no button.
+  'device-certificate-no-right': untrusted(certificateChanged, (it) => { it.user.rights = ['see']; }),
   'device-unprotected': recording(`#/device/${deviceId(7)}`),
   'device-missing': recording(`#/device/${deviceId(999)}`),
   camera: recording(`#/sensor/${sensorId(1)}`),

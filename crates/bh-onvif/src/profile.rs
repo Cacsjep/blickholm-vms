@@ -6,7 +6,7 @@ use std::time::Duration;
 use bh_media::{Codec, PictureSize};
 
 use crate::read::{Node, child, truth, value};
-use crate::soap::TT;
+use crate::soap::{Purpose, TT};
 use crate::write::element;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,13 +47,14 @@ pub struct Encoder {
     /// Whether the camera changes the distance between key frames by itself, and up to which.
     pub dynamic_gop: Option<bool>,
     pub max_gop: Option<u32>,
-    /// What we only send back as it was.
-    pub(crate) rest: Rest,
+    pub rest: Rest,
 }
 
+/// What is mostly only sent back as it was.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Rest {
+pub struct Rest {
     pub name: String,
+    /// How many profiles the camera says have it.
     pub use_count: u32,
     pub quality: Option<f32>,
     pub constant_bitrate: Option<bool>,
@@ -64,7 +65,7 @@ pub(crate) struct Rest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Multicast {
+pub struct Multicast {
     pub kind: String,
     pub address: String,
     pub port: u16,
@@ -96,6 +97,15 @@ impl Encoder {
         self.codec = options.codec();
         self.encoding.clone_from(&options.encoding);
         self.rest.level = options.levels.first().cloned();
+    }
+
+    /// What a refusal of these settings is about.
+    pub(crate) fn setting(&self) -> Purpose {
+        let size = self.size.map(|size| size.to_string()).unwrap_or_default();
+        Purpose::Setting {
+            setting: "stream.encoder",
+            value: format!("{} {size}", self.encoding).trim().to_owned(),
+        }
     }
 
     /// The longest time from one key frame to the next, as far as the settings say it.
@@ -144,7 +154,7 @@ impl VideoSource {
 }
 
 impl Multicast {
-    pub fn read(encoder: Node<'_, '_>) -> Option<Self> {
+    pub(crate) fn read(encoder: Node<'_, '_>) -> Option<Self> {
         let node = child(encoder, TT, "Multicast")?;
         let address = child(node, TT, "Address")?;
         Some(Self {
@@ -158,7 +168,7 @@ impl Multicast {
         })
     }
 
-    pub fn write(&self) -> String {
+    pub(crate) fn write(&self) -> String {
         let field = if self.kind == "IPv6" {
             "tt:IPv6Address"
         } else {

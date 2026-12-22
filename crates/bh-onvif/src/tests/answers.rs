@@ -1,7 +1,7 @@
 use bh_media::{Codec, PictureSize};
 
 use super::*;
-use crate::address::Place;
+use crate::address::{Door, Lock, Place};
 use crate::{device, media1, media2};
 
 #[test]
@@ -40,7 +40,10 @@ fn services_keep_the_port_we_know() {
         max_pull_points: None,
         others: Vec::new(),
     };
-    let places = services.places(8080);
+    let places = services.places(&Door {
+        port: 8080,
+        lock: Lock::Open("the test says so".to_owned()),
+    });
     let place = |port, path: &str| {
         Some(Place {
             port,

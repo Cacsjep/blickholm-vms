@@ -15,7 +15,8 @@ use bh_driver::{
 };
 use bh_media::{Codec, Frame};
 use bh_rtsp::testing::camera::Script;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use bh_tls::Acceptor;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -54,14 +55,19 @@ impl Drop for Fake {
 impl Fake {
     /// Of two answers to the same call the first is given once, the last for ever.
     async fn new(answers: impl FnOnce(u16) -> Answers) -> Self {
+        Self::over(None, answers).await
+    }
+
+    /// With an `acceptor` it speaks only TLS, without one only HTTP.
+    async fn over(acceptor: Option<Acceptor>, answers: impl FnOnce(u16) -> Answers) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let asked = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&asked);
         let mut answers = answers(port);
         let task = tokio::spawn(async move {
-            while let Ok((mut stream, _)) = listener.accept().await {
-                let question = read_question(&mut stream).await;
+            loop {
+                let (mut stream, question) = next_question(&listener, acceptor.as_ref()).await;
                 let called = |name: &str| question.contains(&format!("<q:{name}"));
                 let is = |(name, _, _): &(&str, &str, String)| {
                     called(&format!("{name}>")) || called(&format!("{name}/"))
@@ -102,7 +108,39 @@ impl Fake {
     }
 }
 
-async fn read_question(stream: &mut TcpStream) -> String {
+trait Wire: AsyncRead + AsyncWrite + Unpin + Send {}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Wire for T {}
+
+/// Passes over connections without a question: those that only look whether there is TLS.
+async fn next_question(
+    listener: &TcpListener,
+    acceptor: Option<&Acceptor>,
+) -> (Box<dyn Wire>, String) {
+    loop {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut stream: Box<dyn Wire> = match acceptor {
+            None if is_tls(&tcp).await => continue,
+            None => Box::new(tcp),
+            Some(acceptor) => match acceptor.accept(tcp).await {
+                Ok((stream, _)) => Box::new(stream),
+                Err(_) => continue,
+            },
+        };
+        let question = read_question(&mut stream).await;
+        if !question.is_empty() {
+            return (stream, question);
+        }
+    }
+}
+
+/// A handshake begins with this byte.
+async fn is_tls(tcp: &TcpStream) -> bool {
+    let mut first = [0];
+    tcp.peek(&mut first).await.is_ok() && first == [0x16]
+}
+
+async fn read_question(stream: &mut Box<dyn Wire>) -> String {
     let mut bytes = Vec::new();
     loop {
         let mut piece = [0_u8; 4096];

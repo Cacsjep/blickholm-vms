@@ -29,17 +29,18 @@ impl Camera {
     }
 
     /// Where the stream of a profile is: an RTSP address with the host that was typed and
-    /// without a login. Until this crate speaks HTTPS, the encrypted ways are refused here
-    /// without asking the camera.
+    /// without a login. For `Tls` it is the address for RTSP too, whose path is the same: the
+    /// name ONVIF has for RTSP over TLS may make a camera encrypt the packets once more (SRTP).
+    /// `Https` is refused without asking the camera, because nobody here opens it.
     pub async fn stream_address(
         &self,
         profile: &str,
         transport: Transport,
     ) -> Result<String, Failure> {
-        if matches!(transport, Transport::Tls | Transport::Https) {
+        if transport == Transport::Https {
             return Err(Failure::new(Fault::StreamTransportRefused {
                 asked: transport,
-                offered: vec![Transport::Tcp, Transport::Udp],
+                offered: vec![Transport::Udp, Transport::Tcp, Transport::Tls],
             }));
         }
         let named = if self.uses_media1() {
@@ -78,7 +79,7 @@ impl Camera {
     }
 
     /// The encoders that may go into a profile.
-    pub(crate) async fn encoders(&self, profile: &str) -> Result<Vec<Encoder>, Failure> {
+    pub async fn encoders(&self, profile: &str) -> Result<Vec<Encoder>, Failure> {
         let newer = media2::encoders(None, Some(profile));
         let asked = (media1::encoders(profile), newer);
         self.either(asked, media1::read_encoders, media2::read_encoders)
@@ -117,14 +118,15 @@ impl Camera {
         self.either(asked, nothing, nothing).await
     }
 
-    pub(crate) async fn add_encoder(&self, profile: &str, encoder: &str) -> Result<(), Failure> {
+    /// The profile sends with this encoder from now on.
+    pub async fn add_encoder(&self, profile: &str, encoder: &str) -> Result<(), Failure> {
         let newer = media2::add_encoder(profile, encoder);
         let asked = (media1::add_encoder(profile, encoder), newer);
         self.either(asked, nothing, nothing).await
     }
 
     /// The token of a new profile. In the older service it does not show the source yet.
-    pub(crate) async fn create_profile(&self, name: &str, source: &str) -> Result<String, Failure> {
+    pub async fn create_profile(&self, name: &str, source: &str) -> Result<String, Failure> {
         let newer = media2::create_profile(name, source);
         let asked = (media1::create_profile(name), newer);
         self.either(asked, media1::read_created, media2::read_created)
@@ -132,7 +134,7 @@ impl Camera {
     }
 
     /// The step of the older service that the newer one does while creating.
-    pub(crate) async fn add_source(&self, profile: &str, source: &str) -> Result<(), Failure> {
+    pub async fn add_source(&self, profile: &str, source: &str) -> Result<(), Failure> {
         if self.uses_media1() {
             let question = media1::add_source(profile, source);
             self.ask(&question, nothing).await?;
@@ -140,7 +142,8 @@ impl Camera {
         Ok(())
     }
 
-    pub(crate) async fn delete_profile(&self, profile: &str) -> Result<(), Failure> {
+    /// Takes a profile away. Its encoder stays.
+    pub async fn delete_profile(&self, profile: &str) -> Result<(), Failure> {
         let asked = (
             media1::delete_profile(profile),
             media2::delete_profile(profile),

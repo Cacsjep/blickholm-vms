@@ -5,13 +5,14 @@ mod answers;
 mod events;
 mod faults;
 mod http;
-mod own;
+mod https;
 mod sign_in;
 
 use std::time::Duration;
 
 use bh_driver::Login;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use bh_tls::Acceptor;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -30,13 +31,17 @@ struct Fake {
 
 /// Each step is a word the question must hold, and the raw answer to it.
 async fn fake(steps: Vec<(&'static str, String)>) -> Fake {
+    fake_over(None, steps).await
+}
+
+/// With an `acceptor` it speaks only TLS, without one only HTTP.
+async fn fake_over(acceptor: Option<Acceptor>, steps: Vec<(&'static str, String)>) -> Fake {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let task = tokio::spawn(async move {
         let mut asked = Vec::new();
         for (word, answer) in steps {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let question = read_question(&mut stream).await;
+            let (mut stream, question) = next_question(&listener, acceptor.as_ref()).await;
             assert!(question.contains(word), "wanted {word}, got {question}");
             asked.push(question);
             stream.write_all(answer.as_bytes()).await.unwrap();
@@ -47,11 +52,47 @@ async fn fake(steps: Vec<(&'static str, String)>) -> Fake {
     Fake { port, task }
 }
 
-async fn read_question(stream: &mut TcpStream) -> String {
+trait Wire: AsyncRead + AsyncWrite + Unpin + Send {}
+
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Wire for T {}
+
+/// Passes over connections without a question: those that only look whether there is TLS.
+async fn next_question(
+    listener: &TcpListener,
+    acceptor: Option<&Acceptor>,
+) -> (Box<dyn Wire>, String) {
+    loop {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut stream: Box<dyn Wire> = match acceptor {
+            None if is_tls(&tcp).await => continue,
+            None => Box::new(tcp),
+            Some(acceptor) => match acceptor.accept(tcp).await {
+                Ok((stream, _)) => Box::new(stream),
+                Err(_) => continue,
+            },
+        };
+        let question = read_question(&mut stream).await;
+        if !question.is_empty() {
+            return (stream, question);
+        }
+    }
+}
+
+/// A handshake begins with this byte.
+async fn is_tls(tcp: &TcpStream) -> bool {
+    let mut first = [0];
+    tcp.peek(&mut first).await.is_ok() && first == [0x16]
+}
+
+/// Empty when the connection ends without a question.
+async fn read_question(stream: &mut Box<dyn Wire>) -> String {
     let mut bytes = Vec::new();
     loop {
         let mut piece = [0_u8; 4096];
-        let count = stream.read(&mut piece).await.unwrap();
+        let count = stream.read(&mut piece).await.unwrap_or(0);
+        if count == 0 && bytes.is_empty() {
+            return String::new();
+        }
         bytes.extend_from_slice(&piece[..count]);
         let text = String::from_utf8(bytes.clone()).unwrap();
         if let Some((head, body)) = text.split_once("\r\n\r\n") {
@@ -76,6 +117,8 @@ impl Fake {
                 user: "vms".to_owned(),
                 password: PASSWORD.to_owned(),
             }),
+            certificate: None,
+            encrypted: false,
             before: None,
         }
     }

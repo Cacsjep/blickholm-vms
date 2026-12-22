@@ -1,8 +1,8 @@
 //! What the tests of several features share: a small configuration, and a device that plays.
 
 use std::net::Ipv4Addr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bh_driver::{
@@ -14,6 +14,7 @@ use bh_driver::{
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
 use bh_model::change::{ConfigChange, Put, Revision};
 use bh_model::error::ApiError;
+use bh_model::fingerprint::Fingerprint;
 use bh_model::id::DeviceId;
 use bh_model::service::ServiceKind;
 use bh_model::text::Secret;
@@ -98,13 +99,15 @@ pub(crate) struct Rig {
     pub(crate) folder: Folder,
     /// How often a device was asked for profiles of ours.
     pub(crate) asked: Arc<AtomicU32>,
+    /// The certificate the devices show.
+    pub(crate) shown: Arc<Mutex<Option<Fingerprint>>>,
 }
 
 impl Rig {
     pub(crate) fn new() -> Self {
         let (node, folder) = node(ServiceKind::Recording);
         let played = Fake::default();
-        let asked = played.asked.clone();
+        let (asked, shown) = (played.asked.clone(), played.shown.clone());
         let driver = move |_: &bh_model::device::Device| -> Result<Box<dyn Driver>, ApiError> {
             Ok(Box::new(played.clone()))
         };
@@ -113,6 +116,7 @@ impl Rig {
             node,
             folder,
             asked,
+            shown,
         }
     }
 
@@ -148,6 +152,7 @@ pub(crate) fn frame_at(arrival: i64, number: u32) -> Arc<Frame> {
 #[derive(Clone, Default)]
 pub(crate) struct Fake {
     asked: Arc<AtomicU32>,
+    shown: Arc<Mutex<Option<Fingerprint>>>,
     is_full: bool,
 }
 
@@ -178,7 +183,7 @@ impl Driver for Fake {
         &'a self,
         call: Call<'a>,
         target: &'a Target,
-        _: &'a Known,
+        known: &'a Known,
     ) -> Answer<'a, Connected> {
         Box::pin(async move {
             let password = target.login.as_ref().map(|login| login.password.as_str());
@@ -189,6 +194,16 @@ impl Driver for Fake {
                 };
                 return Err(DriverError::new(fault, Step::SignIn, call.at));
             }
+            let shown = self.shown.lock().unwrap().clone();
+            if let Some(expected) = known.certificate.clone()
+                && shown.as_ref() != Some(&expected)
+            {
+                let fault = match shown {
+                    Some(shown) => Fault::TlsChanged { expected, shown },
+                    None => Fault::TlsLost { reason: None },
+                };
+                return Err(DriverError::new(fault, Step::Secure, call.at));
+            }
             Ok(Connected {
                 device: Arc::new(Self {
                     is_full: call.at.address == FULL.to_string(),
@@ -198,7 +213,7 @@ impl Driver for Fake {
                     encrypted: false,
                     sign_in: SignIn::Digest,
                 },
-                certificate: None,
+                certificate: shown,
                 warnings: Vec::new(),
             })
         })

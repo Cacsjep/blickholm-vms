@@ -2,7 +2,7 @@
 
 use bh_media::UtcMicros;
 
-use crate::address::{self, Place};
+use crate::address::{self, Door, Place};
 use crate::read::{Node, Read, attribute, child, child_text, children, truth, value};
 use crate::soap::{DEVICE, EVENTS, MEDIA1, MEDIA2, Question, Service, TT};
 use crate::time::from_parts;
@@ -59,9 +59,10 @@ pub(crate) struct Places {
 }
 
 impl Services {
-    pub fn places(&self, port: u16) -> Places {
-        let own_port = self.device.as_deref().and_then(address::http_port);
-        let place = |named: &Option<String>| address::place(named.as_deref()?, port, own_port);
+    pub fn places(&self, door: &Door) -> Places {
+        let device = self.device.as_deref();
+        let own_port = device.and_then(|address| address::own_port(address, door));
+        let place = |named: &Option<String>| address::place(named.as_deref()?, door, own_port);
         Places {
             media1: place(&self.media1),
             media2: place(&self.media2),
@@ -70,7 +71,7 @@ impl Services {
                 .others
                 .iter()
                 .filter_map(|(name, address)| {
-                    Some((name.clone(), address::place(address, port, own_port)?))
+                    Some((name.clone(), address::place(address, door, own_port)?))
                 })
                 .collect(),
             max_pull_points: self.max_pull_points,

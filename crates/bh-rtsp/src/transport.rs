@@ -2,6 +2,9 @@
 
 use bh_driver::Fault;
 
+/// Where cameras listen for encrypted RTSP, unless somebody changed it.
+pub const SECURE_PORT: u16 = 322;
+
 /// What a stream is set to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Transport {
@@ -14,8 +17,9 @@ pub enum Transport {
     /// RTSP and its packets inside two HTTP connections, for a way that lets nothing else
     /// through. The port is that of the camera's web page, mostly 80.
     Http { port: u16 },
-    /// RTSP over TLS. **Not built yet**: [`crate::connect`] refuses it.
-    Secure,
+    /// RTSP and its packets inside one TLS connection, mostly to [`SECURE_PORT`]. Only for
+    /// [`crate::connect_secure`].
+    Secure { port: u16 },
 }
 
 impl Transport {
@@ -25,14 +29,7 @@ impl Transport {
             Self::Udp => bh_driver::Transport::Udp,
             Self::Tcp => bh_driver::Transport::Tcp,
             Self::Http { .. } => bh_driver::Transport::Http,
-            Self::Secure => bh_driver::Transport::Tls,
-        }
-    }
-
-    /// The gap: it is ours and not the camera's, and the error says so.
-    pub(crate) fn not_built() -> Fault {
-        Fault::Internal {
-            r#where: "encrypted RTSP is not built yet".to_owned(),
+            Self::Secure { .. } => bh_driver::Transport::Tls,
         }
     }
 }

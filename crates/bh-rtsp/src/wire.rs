@@ -1,4 +1,4 @@
-//! What carries the bytes of RTSP: one TCP connection, or two HTTP connections (the form
+//! What carries the bytes of RTSP: one TCP connection, plain or inside TLS, or two HTTP connections (the form
 //! QuickTime began): the answers come as the endless body of a GET, the requests go in base64
 //! as the body of a POST. The same made-up cookie tells the camera that both belong together.
 
@@ -10,12 +10,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bh_driver::{Fault, SignIn, connect_fault, io_fault, status_fault};
+use bh_model::fingerprint::Fingerprint;
 use bh_rtp::base64;
+use bh_tls::TlsStream;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, lookup_host};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::message::{Message, http_head};
+use crate::secure::encrypt;
 use crate::sign::Signer;
 use crate::target::Target;
 use crate::transport::Transport;
@@ -28,22 +31,30 @@ const TUNNEL: &str = "application/x-rtsp-tunnelled";
 
 pub(crate) enum Wire {
     Plain(TcpStream),
+    Secure(Box<TlsStream>),
     Tunnel(Box<Tunnel>),
 }
 
 impl Wire {
-    /// The wire, and what already came over it.
-    pub async fn open(target: &Arc<Target>) -> Result<(Self, Vec<u8>), Fault> {
+    /// The wire, what already came over it, and the certificate of an encrypted one.
+    pub async fn open(
+        target: &Arc<Target>,
+        remembered: Option<&Fingerprint>,
+    ) -> Result<(Self, Vec<u8>, Option<Fingerprint>), Fault> {
         match target.transport {
             Transport::Udp | Transport::Tcp => {
                 let stream = dial(target, target.url.port()).await?;
-                Ok((Self::Plain(stream), Vec::new()))
+                Ok((Self::Plain(stream), Vec::new(), None))
             }
             Transport::Http { port } => {
                 let (tunnel, came) = Tunnel::open(target, port).await?;
-                Ok((Self::Tunnel(Box::new(tunnel)), came))
+                Ok((Self::Tunnel(Box::new(tunnel)), came, None))
             }
-            Transport::Secure => Err(Transport::not_built()),
+            Transport::Secure { port } => {
+                let stream = dial(target, port).await?;
+                let (stream, shown) = encrypt(target, port, stream, remembered).await?;
+                Ok((Self::Secure(Box::new(stream)), Vec::new(), Some(shown)))
+            }
         }
     }
 
@@ -51,6 +62,7 @@ impl Wire {
     pub async fn read(&mut self, into: &mut Vec<u8>) -> io::Result<usize> {
         match self {
             Self::Plain(stream) => stream.read_buf(into).await,
+            Self::Secure(stream) => stream.read_buf(into).await,
             Self::Tunnel(tunnel) => tunnel.get.read_buf(into).await,
         }
     }
@@ -58,15 +70,21 @@ impl Wire {
     pub async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         match self {
             Self::Plain(stream) => stream.write_all(bytes).await,
+            Self::Secure(stream) => {
+                stream.write_all(bytes).await?;
+                stream.flush().await
+            }
             Self::Tunnel(tunnel) => tunnel.write(bytes).await,
         }
     }
 
-    /// Our own address and the camera's.
+    /// Our own address and the camera's, for packets beside the connection. An encrypted one has
+    /// none beside it.
     pub fn addresses(&self) -> Option<(Ipv4Addr, Ipv4Addr)> {
         let stream = match self {
             Self::Plain(stream) => stream,
             Self::Tunnel(tunnel) => &tunnel.get,
+            Self::Secure(_) => return None,
         };
         match (stream.local_addr().ok()?, stream.peer_addr().ok()?) {
             (SocketAddr::V4(own), SocketAddr::V4(peer)) => Some((*own.ip(), *peer.ip())),
@@ -77,7 +95,7 @@ impl Wire {
     /// How the HTTP around it was signed in to.
     pub fn sign_in(&self) -> SignIn {
         match self {
-            Self::Plain(_) => SignIn::None,
+            Self::Plain(_) | Self::Secure(_) => SignIn::None,
             Self::Tunnel(tunnel) => tunnel.signer.used(),
         }
     }

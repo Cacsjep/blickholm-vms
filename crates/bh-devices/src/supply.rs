@@ -10,7 +10,7 @@ use bh_db::{Db, ServerPart};
 use bh_http::{Access, Method, Request, Response, Router};
 use bh_model::change::{Applied, ConfigChange, Revision};
 use bh_model::choice::Choice;
-use bh_model::device::{DeviceSeen, DeviceTree, Sensor, SensorUses};
+use bh_model::device::{DeviceSeen, DeviceTree, Sensor, SensorUses, SignInMethod, SignInWay};
 use bh_model::error::{ApiError, ModelError};
 use bh_model::id::{DeviceId, Kind, SensorId, ServerId, StreamId};
 use bh_model::name::DisplayName;
@@ -310,11 +310,36 @@ async fn store_seen(config: &Config, server: &ServerId, seen: Seen) -> Result<()
             tree.check().map_err(|broken| broken.api_error())?;
             save(&db, &tree, &Password::Keep).await?;
         }
-        let facts = with_notices(seen.facts, seen.notices);
+        let facts = remembering(&before.device.seen, seen.facts);
+        let facts = with_notices(facts, seen.notices);
         let saved = db.save_seen(&tree.device.id, &facts, &offers).await;
         saved.map_err(|why| query_error(&why))
     };
     config.change(work).await
+}
+
+/// The certificate of the first contact stays, and so does the way to sign in unless the new one
+/// is as strong: only a person may take that back (`device.trust`).
+fn remembering(known: &DeviceSeen, mut facts: DeviceSeen) -> DeviceSeen {
+    if known.certificate.is_some() {
+        facts.certificate.clone_from(&known.certificate);
+    }
+    facts.way = match (known.way, facts.way) {
+        (Some(known), Some(now)) if is_as_strong(now, known) => Some(now),
+        (known, now) => known.or(now),
+    };
+    facts
+}
+
+fn is_as_strong(now: SignInWay, known: SignInWay) -> bool {
+    // As the drivers order them.
+    let rank = |way: SignInWay| match way.method {
+        SignInMethod::None => 0,
+        SignInMethod::Basic => 1,
+        SignInMethod::OnvifToken => 2,
+        SignInMethod::Digest => 3,
+    };
+    now.encrypted >= known.encrypted && rank(now) >= rank(known)
 }
 
 /// The notices are kept with the facts, and those of the report before are gone.
@@ -393,6 +418,8 @@ fn usual_name(device: &DisplayName, number: u16, is_single: bool) -> DisplayName
 
 #[cfg(test)]
 mod tests {
+    use bh_model::fingerprint::Fingerprint;
+
     use super::*;
 
     #[test]
@@ -401,6 +428,26 @@ mod tests {
         assert_eq!(usual_name(&device, 1, true), device);
         let second = usual_name(&device, 2, false);
         assert!(second.as_str().ends_with(" 2"), "{second:?}");
+    }
+
+    #[test]
+    fn what_was_trusted_first_is_never_replaced_by_a_report() {
+        let seen = |pair: &str, encrypted, method| DeviceSeen {
+            certificate: Fingerprint::parse(&pair.repeat(32)).ok(),
+            way: Some(SignInWay { encrypted, method }),
+            ..DeviceSeen::default()
+        };
+        let first = seen("ab", true, SignInMethod::OnvifToken);
+        assert_eq!(remembering(&DeviceSeen::default(), first.clone()), first);
+        for weaker in [
+            seen("cd", false, SignInMethod::Digest),
+            seen("cd", true, SignInMethod::Basic),
+            DeviceSeen::default(),
+        ] {
+            assert_eq!(remembering(&first, weaker), first);
+        }
+        let stronger = remembering(&first, seen("cd", true, SignInMethod::Digest));
+        assert_eq!(stronger, seen("ab", true, SignInMethod::Digest));
     }
 
     #[test]

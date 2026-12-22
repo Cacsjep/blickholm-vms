@@ -1,10 +1,14 @@
 //! The generic RTSP driver: any camera whose stream has an address, without ONVIF or a maker's
-//! own interface. It may use `bh-driver`, `bh-media`, `bh-rtsp` and the timer of `tokio`.
+//! own interface. It may use `bh-driver`, `bh-media`, `bh-model`, `bh-rtsp` and the timer of
+//! `tokio`.
 //!
 //! RTSP tells which streams there are and nothing of the device: model, firmware, serial number,
 //! MAC, sensors, inputs and outputs stay unknown, and so does whether the device has PTZ, events
 //! or settings. The paths of the streams are typed by a person, so a driver is made for them:
 //! [`RtspDriver::new`].
+//!
+//! Encrypted RTSP ([`RtspDriver::through_tls`]) is a way for everything: a device that is signed
+//! in to openly has no certificate to be remembered, so it gives no encrypted stream either.
 
 mod device;
 mod keys;
@@ -19,7 +23,8 @@ use bh_driver::{
     About, Answer, CONNECT_LIMIT, Call, Certainty, Connected, Driver, DriverError, Fault, Found,
     Known, Login, Probe, STEP_LIMIT, Search, SignIn, Step, StepState, Target, Warning, Way,
 };
-use bh_rtsp::{Described, Limits, RtspUrl, Transport, UrlError};
+use bh_model::fingerprint::Fingerprint;
+use bh_rtsp::{Described, Limits, RtspUrl, SECURE_PORT, Transport, UrlError};
 use tokio::time::timeout;
 
 use device::RtspDevice;
@@ -30,11 +35,21 @@ const HTTP_PORT: u16 = 80;
 /// The key of a stream holds its path, and a key has at most 256 characters.
 const MAX_PATH: usize = 240;
 
+/// What signing in, reading what is there and the streams go through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Through {
+    /// RTSP as it is.
+    Open,
+    /// The port of the camera's web page.
+    Http(u16),
+    /// The port for encrypted RTSP.
+    Tls(u16),
+}
+
 /// One for each set of paths. The first path is the one a device is signed in to with.
 pub struct RtspDriver {
     paths: Arc<[String]>,
-    /// The port of the camera's web page, when everything goes through HTTP.
-    http: Option<u16>,
+    through: Through,
 }
 
 /// Without a path: the camera is asked for `/`.
@@ -42,7 +57,7 @@ impl Default for RtspDriver {
     fn default() -> Self {
         Self {
             paths: Arc::new(["/".to_owned()]),
-            http: None,
+            through: Through::Open,
         }
     }
 }
@@ -69,7 +84,7 @@ impl RtspDriver {
         }
         Ok(Self {
             paths: known.into(),
-            http: None,
+            through: Through::Open,
         })
     }
 
@@ -79,7 +94,18 @@ impl RtspDriver {
     #[must_use]
     pub fn through_http(self, port: u16) -> Self {
         Self {
-            http: Some(port),
+            through: Through::Http(port),
+            ..self
+        }
+    }
+
+    /// Everything inside TLS, signing in too; `port` is mostly [`SECURE_PORT`]. The streams are
+    /// then prepared with `Transport::Tls` only. A device that is known as encrypted is reached
+    /// this way without being asked, on the usual port.
+    #[must_use]
+    pub fn through_tls(self, port: u16) -> Self {
+        Self {
+            through: Through::Tls(port),
             ..self
         }
     }
@@ -118,7 +144,7 @@ impl Driver for RtspDriver {
     fn probe<'a>(&'a self, call: Call<'a>, target: &'a Target) -> Answer<'a, Probe> {
         Box::pin(async move {
             call.report.step(Step::Identify, StepState::Running);
-            let place = Place::new(target, self.http, None);
+            let place = Place::new(target, self.through, &Known::default());
             let probe = match place.look(call, self.first()).await {
                 Ok(described) if described.tracks().is_empty() => Probe::Yes {
                     certainty: Certainty::Possible,
@@ -146,32 +172,46 @@ impl Driver for RtspDriver {
     ) -> Answer<'a, Connected> {
         Box::pin(async move {
             call.report.step(Step::Find, StepState::Running);
-            let place = Place::new(target, self.http, known.way.map(|way| way.sign_in));
+            let place = Place::new(target, self.through, known);
             let described = place.look(call, self.first()).await?;
+            let certificate = described.certificate().cloned();
             let way = Way {
-                encrypted: false,
+                encrypted: certificate.is_some(),
                 sign_in: described.sign_in(),
             };
             if let Some(before) = known.way
                 && way.is_weaker_than(before)
             {
-                let fault = weaker(before, way);
+                // It is encrypted when it was before (`Place::new`), so this is the sign-in.
+                let fault = Fault::AuthWeaker {
+                    before: before.sign_in,
+                    now: way.sign_in,
+                };
                 return Err(DriverError::new(fault, Step::SignIn, call.at));
             }
-            let found = vec![("port", place.port.to_string())];
+            let port = match place.through {
+                Through::Open => place.port,
+                Through::Http(port) | Through::Tls(port) => port,
+            };
+            let found = vec![("port", port.to_string())];
             call.report.step(Step::Find, StepState::Done(found));
+            if way.encrypted {
+                let found = vec![("encrypted", "yes".to_owned())];
+                call.report.step(Step::Secure, StepState::Done(found));
+            }
             let signed = vec![("sign_in", way.sign_in.to_string())];
             call.report.step(Step::SignIn, StepState::Done(signed));
-            let warnings = warnings(way.sign_in, target.login.as_ref());
-            // What is signed in to later may not be weaker than now.
+            let warnings = warnings(way, target.login.as_ref());
+            // What is signed in to later may not be weaker than now, nor another device.
             let place = Place {
+                certificate: certificate.clone(),
                 before: Some(way.sign_in),
                 ..place
             };
             Ok(Connected {
                 device: Arc::new(RtspDevice::new(place, Arc::clone(&self.paths))),
                 way,
-                certificate: None,
+                certificate,
                 warnings,
             })
         })
@@ -188,9 +228,10 @@ fn judge(error: DriverError) -> Result<Probe, DriverError> {
         | Fault::NetNameUnknown { .. }
         | Fault::NetLost { .. }
         | Fault::TimeoutConnect { .. }
+        | Fault::TimeoutTls { .. }
         | Fault::TimeoutRead { .. }
         | Fault::Internal { .. } => Err(error),
-        // It answered in RTSP, if only to refuse.
+        // It answered, if only to refuse.
         _ => Ok(Probe::Yes {
             certainty: Certainty::Possible,
             why,
@@ -198,24 +239,14 @@ fn judge(error: DriverError) -> Result<Probe, DriverError> {
     }
 }
 
-fn weaker(before: Way, now: Way) -> Fault {
-    if before.encrypted && before.sign_in <= now.sign_in {
-        // This driver never encrypts, so the device was known through another one.
-        return Fault::TlsRefused {
-            reason: Some("RTSP without encryption is all this driver speaks".to_owned()),
-        };
+fn warnings(way: Way, login: Option<&Login>) -> Vec<Warning> {
+    if way.encrypted {
+        return Vec::new();
     }
-    Fault::AuthWeaker {
-        before: before.sign_in,
-        now: now.sign_in,
-    }
-}
-
-fn warnings(sign_in: SignIn, login: Option<&Login>) -> Vec<Warning> {
     let mut warnings = vec![Warning::OpenVideo {
         reason: "RTSP is used without encryption".to_owned(),
     }];
-    if let (SignIn::Basic, Some(login)) = (sign_in, login) {
+    if let (SignIn::Basic, Some(login)) = (way.sign_in, login) {
         warnings.push(Warning::OpenPassword {
             user: login.user.clone(),
         });
@@ -230,45 +261,58 @@ struct Place {
     login: Option<Login>,
     /// A weaker way to sign in than this is refused.
     before: Option<SignIn>,
-    http: Option<u16>,
+    /// Of a device that is known by it. Another one is refused before anything is sent.
+    certificate: Option<Fingerprint>,
+    through: Through,
 }
 
 impl Place {
-    /// `None` for a transport this driver does not take: the encrypted ones, which `bh-rtsp` does
-    /// not speak yet, and what a way of HTTP only does not let through.
+    /// `None` for a transport that is not taken: RTSP inside HTTPS, which `bh-rtsp` does not
+    /// speak, and what does not go the way of the device. So an encrypted one never turns open.
     fn ours(&self, asked: bh_driver::Transport) -> Option<Transport> {
-        match (asked, self.http) {
-            (bh_driver::Transport::Http, port) => Some(Transport::Http {
-                port: port.unwrap_or(HTTP_PORT),
-            }),
-            (bh_driver::Transport::Udp, None) => Some(Transport::Udp),
-            (bh_driver::Transport::Tcp, None) => Some(Transport::Tcp),
+        use bh_driver::Transport as Asked;
+        match (self.through, asked) {
+            (Through::Tls(port), Asked::Tls) => Some(Transport::Secure { port }),
+            (Through::Http(port), Asked::Http) => Some(Transport::Http { port }),
+            (Through::Open, Asked::Http) => Some(Transport::Http { port: HTTP_PORT }),
+            (Through::Open, Asked::Udp) => Some(Transport::Udp),
+            (Through::Open, Asked::Tcp) => Some(Transport::Tcp),
             _ => None,
         }
     }
 
     /// What a refusal offers instead.
     fn offered(&self) -> Vec<bh_driver::Transport> {
-        use bh_driver::Transport::{Http, Tcp, Udp};
-        let mut all = vec![Udp, Tcp, Http];
+        use bh_driver::Transport::{Http, Tcp, Tls, Udp};
+        let mut all = vec![Tls, Udp, Tcp, Http];
         all.retain(|asked| self.ours(*asked).is_some());
         all
     }
 
-    fn new(target: &Target, http: Option<u16>, before: Option<SignIn>) -> Self {
+    /// A device that is known as encrypted is never asked openly, whatever the driver is set to.
+    fn new(target: &Target, through: Through, known: &Known) -> Self {
+        let encrypted = known.certificate.is_some() || known.way.is_some_and(|way| way.encrypted);
+        let through = match through {
+            Through::Open | Through::Http(_) if encrypted => Through::Tls(SECURE_PORT),
+            through => through,
+        };
         Self {
             port: target.port.unwrap_or(PORT),
             login: target.login.clone(),
-            before,
-            http,
+            before: known.way.map(|way| way.sign_in),
+            certificate: known.certificate.clone(),
+            through,
         }
     }
 
     /// Reads what is at a path. No stream is set up, so the transport does not matter.
     async fn look(&self, call: Call<'_>, path: &str) -> Result<Described, DriverError> {
-        let http = self.http.map(|port| Transport::Http { port });
-        self.describe(call, path, http.unwrap_or(Transport::Tcp))
-            .await
+        let transport = match self.through {
+            Through::Open => Transport::Tcp,
+            Through::Http(port) => Transport::Http { port },
+            Through::Tls(port) => Transport::Secure { port },
+        };
+        self.describe(call, path, transport).await
     }
 
     /// Connects to one path, signs in and reads what is there, within the limit of the call.
@@ -300,13 +344,15 @@ impl Place {
             },
             at: call.at.clone(),
         };
-        within(
-            call,
-            "DESCRIBE",
-            Step::ReadStreams,
-            bh_rtsp::connect(target),
-        )
-        .await
+        let connecting = async {
+            match transport {
+                Transport::Secure { .. } => {
+                    bh_rtsp::connect_secure(target, self.certificate.as_ref()).await
+                }
+                _ => bh_rtsp::connect(target).await,
+            }
+        };
+        within(call, "DESCRIBE", Step::ReadStreams, connecting).await
     }
 }
 

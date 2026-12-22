@@ -8,6 +8,8 @@ use bh_rtsp::testing::camera::{Camera, Script, Udp, login};
 
 use super::*;
 
+mod secure;
+
 const LONG: Duration = Duration::from_secs(5);
 
 #[derive(Default)]

@@ -20,7 +20,9 @@ testing = ["bh-rtp/testing"]
 bh-driver = { workspace = true }
 bh-log = { workspace = true }
 bh-media = { workspace = true }
+bh-model = { workspace = true }
 bh-rtp = { workspace = true }
+bh-tls = { workspace = true }
 # net: the connection and the UDP ports; io-util: reading and writing; rt: the task that owns a session;
 # time: the limits; sync: the questions to that task; macros: select! and the tests.
 tokio = { workspace = true, features = ["net", "io-util", "rt", "time", "sync", "macros"] }

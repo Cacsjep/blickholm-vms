@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bh_media::UtcMicros;
 
-use crate::address;
+use crate::address::{self, Door};
 use crate::read::{MAX_ITEMS, Node, Read, child, child_text, children, short};
 use crate::soap::{ADDRESSING, EVENTS, Question, Reference, Service, TT, WSNT};
 use crate::time::parse_time;
@@ -250,10 +250,14 @@ pub(crate) fn unsubscribe(reference: &Reference) -> Question {
     manage("Unsubscribe", String::new(), reference)
 }
 
-/// The subscription at the host and the port we know.
-pub(crate) fn reference(created: &Created, port: u16, own_port: Option<u16>) -> Option<Reference> {
+/// The subscription at the host and by the way we know.
+pub(crate) fn reference(
+    created: &Created,
+    door: &Door,
+    own_port: Option<u16>,
+) -> Option<Reference> {
     Some(Reference {
-        place: address::place(&created.address, port, own_port)?,
+        place: address::place(&created.address, door, own_port)?,
         address: created.address.clone(),
         parameters: created.parameters.clone(),
     })

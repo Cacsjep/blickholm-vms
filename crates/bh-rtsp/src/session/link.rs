@@ -108,7 +108,9 @@ impl Link {
         }
         self.channels = match answer.header("Transport") {
             None => (0, 1),
-            Some(transport) => channels(transport).ok_or_else(transport_refused)?,
+            Some(transport) => {
+                channels(transport).ok_or_else(|| transport_refused(&self.target))?
+            }
         };
         self.accept(&answer)
     }

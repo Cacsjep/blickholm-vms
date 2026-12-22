@@ -1,4 +1,5 @@
 use std::net::Ipv4Addr;
+use std::num::NonZeroU16;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -168,6 +169,57 @@ async fn a_new_device_gets_streams_of_ours_once() {
         .collect();
     assert_eq!(codes, ["driver.stream.profile_not_created"]);
     assert_eq!(report.seen[0].sensors[0].streams.len(), 2);
+    rig.cameras.end().await;
+}
+
+#[tokio::test]
+async fn a_device_has_to_show_the_certificate_that_is_remembered() {
+    let rig = Rig::new();
+    let certificate = |pair: &str| Fingerprint::parse(&pair.repeat(32)).unwrap();
+    let show = |shown: Option<Fingerprint>| *rig.shown.lock().unwrap() = shown;
+    // Another port makes a new connection to the same device.
+    let world = |revision: u64, port: u16, remembered: Option<Fingerprint>| {
+        let mut world = World::default();
+        world.take(handed(revision, true, rig.puts()));
+        let device = world.devices.get_mut(DEVICE).unwrap();
+        device.port = NonZeroU16::new(port);
+        device.seen.certificate = remembered;
+        world
+    };
+    let is_seen = |report: &Report| !report.seen.is_empty();
+    let fails_with = |code: &'static str| {
+        move |report: &Report| match last(report, DEVICE) {
+            Some(AppliedState::Failed { error, .. }) => error.code == code,
+            _ => false,
+        }
+    };
+
+    show(Some(certificate("ab")));
+    rig.cameras.apply(world(1, 1, None)).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(report.seen[0].facts.certificate, Some(certificate("ab")));
+
+    // The management server has not sent it down yet.
+    show(Some(certificate("cd")));
+    rig.cameras.apply(world(2, 2, None)).await;
+    let report = reported(&rig.cameras, fails_with("driver.tls.changed")).await;
+    assert!(report.seen.is_empty());
+
+    // A person confirmed the new one.
+    rig.cameras
+        .apply(world(3, 2, Some(certificate("cd"))))
+        .await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(report.seen[0].facts.certificate, Some(certificate("cd")));
+
+    show(None);
+    let without = world(4, 4, Some(certificate("cd")));
+    rig.cameras.apply(without).await;
+    reported(&rig.cameras, fails_with("driver.tls.lost")).await;
+    // And confirmed that there is none any more: the first one is forgotten, too.
+    rig.cameras.apply(world(5, 4, None)).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(report.seen[0].facts.certificate, None);
     rig.cameras.end().await;
 }
 

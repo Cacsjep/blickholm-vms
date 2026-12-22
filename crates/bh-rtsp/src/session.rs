@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use bh_driver::{DriverError, Fault, SignIn, Sink, StartWay, Step};
 use bh_media::StreamConfig;
+use bh_model::fingerprint::Fingerprint;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -21,7 +22,7 @@ use tokio::time::timeout;
 use crate::connection::{Connection, Question};
 use crate::sdp::{self, Track, TrackKind};
 use crate::target::Target;
-use crate::transport::InUse;
+use crate::transport::{InUse, Transport};
 use crate::url::{given, resolve};
 use actor::{Actor, Command, Reply};
 use delivery::{Delivery, assembler};
@@ -39,15 +40,42 @@ pub struct Described {
     tracks: Vec<Track>,
 }
 
-/// Connects, signs in when the camera asks for it, and reads which streams there are.
+/// Connects, signs in when the camera asks for it, and reads which streams there are. Over every
+/// transport but `Transport::Secure`: that one needs a word about the certificate.
 pub async fn connect(target: Target) -> Result<Described, DriverError> {
+    if let Transport::Secure { .. } = target.transport {
+        return Err(mixed_up(&target, "encrypted RTSP without `connect_secure`"));
+    }
+    open(target, None).await
+}
+
+/// The same inside TLS, over `Transport::Secure`. `remembered` is the certificate this camera is
+/// known by; another one is refused before anything is sent. `None` is for the first contact
+/// only: any certificate is taken, and the caller remembers [`Described::certificate`].
+pub async fn connect_secure(
+    target: Target,
+    remembered: Option<&Fingerprint>,
+) -> Result<Described, DriverError> {
+    let Transport::Secure { .. } = target.transport else {
+        return Err(mixed_up(&target, "`connect_secure` over an open transport"));
+    };
+    open(target, remembered).await
+}
+
+/// A mistake of ours, not of the camera.
+fn mixed_up(target: &Target, what: &str) -> DriverError {
+    let fault = Fault::Internal {
+        r#where: what.to_owned(),
+    };
+    target.error(fault, Step::Find)
+}
+
+async fn open(target: Target, remembered: Option<&Fingerprint>) -> Result<Described, DriverError> {
     let target = Arc::new(target);
-    let connection = Connection::open(&target)
-        .await
-        .map_err(|fault| target.error(fault, Step::Find))?;
-    describe(connection, &target)
-        .await
-        .map_err(|fault| target.error(fault, Step::ReadStreams))
+    let connection = Connection::open(&target, remembered).await;
+    let connection = connection.map_err(|fault| target.error(fault, Step::Find))?;
+    let described = describe(connection, &target).await;
+    described.map_err(|fault| target.error(fault, Step::ReadStreams))
 }
 
 async fn describe(mut connection: Connection, target: &Arc<Target>) -> Result<Described, Fault> {
@@ -118,6 +146,11 @@ impl Described {
                 Step::SetUp,
             )
         })
+    }
+
+    /// The certificate the camera showed, when the connection is encrypted.
+    pub fn certificate(&self) -> Option<&Fingerprint> {
+        self.connection.certificate.as_ref()
     }
 
     /// How the camera wanted us to sign in. With `SignIn::Basic` anybody in the network can read
@@ -231,6 +264,8 @@ struct Shared {
     /// PAUSE works.
     pausable: AtomicBool,
     in_use: Mutex<InUse>,
+    /// It stays the same: a new connection that shows another one is refused.
+    certificate: Option<Fingerprint>,
     ended: OnceLock<DriverError>,
 }
 
@@ -266,6 +301,7 @@ impl Session {
             left_out: AtomicU64::new(0),
             pausable: AtomicBool::new(link.pausable),
             in_use: Mutex::new(link.in_use.clone()),
+            certificate: link.connection.certificate.clone(),
             ended: OnceLock::new(),
         });
         let delivery = Delivery::new(assembler, track, sink, Arc::clone(&shared));
@@ -324,6 +360,11 @@ impl Session {
     /// How the frames come, and why not as they were set to. It may change with a start.
     pub fn transport(&self) -> InUse {
         self.shared.in_use().clone()
+    }
+
+    /// The certificate the camera showed, when the connection is encrypted.
+    pub fn certificate(&self) -> Option<&Fingerprint> {
+        self.shared.certificate.as_ref()
     }
 
     pub fn counts(&self) -> Counts {

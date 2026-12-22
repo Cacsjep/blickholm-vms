@@ -1,5 +1,6 @@
 //! Whole sessions against a camera on this computer, over TCP.
 
+mod secure;
 mod tracks;
 mod transports;
 

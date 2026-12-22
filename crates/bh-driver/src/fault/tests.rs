@@ -37,7 +37,7 @@ fn names(template: &str) -> Vec<&str> {
 }
 
 /// Released codes: a line here is never changed and never removed.
-const CODES: [&str; 58] = [
+const CODES: [&str; 59] = [
     "driver.net.unreachable",
     "driver.net.name_unknown",
     "driver.net.port_closed",
@@ -51,6 +51,7 @@ const CODES: [&str; 58] = [
     "driver.tls.required",
     "driver.tls.too_old",
     "driver.tls.changed",
+    "driver.tls.lost",
     "driver.tls.refused",
     "driver.protocol.other",
     "driver.protocol.off",

@@ -70,6 +70,11 @@ const WORK = {
     return thing(it.devices.find((one) => one.id === added));
   }],
   'device.set': ['devices', setDevice],
+  // The recording server connects anew, and what it finds then counts.
+  'device.trust': ['devices', (it, device) => {
+    it.restart(device.id);
+    return thing(device);
+  }],
   'device.remove': ['devices', (it, device) => {
     it.devices = it.devices.filter((one) => one !== device);
     it.sensors = it.sensors.filter((one) => one.device !== device.id);
@@ -99,7 +104,7 @@ const WORK = {
   }],
 };
 
-const CHANGES = /\.(add|set|remove)$/;
+const CHANGES = /\.(add|set|remove|trust)$/;
 
 /** The results of an action, or null when it is none of these. */
 export async function record(world, name, { targets, with: given = {} }) {

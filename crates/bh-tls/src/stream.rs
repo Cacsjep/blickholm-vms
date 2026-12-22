@@ -5,19 +5,26 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
+
+/// What is under a `TlsStream`: the server's or the client's side of rustls, over a socket or
+/// over the watched socket to a device.
+trait Encrypted: AsyncRead + AsyncWrite + Send + Sync + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Sync + Unpin> Encrypted for T {}
 
 /// An encrypted connection. What is written may wait in a buffer until `flush`.
 pub struct TlsStream {
-    inner: tokio_rustls::TlsStream<TcpStream>,
+    inner: Box<dyn Encrypted>,
 }
 
 impl TlsStream {
-    pub(crate) fn new(inner: tokio_rustls::TlsStream<TcpStream>) -> Self {
-        Self { inner }
+    pub(crate) fn new(inner: impl AsyncRead + AsyncWrite + Send + Sync + Unpin + 'static) -> Self {
+        Self {
+            inner: Box::new(inner),
+        }
     }
 
-    fn inner(self: Pin<&mut Self>) -> Pin<&mut tokio_rustls::TlsStream<TcpStream>> {
+    fn inner(self: Pin<&mut Self>) -> Pin<&mut Box<dyn Encrypted>> {
         Pin::new(&mut self.get_mut().inner)
     }
 }

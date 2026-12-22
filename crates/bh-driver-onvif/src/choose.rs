@@ -2,9 +2,7 @@
 
 use bh_driver::WantedStream;
 use bh_media::{Codec, PictureSize};
-
-use crate::profile::{Encoder, Options, codec};
-use crate::soap::Purpose;
+use bh_onvif::{Encoder, Options};
 
 /// How wide the small stream is, about.
 const SMALL_WIDTH: u32 = 640;
@@ -26,17 +24,6 @@ impl Part {
     }
 }
 
-impl Encoder {
-    /// What a refusal of these settings is about.
-    pub(crate) fn setting(&self) -> Purpose {
-        let size = self.size.map(|size| size.to_string()).unwrap_or_default();
-        Purpose::Setting {
-            setting: "stream.encoder",
-            value: format!("{} {size}", self.encoding).trim().to_owned(),
-        }
-    }
-}
-
 /// `now` with other values, or `None` when this encoder cannot make what is wanted. `large` is
 /// the size of the large stream, whose shape the small one takes over.
 pub(crate) fn choose(
@@ -53,10 +40,10 @@ pub(crate) fn choose(
     let options = order.into_iter().find_map(|wanted| {
         options
             .iter()
-            .find(|option| codec(&option.encoding) == Some(wanted) && !option.sizes.is_empty())
+            .find(|option| option.codec() == Some(wanted) && !option.sizes.is_empty())
     })?;
     let rate = nearest(&options.rates, wanted.rate.unwrap_or(USUAL_RATE)).or(now.rate);
-    let same_codec = codec(&options.encoding) == now.codec;
+    let same_codec = options.codec() == now.codec;
     // A level is kept only where the camera lists it, or lists none and the codec stays.
     let level = now
         .rest
@@ -73,7 +60,7 @@ pub(crate) fn choose(
         })
         .or_else(|| options.levels.first());
     let mut chosen = now.clone();
-    chosen.codec = codec(&options.encoding);
+    chosen.codec = options.codec();
     chosen.encoding.clone_from(&options.encoding);
     chosen.size = size(&options.sizes, wanted.size, part, large);
     chosen.rate = rate;
@@ -96,13 +83,6 @@ pub(crate) fn gop(rate: Option<f32>, options: &Options) -> Option<u32> {
         Some((min, max)) if min <= max => one_second.clamp(min, max),
         _ => one_second,
     })
-}
-
-/// The options for the codec an encoder is set to.
-pub(crate) fn options_of<'a>(options: &'a [Options], encoder: &Encoder) -> Option<&'a Options> {
-    options
-        .iter()
-        .find(|option| option.encoding == encoder.encoding)
 }
 
 fn nearest(rates: &[f32], wanted: f32) -> Option<f32> {
@@ -152,8 +132,9 @@ pub(crate) fn from_small(size: PictureSize) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use bh_onvif::Rest;
+
     use super::*;
-    use crate::profile::Rest;
 
     fn sizes(list: &[(u32, u32)]) -> Vec<PictureSize> {
         list.iter()

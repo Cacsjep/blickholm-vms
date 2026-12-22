@@ -11,6 +11,8 @@ import { rowList } from './server-row.js';
 import { fact, linkRow, stateStrip, warnings } from './strips.js';
 
 const EVERY = 2500;
+/** The connection is not the one the system remembers, and only a person can say that this is right. */
+const UNTRUSTED = ['driver.tls.changed', 'driver.tls.lost'];
 const SEEN = ['maker', 'model', 'firmware', 'serial', 'mac'];
 
 export function deviceView(app, { id }) {
@@ -18,7 +20,9 @@ export function deviceView(app, { id }) {
   const { things } = store;
   let device = things.device(id);
   let seen = '';
-  const state = stateStrip(t('view.parts'), () => tryAgain(acts, device));
+  const trust = pill('', () => acts.press('device.trust', device));
+  let isTrusting = null;
+  const state = stateStrip(t('view.parts'), () => tryAgain(acts, device), trust);
   const open = warnings();
   const facts = h('div', { class: 'group' });
   const cameras = h('div', { class: 'group' });
@@ -40,6 +44,15 @@ export function deviceView(app, { id }) {
     if (await acts.press('device.remove', device) && location.hash === key) app.go(keyOf({ kind: 'server', id: device.server }));
   });
 
+  function paintTrust() {
+    trust.hidden = !UNTRUSTED.includes(device.state.error?.code) || !app.user.rights.includes('configure');
+    trust.disabled = acts.isBusy(id);
+    const isNow = trust.disabled && acts.of(id).action === 'device.trust';
+    if (isNow === isTrusting) return;
+    isTrusting = isNow;
+    fill(trust, isNow ? h('ak-spinner', { label: t('device.trust.doing') }) : `${t('action.device.trust.label')}…`);
+  }
+
   things.watch('device', [{ kind: 'device', id }]);
   things.more({ kind: 'device', id });
   // The state is followed more often than the tree needs it. When it cannot be read, the last one stays.
@@ -50,6 +63,7 @@ export function deviceView(app, { id }) {
     actions: h('div', {}, remove),
     update() {
       device = things.device(id);
+      paintTrust();
       state.update(device.state);
       open.update([...noticeTexts(device.notices), ...(device.is_on ? unprotected(device) : [])]);
       form.update({ ...device, port: device.port ?? 0, login: device.login ?? '', password: '', path: device.settings?.path ?? '' });

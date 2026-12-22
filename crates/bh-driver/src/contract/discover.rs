@@ -25,6 +25,7 @@ pub enum Search {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub address: String,
+    /// `None`: the usual ones, which the driver tries in its order.
     pub port: Option<u16>,
     pub name: Option<String>,
     pub model: Option<String>,

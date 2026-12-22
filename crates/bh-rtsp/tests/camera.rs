@@ -1,7 +1,8 @@
 //! Against a real camera, by hand only. The address and the login come from the environment:
 //! `BH_TEST_CAMERA` (host or host:port), `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD` and,
 //! when it is no Axis, `BH_TEST_CAMERA_PATH`; `BH_TEST_CAMERA_TRANSPORT` is `udp` (also when it is
-//! missing), `tcp` or `http` (port 80). Neither is ever written anywhere, nor printed.
+//! missing), `tcp` or `http` (port 80); `BH_TEST_CAMERA_SECURE_PORT` when encrypted RTSP is not at
+//! port 322. Neither is ever written anywhere, nor printed.
 //!
 //! `cargo test -p bh-rtsp --locked --test camera -- --ignored --nocapture`
 
@@ -11,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use bh_driver::{At, DriverError, Login, Sink, Take};
 use bh_media::Frame;
-use bh_rtsp::{Limits, RtspUrl, Session, Target, TrackKind, Transport, connect};
+use bh_rtsp::{
+    Limits, RtspUrl, SECURE_PORT, Session, Target, TrackKind, Transport, connect, connect_secure,
+};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -200,6 +203,43 @@ async fn sound_and_metadata_come_too() -> Outcome<()> {
             Ok(Some(frame)) => println!("{:?}, {} bytes", frame.kind(), frame.payload().len()),
             _ => println!("nothing came"),
         }
+        session.end().await;
+    }
+    Ok(())
+}
+
+/// Encrypted RTSP: the first contact, then again with the certificate that was remembered. The
+/// fingerprint is not printed.
+#[tokio::test]
+#[ignore = "needs a real camera, named by BH_TEST_CAMERA"]
+async fn secure() -> Outcome<()> {
+    let Some(mut target) = target()? else {
+        return Ok(());
+    };
+    let port = match variable("BH_TEST_CAMERA_SECURE_PORT") {
+        Some(port) => port.parse()?,
+        None => SECURE_PORT,
+    };
+    target.transport = Transport::Secure { port };
+    let mut remembered = None;
+    for contact in ["first contact", "with the remembered certificate"] {
+        let began = Instant::now();
+        let described = match connect_secure(target.clone(), remembered.as_ref()).await {
+            Ok(described) => described,
+            Err(refused) => {
+                println!("{contact}: {}", refused.fault().code());
+                return Err(refused.into());
+            }
+        };
+        println!("{contact}: {} ms", began.elapsed().as_millis());
+        remembered = described.certificate().cloned();
+        let (sender, mut frames) = mpsc::channel(500);
+        let track = described.video()?;
+        let mut session = described
+            .prepare(&track, Arc::new(ToChannel(sender)))
+            .await?;
+        println!("transport: {:?}", session.transport());
+        watch(&mut session, &mut frames).await?;
         session.end().await;
     }
     Ok(())

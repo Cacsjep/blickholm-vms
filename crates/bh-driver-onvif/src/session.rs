@@ -9,8 +9,9 @@ use bh_driver::{
     Answer, CONNECT_LIMIT, Call, DriverError, Fault, KeyFrameWay, Login, Running, STEP_LIMIT,
     Session, SignIn, Sink, StartFacts, StartTimes, Step, StepState,
 };
+use bh_model::fingerprint::Fingerprint;
 use bh_onvif::Camera;
-use bh_rtsp::{Limits, RtspUrl, Track, TrackKind};
+use bh_rtsp::{Limits, RtspUrl, SECURE_PORT, Track, TrackKind};
 use tokio::time::sleep;
 
 use crate::errors::{error, within};
@@ -28,7 +29,12 @@ pub(crate) struct Asked {
     pub name: String,
     pub login: Option<Login>,
     pub before: Option<SignIn>,
+    /// Only for an encrypted transport: what the camera has to show.
+    pub certificate: Option<Fingerprint>,
 }
+
+/// How a stream was signed in to, and the certificate it showed when it is encrypted.
+pub(crate) type Shown = (SignIn, Option<Fingerprint>);
 
 pub(crate) struct StreamSession {
     session: bh_rtsp::Session,
@@ -41,25 +47,33 @@ pub(crate) struct StreamSession {
 }
 
 impl StreamSession {
-    /// Also how the camera wanted us to sign in to the stream.
     pub async fn prepare(
         call: Call<'_>,
         camera: &Camera,
         asked: Asked,
         sink: Arc<dyn Sink>,
-    ) -> Result<(Self, SignIn), DriverError> {
-        let url = RtspUrl::parse(&asked.address).map_err(|why| {
+    ) -> Result<(Self, Shown), DriverError> {
+        let (address, secure_port) = plain(&asked.address);
+        let url = RtspUrl::parse(&address).map_err(|why| {
             let fault = Fault::AnswerNotUnderstood {
                 asked: "GetStreamUri".to_owned(),
                 answer: why.to_string(),
             };
             DriverError::new(fault, Step::SetUp, call.at)
         })?;
+        let is_secure = matches!(asked.transport, bh_rtsp::Transport::Secure { .. });
+        let transport = if is_secure {
+            // The port of an open address is that of the open service.
+            let port = if secure_port { url.port() } else { SECURE_PORT };
+            bh_rtsp::Transport::Secure { port }
+        } else {
+            asked.transport
+        };
         let target = bh_rtsp::Target {
             url,
             login: asked.login,
             before: asked.before,
-            transport: asked.transport,
+            transport,
             limits: Limits {
                 connect: CONNECT_LIMIT.min(call.limit),
                 answer: STEP_LIMIT.min(call.limit),
@@ -68,8 +82,12 @@ impl StreamSession {
             at: call.at.clone(),
             stream: asked.name.clone(),
         };
-        let described = bh_rtsp::connect(target).await?;
-        let way = described.sign_in();
+        let described = if is_secure {
+            bh_rtsp::connect_secure(target, asked.certificate.as_ref()).await?
+        } else {
+            bh_rtsp::connect(target).await?
+        };
+        let shown = (described.sign_in(), described.certificate().cloned());
         let track = match asked.kind {
             TrackKind::Video => described.video()?,
             kind => {
@@ -94,7 +112,7 @@ impl StreamSession {
             // Sound and metadata have no key frames to ask for.
             only_rtcp: AtomicBool::new(asked.kind != TrackKind::Video),
         };
-        Ok((session, way))
+        Ok((session, shown))
     }
 
     /// For the report of the step: the stream and how it comes.
@@ -105,6 +123,20 @@ impl StreamSession {
             ("transport", in_use.transport.named().to_string()),
         ]
     }
+}
+
+/// The address as `RtspUrl` reads it, and whether its port is one for encrypted RTSP.
+fn plain(address: &str) -> (String, bool) {
+    let Some(rest) = address.strip_prefix("rtsps://") else {
+        return (address.to_owned(), false);
+    };
+    let (host, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let port = if host.contains(':') {
+        String::new()
+    } else {
+        format!(":{SECURE_PORT}")
+    };
+    (format!("rtsp://{host}{port}{path}"), true)
 }
 
 /// `false`: the camera answered, but does not do it.

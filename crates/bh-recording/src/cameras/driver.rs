@@ -9,9 +9,11 @@ use bh_model::action::Value;
 use bh_model::device::Device;
 use bh_model::error::ApiError;
 
-use super::setup::{is_through_http, text};
+use super::setup::{is_through_http, is_through_tls, text};
 
 const HTTP_PORT: u16 = 80;
+/// Of encrypted RTSP.
+const TLS_PORT: u16 = 322;
 
 /// Gives the driver for a device. A test has one of its own.
 pub(crate) type Drivers = Arc<dyn Fn(&Device) -> Result<Box<dyn Driver>, ApiError> + Send + Sync>;
@@ -30,7 +32,10 @@ pub(crate) fn driver(device: &Device) -> Result<Box<dyn Driver>, ApiError> {
                     .with("path", &path)
                     .with("reason", why.to_string())
             })?;
-            Ok(if is_through_http(device) {
+            Ok(if is_through_tls(device) {
+                let port = device.port.map_or(TLS_PORT, std::num::NonZeroU16::get);
+                Box::new(driver.through_tls(port))
+            } else if is_through_http(device) {
                 let port = device.port.map_or(HTTP_PORT, std::num::NonZeroU16::get);
                 Box::new(driver.through_http(port))
             } else {

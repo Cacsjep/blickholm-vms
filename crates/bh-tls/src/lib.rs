@@ -11,9 +11,13 @@
 //! Only a service is asked for a certificate. [`Connector`] offers a protocol name of our own in
 //! the first message of the handshake (ALPN), and [`Acceptor`] asks whoever offers it. Everybody
 //! else, a browser above all, is never asked and has no fingerprint.
+//!
+//! [`connect_device`] is the way to a camera or another device that is not ours: the same trust by
+//! fingerprint, without showing it a certificate.
 
 mod client;
 mod current;
+mod device;
 mod error;
 mod files;
 mod identity;
@@ -27,6 +31,7 @@ mod tests;
 mod verify;
 
 pub use client::{Connector, Trust};
+pub use device::{DeviceTlsError, connect_device};
 pub use error::TlsError;
 pub use files::{load_or_create, replace_from_pem, replace_from_pfx};
 pub use identity::Identity;

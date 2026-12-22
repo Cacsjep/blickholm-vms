@@ -247,8 +247,10 @@ dependencies = [
  "bh-driver",
  "bh-log",
  "bh-media",
+ "bh-model",
  "bh-onvif",
  "bh-rtsp",
+ "bh-tls",
  "tokio",
 ]
 
@@ -258,6 +260,7 @@ version = "0.1.0"
 dependencies = [
  "bh-driver",
  "bh-media",
+ "bh-model",
  "bh-rtsp",
  "tokio",
 ]
@@ -345,6 +348,8 @@ dependencies = [
  "bh-driver",
  "bh-log",
  "bh-media",
+ "bh-model",
+ "bh-tls",
  "ring",
  "roxmltree",
  "tokio",
@@ -400,7 +405,9 @@ dependencies = [
  "bh-driver",
  "bh-log",
  "bh-media",
+ "bh-model",
  "bh-rtp",
+ "bh-tls",
  "tokio",
 ]
 

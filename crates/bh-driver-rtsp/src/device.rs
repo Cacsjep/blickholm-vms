@@ -103,7 +103,7 @@ impl Device for RtspDevice {
         })
     }
 
-    /// The first of `transports` this driver speaks. UDP changes to TCP by itself when no packet
+    /// The first of `transports` that goes the way of the device. UDP changes to TCP by itself when no packet
     /// arrives; `Running` then says why. Sound and metadata are prepared by their keys, too.
     fn prepare<'a>(
         &'a self,

@@ -7,8 +7,9 @@ use bh_driver::{
     Answer, Call, Clock, Description, Device, DriverError, Events, Fault, Health, Login, Outputs,
     Ptz, Session, Settings, SignIn, Sink, Step, StepState, Transport,
 };
+use bh_model::fingerprint::Fingerprint;
 use bh_onvif::{Camera, Failure, Profile, Service};
-use bh_rtsp::TrackKind;
+use bh_rtsp::{SECURE_PORT, TrackKind};
 
 use crate::carried::carried;
 use crate::errors::{error, within};
@@ -58,6 +59,10 @@ pub(crate) struct OnvifDevice {
     layout: Mutex<Layout>,
     /// How the last stream was signed in to. A weaker way after it is refused.
     stream_way: Mutex<Option<SignIn>>,
+    /// One for the whole device, HTTPS and RTSPS: a camera shows the same on both, and a person
+    /// confirms a device, not its ports. Another one on the RTSP port is `Fault::TlsChanged`.
+    /// Without HTTPS it is that of the first encrypted stream, for as long as we are connected.
+    certificate: Mutex<Option<Fingerprint>>,
 }
 
 impl OnvifDevice {
@@ -70,6 +75,7 @@ impl OnvifDevice {
             Vec::new()
         };
         let relays = lenient(relays::relays(&camera).await)?;
+        let certificate = Mutex::new(camera.certificate().cloned());
         Ok(Self {
             camera,
             login,
@@ -79,6 +85,7 @@ impl OnvifDevice {
                 relays,
             }),
             stream_way: Mutex::new(None),
+            certificate,
         })
     }
 
@@ -113,16 +120,21 @@ impl OnvifDevice {
             name: name.unwrap_or_else(|| stream.to_owned()),
             login: self.login.clone(),
             before: *locked(&self.stream_way),
+            certificate: locked(&self.certificate).clone(),
         };
         let ready = StreamSession::prepare(call, &self.camera, asked, sink);
-        let (session, way) = ready.await?;
-        if way == SignIn::Basic {
+        let (session, (way, shown)) = ready.await?;
+        if way == SignIn::Basic && shown.is_none() {
             bh_log::warn!(
                 "{}: its video takes the login only unprotected (basic)",
                 call.at.address
             );
         }
         *locked(&self.stream_way) = Some(way);
+        if let Some(shown) = shown {
+            // Of two first streams at a time the earlier one counts.
+            locked(&self.certificate).get_or_insert(shown);
+        }
         Ok(session)
     }
 
@@ -207,7 +219,7 @@ impl Device for OnvifDevice {
             call.report.step(Step::SetUp, StepState::Running);
             let mut refused = Fault::StreamTransportRefused {
                 asked: transports.first().copied().unwrap_or(Transport::Udp),
-                offered: vec![Transport::Udp, Transport::Tcp],
+                offered: vec![Transport::Udp, Transport::Tcp, Transport::Tls],
             };
             let usual: &[Transport] = &[Transport::Udp];
             let transports = if transports.is_empty() {
@@ -216,11 +228,13 @@ impl Device for OnvifDevice {
                 transports
             };
             for named in transports.iter().copied() {
-                // The encrypted ones are not spoken yet, and HTTP needs a port nobody gives us.
+                // RTSP inside HTTPS is not built, and HTTP needs a port nobody gives us.
                 let ours = match named {
                     Transport::Udp => bh_rtsp::Transport::Udp,
                     Transport::Tcp => bh_rtsp::Transport::Tcp,
-                    Transport::Tls | Transport::Https | Transport::Http => continue,
+                    // The address of the stream may name another port.
+                    Transport::Tls => bh_rtsp::Transport::Secure { port: SECURE_PORT },
+                    Transport::Https | Transport::Http => continue,
                 };
                 match self
                     .ready(call, stream, (named, ours), Arc::clone(&sink))

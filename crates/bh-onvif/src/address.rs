@@ -1,6 +1,10 @@
 //! Addresses a device names. Port and path are taken from them; the host is always the one a
 //! person typed, so no device can send our login to another machine.
 
+use bh_model::fingerprint::Fingerprint;
+
+pub(crate) const HTTPS_PORT: u16 = 443;
+pub(crate) const HTTP_PORT: u16 = 80;
 const MAX_BYTES: usize = 4096;
 
 /// Where a service of the device is asked, at the host we know.
@@ -9,6 +13,38 @@ pub(crate) struct Place {
     pub port: u16,
     /// With the query, never empty.
     pub path: String,
+}
+
+/// How the camera is reached, found at the first contact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Door {
+    pub port: u16,
+    pub lock: Lock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lock {
+    /// HTTPS, with the certificate every connection has to show.
+    Encrypted(Fingerprint),
+    /// HTTP, and why.
+    Open(String),
+}
+
+impl Door {
+    pub fn certificate(&self) -> Option<&Fingerprint> {
+        match &self.lock {
+            Lock::Encrypted(certificate) => Some(certificate),
+            Lock::Open(_) => None,
+        }
+    }
+
+    /// What the addresses of this way begin with, and their usual port.
+    fn scheme(&self) -> (&'static str, u16) {
+        match self.lock {
+            Lock::Encrypted(_) => ("https", HTTPS_PORT),
+            Lock::Open(_) => ("http", HTTP_PORT),
+        }
+    }
 }
 
 struct Url<'a> {
@@ -48,22 +84,25 @@ fn full_path(path: &str) -> String {
     format!("{slash}{path}")
 }
 
-/// The port of an `http` address, as the device sees itself.
-pub(crate) fn http_port(address: &str) -> Option<u16> {
+/// The port in an address of the way we came by, as the device sees itself.
+pub(crate) fn own_port(address: &str, door: &Door) -> Option<u16> {
     let url = read(address)?;
-    (url.scheme == "http").then_some(url.port.unwrap_or(80))
+    let (scheme, usual) = door.scheme();
+    (url.scheme == scheme).then_some(url.port.unwrap_or(usual))
 }
 
-/// `typed` is the port that answered us, `own` the one the device names for itself: where they
-/// differ, something in between translates, and `typed` is right. An `https` address of a device
-/// that is asked over HTTP keeps only its path.
-pub(crate) fn place(address: &str, typed: u16, own: Option<u16>) -> Option<Place> {
+/// `door` is what answered us, `own` the port the device names for itself: where they differ,
+/// something in between translates, and `door` is right. An address of the other scheme keeps
+/// only its path: many cameras name `http` whichever way they are asked, and following it would
+/// leave the encryption.
+pub(crate) fn place(address: &str, door: &Door, own: Option<u16>) -> Option<Place> {
     let url = read(address)?;
+    let (scheme, usual) = door.scheme();
     let port = match url.scheme.as_str() {
-        "http" => Some(url.port.unwrap_or(80))
+        named if named == scheme => Some(url.port.unwrap_or(usual))
             .filter(|port| Some(*port) != own)
-            .unwrap_or(typed),
-        "https" => typed,
+            .unwrap_or(door.port),
+        "http" | "https" => door.port,
         _ => return None,
     };
     Some(Place {
@@ -100,8 +139,31 @@ pub(crate) fn bracketed(host: &str) -> String {
 mod tests {
     use super::*;
 
+    fn open(port: u16) -> Door {
+        let lock = Lock::Open("the test says so".to_owned());
+        Door { port, lock }
+    }
+
     fn found(address: &str, typed: u16, own: Option<u16>) -> Option<(u16, String)> {
-        place(address, typed, own).map(|place| (place.port, place.path))
+        place(address, &open(typed), own).map(|place| (place.port, place.path))
+    }
+
+    #[test]
+    fn an_address_never_leaves_the_encryption() {
+        let door = Door {
+            port: 8443,
+            lock: Lock::Encrypted(Fingerprint::parse(&"ab".repeat(32)).unwrap()),
+        };
+        let own = own_port("https://192.0.2.1/onvif/device_service", &door);
+        assert_eq!(own, Some(443));
+        assert_eq!(own_port("http://192.0.2.1/x", &door), None);
+        for (address, port) in [
+            ("http://192.0.2.1:81/e", 8443),
+            ("https://192.0.2.1/e", 8443),
+            ("https://198.51.100.9:444/e", 444),
+        ] {
+            assert_eq!(place(address, &door, own).unwrap().port, port, "{address}");
+        }
     }
 
     #[test]
@@ -119,7 +181,7 @@ mod tests {
 
     #[test]
     fn a_translated_port_is_kept() {
-        let own = http_port("http://192.0.2.1/onvif/device_service");
+        let own = own_port("http://192.0.2.1/onvif/device_service", &open(8080));
         assert_eq!(own, Some(80));
         assert_eq!(found("http://192.0.2.1/e", 8080, own).unwrap().0, 8080);
         assert_eq!(found("http://192.0.2.1:81/e", 8080, own).unwrap().0, 81);
@@ -138,7 +200,10 @@ mod tests {
         ] {
             assert_eq!(found(address, 80, None), None, "{address}");
         }
-        assert!(place(&format!("http://a/{}", "x".repeat(5000)), 80, None).is_none());
+        assert_eq!(
+            found(&format!("http://a/{}", "x".repeat(5000)), 80, None),
+            None
+        );
     }
 
     #[test]

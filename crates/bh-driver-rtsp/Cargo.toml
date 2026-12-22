@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 bh-driver = { workspace = true }
 bh-media = { workspace = true }
+bh-model = { workspace = true }
 bh-rtsp = { workspace = true }
 # time: the time limit of a call.
 tokio = { workspace = true, features = ["time"] }

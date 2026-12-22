@@ -2,12 +2,9 @@
 
 use std::num::NonZeroU16;
 
-use bh_driver::{
-    CertificateHash, Connected, Description, Known, Sensor, SignIn, StreamFacts, Warning, Way,
-};
+use bh_driver::{Connected, Description, Known, Sensor, SignIn, StreamFacts, Warning, Way};
 use bh_media::Codec;
 use bh_model::device::{DeviceSeen, SignInMethod, SignInWay, Unprotected};
-use bh_model::fingerprint::Fingerprint;
 use bh_model::id::DeviceId;
 use bh_model::name::DisplayName;
 use bh_model::number::Pixels;
@@ -15,7 +12,6 @@ use bh_model::stream::{self, PictureSize, Profile, StreamOffer};
 use bh_model::text::{DeviceText, DriverKey};
 
 use crate::config::{Seen, SeenSensor, SeenStream};
-use crate::hex::{hex, unhex};
 
 /// What the ONVIF driver begins the names of its own stream profiles with.
 const OURS: &str = "Blickholm ";
@@ -23,12 +19,8 @@ const NAME: usize = 64;
 
 /// What the driver has to compare the device with.
 pub(super) fn known(seen: &DeviceSeen) -> Known {
-    let certificate = seen.certificate.as_ref().and_then(|known| {
-        let bytes = unhex(known.as_str())?;
-        CertificateHash::try_from(bytes).ok()
-    });
     Known {
-        certificate,
+        certificate: seen.certificate.clone(),
         way: seen.way.map(|way| Way {
             encrypted: way.encrypted,
             sign_in: match way.method {
@@ -54,9 +46,7 @@ pub(super) fn seen(device: &DeviceId, connected: &Connected, found: Description)
             firmware: text(found.firmware),
             serial: text(found.serial),
             mac: text(found.mac),
-            certificate: connected
-                .certificate
-                .and_then(|hash| Fingerprint::parse(&hex(&hash)).ok()),
+            certificate: connected.certificate.clone(),
             way: Some(SignInWay {
                 encrypted: connected.way.encrypted,
                 method: match connected.way.sign_in {
@@ -139,6 +129,8 @@ fn codec(codec: Codec) -> Option<stream::Codec> {
 
 #[cfg(test)]
 mod tests {
+    use bh_model::fingerprint::Fingerprint;
+
     use super::*;
 
     fn stream(key: &str, name: &str) -> StreamFacts {
@@ -189,7 +181,8 @@ mod tests {
             ..DeviceSeen::default()
         };
         let known = known(&seen);
-        assert_eq!(known.certificate, Some([0xab; 32]));
+        assert_eq!(known.certificate, seen.certificate);
+        assert!(known.certificate.is_some());
         let way = known.way.unwrap();
         assert!(way.encrypted && way.sign_in == SignIn::Digest);
     }

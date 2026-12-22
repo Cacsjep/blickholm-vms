@@ -105,6 +105,20 @@ pub const REMOVE: Action = Action {
     runs: Runs::AtOnce,
 };
 
+pub const TRUST: Action = Action {
+    name: "device.trust",
+    sentence: "Trusts a device anew: forgets the certificate and the way to sign in from the first \
+               contact, and remembers those of the next one. For a device that is refused because \
+               its certificate was renewed, it was replaced, or its encryption was turned off on \
+               purpose.",
+    inputs: &[],
+    gives: Gives::Thing(Kind::Device),
+    right: Right::Configure,
+    target: Target::One(Kind::Device),
+    effect: Effect::Changes,
+    runs: Runs::AtOnce,
+};
+
 #[derive(Deserialize)]
 struct Add {
     driver: String,
@@ -130,7 +144,8 @@ struct Set {
 pub(crate) fn register(config: &Config, catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
     catalogue.register(ADD, with(config, add))?;
     catalogue.register(SET, with(config, set))?;
-    catalogue.register(REMOVE, with(config, remove))
+    catalogue.register(REMOVE, with(config, remove))?;
+    catalogue.register(TRUST, with(config, trust))
 }
 
 async fn add(this: Config, order: Order<Add>) -> Result<Done, ApiError> {
@@ -275,6 +290,26 @@ async fn remove(this: Config, order: Order<bh_action::NoInputs>) -> Result<Done,
         .await?;
     }
     Ok(Done::nothing().changed(json(&tree.device), Json::Null))
+}
+
+async fn trust(this: Config, order: Order<bh_action::NoInputs>) -> Result<Done, ApiError> {
+    let id: DeviceId = order.id()?;
+    let (db, trial) = (this.db()?, order.trial);
+    let work = async move {
+        let tree = db.device(&id).await.map_err(|why| query_error(&why))?;
+        let before = tree.ok_or_else(|| not_found(&id))?.device;
+        let mut after = before.clone();
+        after.seen.certificate = None;
+        after.seen.way = None;
+        if !trial {
+            // It raises the revision, so the recording server connects again at once.
+            let saved = db.save_seen(&id, &after.seen, &[]).await;
+            saved.map_err(|why| query_error(&why))?;
+        }
+        Ok((before, after))
+    };
+    let (before, after) = this.change(work).await?;
+    Ok(Done::giving(&after)?.changed(json(&before), json(&after)))
 }
 
 /// The device, and whether a password was stored with it, but never which.

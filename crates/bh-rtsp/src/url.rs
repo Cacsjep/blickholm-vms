@@ -3,6 +3,8 @@
 use std::fmt;
 
 const SCHEME: &str = "rtsp://";
+/// Only in what a camera gives. How a stream is encrypted is a setting, so nobody types it.
+const SECURE_SCHEME: &str = "rtsps://";
 const USUAL_PORT: u16 = 554;
 const MAX_BYTES: usize = 2048;
 
@@ -40,7 +42,7 @@ impl std::error::Error for UrlError {}
 
 impl RtspUrl {
     pub fn parse(text: &str) -> Result<Self, UrlError> {
-        let rest = without_scheme(text.trim()).ok_or(UrlError::Scheme)?;
+        let rest = without(SCHEME, text.trim()).ok_or(UrlError::Scheme)?;
         let (authority, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
         if authority.contains('@') {
             return Err(UrlError::Login);
@@ -117,9 +119,14 @@ impl fmt::Debug for RtspUrl {
     }
 }
 
-fn without_scheme(text: &str) -> Option<&str> {
-    let (scheme, rest) = text.split_at_checked(SCHEME.len())?;
-    scheme.eq_ignore_ascii_case(SCHEME).then_some(rest)
+fn without<'a>(scheme: &str, text: &'a str) -> Option<&'a str> {
+    let (given, rest) = text.split_at_checked(scheme.len())?;
+    given.eq_ignore_ascii_case(scheme).then_some(rest)
+}
+
+fn split_scheme(text: &str) -> Option<(&'static str, &str)> {
+    let mut known = [SCHEME, SECURE_SCHEME].into_iter();
+    known.find_map(|scheme| Some((scheme, without(scheme, text)?)))
 }
 
 /// Nothing that would end the line of a request.
@@ -130,10 +137,10 @@ fn can_be_sent(text: &str) -> bool {
 /// A whole address a camera gave, for use in our requests; a login in it is left out. It is
 /// never connected to: every request goes over the connection that is open.
 pub(crate) fn given(text: &str) -> Option<String> {
-    let rest = without_scheme(text.trim())?;
+    let (scheme, rest) = split_scheme(text.trim())?;
     let (authority, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
     let host = authority.rsplit('@').next().unwrap_or_default();
-    let url = format!("{SCHEME}{host}{path}");
+    let url = format!("{scheme}{host}{path}");
     (!host.is_empty() && can_be_sent(&url)).then_some(url)
 }
 
@@ -144,7 +151,7 @@ pub(crate) fn resolve(base: &str, control: Option<&str>) -> Option<String> {
     if control.is_empty() || control == "*" {
         return Some(base.to_owned());
     }
-    if without_scheme(control).is_some() {
+    if split_scheme(control).is_some() {
         return given(control);
     }
     let url = format!(
@@ -182,6 +189,7 @@ mod tests {
         for (text, error) in [
             ("", UrlError::Scheme),
             ("http://192.0.2.20/", UrlError::Scheme),
+            ("rtsps://192.0.2.20/", UrlError::Scheme),
             ("rtsp:/\u{e4}\u{e4}", UrlError::Scheme),
             ("rtsp://", UrlError::Host),
             ("rtsp://[2001:db8::1]/", UrlError::Port),
@@ -208,6 +216,7 @@ mod tests {
                 Some("rtsp://u:p@192.0.2.20/b?c"),
                 Some("rtsp://192.0.2.20/b?c"),
             ),
+            (Some("RTSPS://192.0.2.20/b"), Some("rtsps://192.0.2.20/b")),
             (Some("a b"), None),
             (Some("rtsp://"), None),
         ] {

@@ -245,6 +245,8 @@ async fn a_host_that_is_none_is_not_asked() {
             host: host.to_owned(),
             port: None,
             login: None,
+            certificate: None,
+            encrypted: false,
             before: None,
         };
         let asked = timeout(Duration::from_secs(1), Camera::connect(&target));

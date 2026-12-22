@@ -5,6 +5,7 @@ use bh_driver::{Allowed, Setting, SettingValue};
 use bh_media::PictureSize;
 use bh_onvif::{Encoder, Options};
 
+use crate::choose::area;
 use crate::values::{range, setting};
 
 const CODEC: &str = "stream.codec";
@@ -23,7 +24,7 @@ fn codec_text(encoding: &str, codec: Option<impl ToString>) -> SettingValue {
 }
 
 /// The options for the codec an encoder is set to.
-fn options_of<'a>(encoder: &Encoder, options: &'a [Options]) -> Option<&'a Options> {
+pub(crate) fn options_of<'a>(encoder: &Encoder, options: &'a [Options]) -> Option<&'a Options> {
     let mut options = options.iter();
     options.find(|option| option.encoding == encoder.encoding)
 }
@@ -120,12 +121,11 @@ fn fit(encoder: &mut Encoder, option: &Options) {
         .size
         .is_none_or(|size| !option.sizes.contains(&size))
     {
-        let area = |size: &PictureSize| u64::from(size.width()) * u64::from(size.height());
         encoder.size = option
             .sizes
             .iter()
             .copied()
-            .max_by_key(area)
+            .max_by_key(|size| area(*size))
             .or(encoder.size);
     }
     let rate = encoder.rate.unwrap_or(25.0);

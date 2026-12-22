@@ -58,7 +58,7 @@ async function test(run, target) {
   const web = path.join(REPOSITORY, 'web');
   const data = path.join(run.folder, 'data');
   await mkdir(data);
-  const system = new System({ target, data, web, keep: run.keep, defer });
+  const system = new System({ folder: run.folder, target, data, web, keep: run.keep, defer });
   run.system = system;
   let program;
   await step('look for what is needed', async () => {
@@ -168,10 +168,23 @@ async function end(run, good, hasOwnShots) {
 
 function kept(run) {
   run.browser?.close();
-  console.log(`Kept because of --keep, end and delete it yourself:\n    folder ${run.folder}`);
-  for (const { what } of undo) console.log(`    ${what}`);
-  for (const { name, child } of [...run.system?.running ?? [], ...run.chrome ? [run.chrome] : []]) console.log(`    process ${child.pid}: ${name}`);
-  if (run.system?.ports.management) console.log(`    page https://127.0.0.1:${run.system.ports.management}/ (the password was never shown and is gone)`);
+  const { system, folder } = run;
+  const processes = [...system?.running ?? [], run.chrome].filter((one) => one && !one.ended);
+  // The port is chosen just before the container is made.
+  const container = system?.ports.postgres ? system.container : null;
+  console.log(`Kept because of --keep:\n    folder ${folder}`);
+  if (container) console.log(`    container ${container}`);
+  for (const { name, child } of processes) console.log(`    process ${child.pid}: ${name}`);
+  if (system?.ports.management) console.log(`    page https://127.0.0.1:${system.ports.management}/ (the password was never shown and is gone)`);
+  console.log(`To end all of it${process.platform === 'win32' ? ' (PowerShell)' : ''}:\n    ${endLine(processes.map(({ child }) => child.pid), container, folder)}`);
+}
+
+/** One line for the shell. The pause lets the programs let go of their files. */
+function endLine(pids, container, folder) {
+  const isWindows = process.platform === 'win32';
+  const end = isWindows ? `taskkill /T /F ${pids.map((pid) => `/PID ${pid}`).join(' ')}; Start-Sleep 2` : `kill ${pids.join(' ')}; sleep 2`;
+  const remove = isWindows ? `Remove-Item -Recurse -Force '${folder}'` : `rm -rf '${folder}'`;
+  return [pids.length && end, container && `docker rm --force --volumes ${container}`, remove].filter(Boolean).join('; ');
 }
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {

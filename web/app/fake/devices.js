@@ -14,6 +14,9 @@ export const deviceId = (number) => idOf(DEVICE + number);
 export const sensorId = (number) => idOf(SENSOR + number);
 
 export const refused = () => failure('driver.auth.wrong_password', 'The device refused the user viewer or the password.', { user: 'viewer', address: '192.0.2.99', device: 'Gate', step: 'sign_in' });
+const certificate = { address: '198.51.100.10', device: 'Back door', step: 'secure' };
+export const certificateChanged = () => failure('driver.tls.changed', 'The device shows another certificate than the one that is remembered.', certificate);
+export const encryptionLost = () => failure('driver.tls.lost', 'The device was reached over HTTPS before, and now is not.', { ...certificate, reason: 'connection refused' });
 const unreachable = (address) => failure('driver.net.unreachable', `Nothing answers at ${address}.`, { address, server: 'REC-01', device: address, step: 'find' });
 
 /** What a device tells although it works: one the page has a text for, and one of a newer service that it does not know. */

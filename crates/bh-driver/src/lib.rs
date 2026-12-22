@@ -14,9 +14,7 @@ mod translate;
 pub use contract::call::{
     Answer, At, CONNECT_LIMIT, Call, Report, STEP_LIMIT, Step, StepState, first_frame_limit,
 };
-pub use contract::connect::{
-    Certainty, CertificateHash, Connected, Known, Login, Probe, SignIn, Target, Way,
-};
+pub use contract::connect::{Certainty, Connected, Known, Login, Probe, SignIn, Target, Way};
 pub use contract::describe::{Description, Function, Health, Missing, Part, Sensor, StreamFacts};
 pub use contract::discover::{About, Found, HowFound, Search};
 pub use contract::optional::{

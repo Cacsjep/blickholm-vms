@@ -16,6 +16,10 @@ workspace = true
 bh-driver = { workspace = true }
 bh-log = { workspace = true }
 bh-media = { workspace = true }
+# The fingerprint a camera is remembered by.
+bh-model = { workspace = true }
+# HTTPS.
+bh-tls = { workspace = true }
 # SHA-1 for the ONVIF token, which demands it, and random numbers.
 ring = { workspace = true }
 roxmltree = { workspace = true }

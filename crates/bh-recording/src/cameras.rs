@@ -11,12 +11,14 @@ mod setup;
 mod storages;
 
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bh_driver::{At, Device as Connected, Step};
 use bh_model::change::AppliedState;
-use bh_model::device::Sensor;
+use bh_model::device::{Device, Sensor};
 use bh_model::error::ApiError;
+use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{Kind, SensorId};
 use bh_model::rule::Rule;
 use bh_model::stream::Stream;
@@ -57,6 +59,9 @@ struct Lines {
     devices: BTreeMap<String, Line>,
     /// The cameras in the pipeline, with their devices.
     cameras: BTreeMap<String, (SensorId, String)>,
+    /// What a device at this address showed first, by the id of the device, until the
+    /// configuration names a certificate for it. Not kept on the disk.
+    certificates: BTreeMap<String, (Ipv4Addr, Fingerprint)>,
     /// The service stops: nothing begins any more.
     is_ended: bool,
 }
@@ -172,6 +177,12 @@ impl Cameras {
             return;
         }
         lines.devices.retain(|id, _| world.devices.contains_key(id));
+        // What the management server says counts from then on, also when it takes it back
+        // because a person confirmed another certificate.
+        lines.certificates.retain(|id, (address, _)| {
+            let device = world.devices.get(id);
+            device.is_some_and(|one| one.address == *address && one.seen.certificate.is_none())
+        });
         for (id, device) in &world.devices {
             let access = Access::of(device, world.passwords.get(id));
             let revision = world.since(Kind::Device, id).0;
@@ -206,6 +217,28 @@ impl Cameras {
                 _task: task,
             };
             lines.devices.insert(id.clone(), line);
+        }
+    }
+
+    /// The certificate a device has to show: that of the configuration, or the first one seen.
+    fn expected(&self, device: &Device) -> Option<Fingerprint> {
+        let first = || {
+            let lines = lock(&self.0.lines);
+            let (address, first) = lines.certificates.get(device.id.as_str())?;
+            (*address == device.address).then(|| first.clone())
+        };
+        device.seen.certificate.clone().or_else(first)
+    }
+
+    fn remember(&self, asked: &Device, shown: &Fingerprint) {
+        let world = lock(&self.0.world);
+        let device = world.devices.get(asked.id.as_str());
+        // The configuration may have changed since the device was asked.
+        if device.is_some_and(|one| one.address == asked.address && one.seen.certificate.is_none())
+        {
+            let id = asked.id.as_str().to_owned();
+            let first = (asked.address, shown.clone());
+            lock(&self.0.lines).certificates.entry(id).or_insert(first);
         }
     }
 

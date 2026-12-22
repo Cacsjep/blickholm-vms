@@ -95,6 +95,7 @@ async fn connect(at: &At, target: &Target) -> Result<Connected, DriverError> {
     let known = Known::default();
     let connected = OnvifDriver.connect(call(at), target, &known).await?;
     println!("way: {:?}", connected.way);
+    println!("certificate: {:?}", connected.certificate);
     println!("warnings: {:?}", connected.warnings);
     Ok(connected)
 }
@@ -149,6 +150,46 @@ async fn what_it_is_and_every_stream() {
                 session.start_facts(),
             );
             assert_eq!(*counter.ended.lock().unwrap(), None);
+        }
+    }
+}
+
+/// The port of the variable counts only when it is one for HTTPS: without one, 443 is tried.
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn over_https() {
+    let Some((at, mut target)) = camera() else {
+        return;
+    };
+    if matches!(target.port, None | Some(80)) {
+        target.port = Some(443);
+    }
+    let connected = match connect(&at, &target).await {
+        Ok(connected) => connected,
+        Err(error) => panic!(
+            "no HTTPS: {error} ({:?}, {})",
+            error.fault(),
+            error.detail()
+        ),
+    };
+    assert!(connected.way.encrypted, "it was reached without TLS");
+    let description = connected.device.describe(call(&at)).await.unwrap();
+    println!("{:?} {:?}", description.maker, description.model);
+    // The second time it has to show the same one.
+    let known = Known {
+        certificate: connected.certificate,
+        way: Some(connected.way),
+    };
+    let again = OnvifDriver.connect(call(&at), &target, &known);
+    println!("again: {:?}", again.await.unwrap().way);
+    // Without a port it finds HTTPS by itself.
+    target.port = None;
+    let found = connect(&at, &target).await.unwrap();
+    assert_eq!(found.certificate, known.certificate);
+    if let Some(events) = found.device.events() {
+        let watching = events.watch(call(&at), &[], &Printed);
+        if let Ok(ended) = timeout(Duration::from_secs(5), watching).await {
+            ended.unwrap();
         }
     }
 }

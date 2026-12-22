@@ -32,6 +32,7 @@ const BEFORE = {
     const cameras = devices.length === 1 ? things.sensorsOf(devices[0].id) : [];
     return sure('device.remove', devices, cameras.length ? 'cameras' : '', { cameras: named(cameras) });
   },
+  'device.trust': (devices) => sure('device.trust', devices, devices.some(({ state }) => state?.error?.code === 'driver.tls.lost') ? 'lost' : ''),
   'rule.remove': (rules) => sure('rule.remove', rules),
   'storage.set': (storages, state, given) => sure('storage.set', storages, storages.some((storage) => keepsLess(storage, given)) ? 'less' : ''),
 };

@@ -75,7 +75,7 @@ impl Connector {
             .connect(unused_name(), tcp)
             .await;
         match (connected, check.shown(), trust) {
-            (Ok(stream), Some(shown), _) => Ok((TlsStream::new(stream.into()), shown.clone())),
+            (Ok(stream), Some(shown), _) => Ok((TlsStream::new(stream), shown.clone())),
             (Ok(_), None, _) => Err(TlsError::Handshake {
                 source: io::Error::other("the server showed no certificate"),
             }),

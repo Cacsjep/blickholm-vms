@@ -1,16 +1,17 @@
 //! The little of HTTP/1.1 that a question to a camera needs: one POST over a connection of its
-//! own, and its answer, with an upper end for everything. Without encryption.
+//! own, and its answer, with an upper end for everything. Over TLS when the camera is reached so.
 
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use bh_driver::{CONNECT_LIMIT, Fault, connect_fault, io_fault};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use bh_tls::{DeviceTlsError, connect_device};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, lookup_host};
 use tokio::time::timeout;
 
-use crate::address::{Place, bracketed};
+use crate::address::{Door, Place, bracketed};
 use crate::guard::MAX_ANSWER;
 
 const MAX_HEAD: usize = 32 * 1024;
@@ -41,24 +42,66 @@ impl From<io::Error> for HttpError {
     }
 }
 
-/// `limit` is for everything after the connection is open, however slowly the answer drips.
+/// `limit` is for everything after the connection is open, however slowly the answer drips. A
+/// camera reached over TLS gets nothing before it has shown the certificate we know.
 pub(crate) async fn post(
     host: &str,
+    door: &Door,
     place: &Place,
     request: &[u8],
     asked: &str,
     limit: Duration,
 ) -> Result<Reply, Fault> {
-    let port = place.port;
-    let late = || io::Error::from(io::ErrorKind::TimedOut);
-    let mut stream = timeout(CONNECT_LIMIT, open(host, port))
-        .await
-        .unwrap_or_else(|_| Err(connect_fault(&late(), port, CONNECT_LIMIT)))?;
+    let mut stream = open(host, place.port, CONNECT_LIMIT).await?;
+    let Some(certificate) = door.certificate() else {
+        return exchange(&mut stream, request, asked, limit).await;
+    };
+    let encrypted = connect_device(stream, host, Some(certificate), CONNECT_LIMIT).await;
+    let (mut stream, _) = encrypted.map_err(|error| tls_fault(error, place.port, true))?;
+    exchange(&mut stream, request, asked, limit).await
+}
+
+/// `was_encrypted`: it spoke TLS before, so that it does not now is a loss.
+pub(crate) fn tls_fault(error: DeviceTlsError, port: u16, was_encrypted: bool) -> Fault {
+    let not_tls = || format!("what answers on port {port} is not TLS");
+    match error {
+        DeviceTlsError::TimedOut { limit } => Fault::TimeoutTls {
+            asked: format!("TLS on port {port}"),
+            seconds: u32::try_from(limit.as_secs()).unwrap_or(u32::MAX),
+        },
+        DeviceTlsError::NotTls if was_encrypted => Fault::TlsLost {
+            reason: Some(not_tls()),
+        },
+        DeviceTlsError::NotTls => Fault::ProtocolOther {
+            wanted: "HTTPS".to_owned(),
+            found: not_tls(),
+        },
+        DeviceTlsError::Refused { said } => Fault::TlsLost { reason: Some(said) },
+        DeviceTlsError::OtherCertificate { expected, shown } => {
+            Fault::TlsChanged { expected, shown }
+        }
+        DeviceTlsError::TooOld { said } => Fault::TlsTooOld {
+            offered: vec![said],
+        },
+        DeviceTlsError::Failed { said } => Fault::TlsRefused { reason: Some(said) },
+    }
+}
+
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    request: &[u8],
+    asked: &str,
+    limit: Duration,
+) -> Result<Reply, Fault> {
     let answered = timeout(limit, async {
         // A device that refuses may close before it has read everything, so a failed write
         // counts only when there is no answer either.
-        let written = stream.write_all(request).await;
-        match (reply(&mut stream).await, written) {
+        let written = async {
+            stream.write_all(request).await?;
+            stream.flush().await
+        };
+        let written = written.await;
+        match (reply(stream).await, written) {
             (Err(HttpError::Io(_)), Err(error)) => Err(HttpError::Io(error)),
             (answered, _) => answered,
         }
@@ -74,7 +117,17 @@ pub(crate) async fn post(
     })
 }
 
-async fn open(host: &str, port: u16) -> Result<TcpStream, Fault> {
+pub(crate) async fn open(host: &str, port: u16, limit: Duration) -> Result<TcpStream, Fault> {
+    timeout(limit, connect(host, port, limit))
+        .await
+        .unwrap_or_else(|_| Err(connect_fault(&late(), port, limit)))
+}
+
+fn late() -> io::Error {
+    io::Error::from(io::ErrorKind::TimedOut)
+}
+
+async fn connect(host: &str, port: u16, limit: Duration) -> Result<TcpStream, Fault> {
     let unknown = || Fault::NetNameUnknown {
         name: host.to_owned(),
     };
@@ -87,7 +140,7 @@ async fn open(host: &str, port: u16) -> Result<TcpStream, Fault> {
     let address = found.first().ok_or_else(unknown)?;
     let stream = TcpStream::connect(address)
         .await
-        .map_err(|error| connect_fault(&error, port, CONNECT_LIMIT))?;
+        .map_err(|error| connect_fault(&error, port, limit))?;
     // A question is written whole; waiting to fill a packet only delays it.
     let _ = stream.set_nodelay(true);
     Ok(stream)
@@ -228,7 +281,12 @@ impl<R: AsyncRead + Unpin> Input<'_, R> {
         self.waiting.drain(..self.at.min(self.waiting.len()));
         self.at = 0;
         let mut piece = [0_u8; 8192];
-        let count = self.stream.read(&mut piece).await?;
+        let count = match self.stream.read(&mut piece).await {
+            // Many devices end TLS without saying so. That an answer is whole shows by its
+            // length, or by its XML.
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => 0,
+            count => count?,
+        };
         self.waiting
             .extend_from_slice(piece.get(..count).unwrap_or_default());
         Ok(count > 0)

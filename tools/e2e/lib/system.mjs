@@ -1,14 +1,13 @@
 // The real services on this computer: a throwaway Postgres in Docker, the management server, the
 // recording server, and bh-ctl to talk to them.
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exec, ended, freePort, mustRun, output, start, stop } from './processes.mjs';
 import { Failure, until } from './wait.mjs';
 
 const IMAGE = 'postgres:16-alpine';
-const CONTAINER = 'bh-e2e-pg';
-/** Marks the container as ours, so that no other one of this name is ever removed. */
+/** Marks a container as ours, with the folder of its run as the value: no other one is ever removed. */
 const LABEL = 'bh-e2e';
 const DATABASE = { name: 'blickholm', user: 'postgres', password: 'test' };
 /** The exit code of bh-ctl when no service answers. */
@@ -29,14 +28,19 @@ const samePath = (a, b) => path.relative(a, b) === '';
 export class System {
   running = [];
   ports = {};
+  /** The name of the Postgres container: that of the run's folder is in it, so that each run has its own. */
+  container;
+  #folder;
   #target;
   #data;
   #web;
   #keep;
   #defer;
 
-  /** `target`: the build folder. `defer(what, work)`: `work` runs at the end. */
-  constructor({ target, data, web, keep, defer }) {
+  /** `folder`: that of the run, `bh-e2e-<letters>`. `target`: the build folder. `defer(what, work)`: `work` runs at the end. */
+  constructor({ folder, target, data, web, keep, defer }) {
+    this.#folder = folder;
+    this.container = path.basename(folder).replace('bh-e2e-', 'bh-e2e-pg-');
     this.#target = target;
     this.#data = data;
     this.#web = web;
@@ -60,7 +64,7 @@ export class System {
     for (const service of ['management', 'recording']) {
       const { code, stderr } = await this.#ctl(service, 'status');
       if (code === null) throw new Failure('bh-ctl to run', stderr);
-      if (code !== NO_ANSWER) throw new Failure(`no ${service} server to run on this computer`, 'one answers', 'Stop it for the time of the test. One that an earlier run with --keep left is ended by its process number.');
+      if (code !== NO_ANSWER) throw new Failure(`no ${service} server to run on this computer`, 'one answers', 'Stop it for the time of the test. One that an earlier run with --keep left is ended with the line that run printed.');
     }
     const docker = await exec('docker', ['version', '--format', '{{.Server.Version}}']);
     if (docker.code !== 0) {
@@ -69,20 +73,20 @@ export class System {
   }
 
   async startPostgres() {
-    await this.#removeOldContainer();
+    await this.#removeOldContainers();
     if ((await exec('docker', ['image', 'inspect', IMAGE])).code !== 0) console.log(`    the image ${IMAGE} is loaded first, and stays in Docker afterwards`);
     const port = await freePort();
     this.ports.postgres = port;
-    this.#defer(`the container ${CONTAINER}`, async () => {
-      const { code, stderr } = await removeContainer({ cleaning: true });
+    this.#defer(`the container ${this.container}`, async () => {
+      const { code, stderr } = await removeContainer(this.container, { cleaning: true });
       if (code !== 0 && !/no such container/i.test(stderr)) throw new Error(stderr);
     });
-    const made = await exec('docker', ['run', '--detach', '--name', CONTAINER, '--label', LABEL, '--publish', `127.0.0.1:${port}:5432`,
+    const made = await exec('docker', ['run', '--detach', '--name', this.container, '--label', `${LABEL}=${this.#folder}`, '--publish', `127.0.0.1:${port}:5432`,
       '--env', `POSTGRES_PASSWORD=${DATABASE.password}`, '--env', `POSTGRES_DB=${DATABASE.name}`, IMAGE], { limit: 300_000 });
     if (made.code !== 0) throw new Failure('the Postgres container to start', made.stderr);
     // Over TCP: while the image sets itself up, its Postgres answers on the Unix socket only.
     await until('Postgres to be ready', 60_000, async () => {
-      const { code, stdout, stderr } = await exec('docker', ['exec', CONTAINER, 'pg_isready', '--host', '127.0.0.1', '--username', DATABASE.user]);
+      const { code, stdout, stderr } = await exec('docker', ['exec', this.container, 'pg_isready', '--host', '127.0.0.1', '--username', DATABASE.user]);
       if (code !== 0) throw new Error(stdout.trim() || stderr);
     });
   }
@@ -187,14 +191,20 @@ export class System {
     return path.join(this.#target, 'debug', isWindows ? `${name}.exe` : name);
   }
 
-  /** One that a run that was killed or kept has left. */
-  async #removeOldContainer() {
-    const { code, stdout } = await exec('docker', ['container', 'inspect', '--format', '{{json .Config.Labels}}', CONTAINER]);
-    if (code !== 0) return;
-    if (!(LABEL in (JSON.parse(stdout) ?? {}))) throw new Failure(`the container name ${CONTAINER} to be free`, 'a container that this test did not make', 'Rename or remove it.');
-    const removed = await removeContainer();
-    if (removed.code !== 0) throw new Failure(`the old container ${CONTAINER} to be removed`, removed.stderr);
+  /**
+   * Those of runs that were killed, or kept until somebody deleted their folder. A kept system still has its folder.
+   * Docker may also hold containers of another system or user, whose folders cannot be seen from here: they stay.
+   */
+  async #removeOldContainers() {
+    const listed = await exec('docker', ['ps', '--all', '--filter', `label=${LABEL}`, '--format', `{{.Names}}\t{{.Label "${LABEL}"}}`]);
+    if (listed.code !== 0) throw new Failure('Docker to list the containers of earlier runs', listed.stderr);
+    for (const line of listed.stdout.split(/\r?\n/)) {
+      const [name, folder] = line.split('\t');
+      if (!folder || !samePath(path.dirname(folder), path.dirname(this.#folder)) || existsSync(folder)) continue;
+      const removed = await removeContainer(name);
+      if (removed.code !== 0) throw new Failure(`the old container ${name} to be removed`, removed.stderr);
+    }
   }
 }
 
-const removeContainer = (options) => exec('docker', ['rm', '--force', '--volumes', CONTAINER], options);
+const removeContainer = (name, options) => exec('docker', ['rm', '--force', '--volumes', name], options);

@@ -82,7 +82,7 @@ impl Camera {
         };
         let created = self.create(&filter).await?;
         let own_port = self.places().and_then(|places| places.own_port);
-        let reference = events::reference(&created, self.port(), own_port).ok_or_else(|| {
+        let reference = events::reference(&created, self.door(), own_port).ok_or_else(|| {
             Failure::new(Fault::AnswerNotUnderstood {
                 asked: "CreatePullPointSubscription".to_owned(),
                 answer: "the address of the subscription is none".to_owned(),

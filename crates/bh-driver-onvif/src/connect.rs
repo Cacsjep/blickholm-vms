@@ -13,14 +13,16 @@ use crate::errors::{error, is_sign_in, step_of, within};
 
 /// Key frames further apart than this are worth a warning.
 const FAR_SECONDS: f32 = 4.0;
-const NO_TLS: &str = "HTTPS is not spoken by the ONVIF driver yet";
+const OPEN_VIDEO: &str = "a stream is encrypted only when its transport is set so";
 
-fn target(call: Call<'_>, target: &Target, before: Option<SignIn>) -> bh_onvif::Target {
+fn target(call: Call<'_>, target: &Target, known: &Known) -> bh_onvif::Target {
     bh_onvif::Target {
         host: call.at.address.clone(),
         port: target.port,
         login: target.login.clone(),
-        before,
+        certificate: known.certificate.clone(),
+        encrypted: known.way.is_some_and(|way| way.encrypted),
+        before: known.way.map(|way| way.sign_in),
     }
 }
 
@@ -32,7 +34,7 @@ fn failed(failure: Failure, call: Call<'_>) -> DriverError {
 
 pub(crate) async fn probe(call: Call<'_>, asked: &Target) -> Result<Probe, DriverError> {
     call.report.step(Step::Identify, StepState::Running);
-    let target = target(call, asked, None);
+    let target = target(call, asked, &Known::default());
     let looking = async {
         let camera = Camera::connect(&target).await;
         camera.map_err(|failure| failed(failure, call))
@@ -75,6 +77,7 @@ fn judge(error: DriverError) -> Result<Probe, DriverError> {
         | Fault::NetNameUnknown { .. }
         | Fault::NetLost { .. }
         | Fault::TimeoutConnect { .. }
+        | Fault::TimeoutTls { .. }
         | Fault::TimeoutRead { .. }
         | Fault::TimeoutSignIn { .. }
         | Fault::Internal { .. } => Err(error),
@@ -91,14 +94,7 @@ pub(crate) async fn connect(
     known: &Known,
 ) -> Result<Connected, DriverError> {
     call.report.step(Step::Find, StepState::Running);
-    // Asked before anything is sent: whoever stands in between would get the login.
-    if known.certificate.is_some() || known.way.is_some_and(|way| way.encrypted) {
-        let fault = Fault::TlsRefused {
-            reason: Some(NO_TLS.to_owned()),
-        };
-        return Err(DriverError::new(fault, Step::Secure, call.at));
-    }
-    let target = target(call, asked, known.way.map(|way| way.sign_in));
+    let target = target(call, asked, known);
     let signing_in = async {
         let camera = Camera::connect(&target).await?;
         let device = OnvifDevice::open(camera.clone(), target.login.clone()).await?;
@@ -107,30 +103,36 @@ pub(crate) async fn connect(
     let signing_in = async { signing_in.await.map_err(|failure| failed(failure, call)) };
     let (camera, device) = within(call, "signing in", Step::SignIn, signing_in).await?;
     let way = Way {
-        encrypted: false,
+        encrypted: camera.certificate().is_some(),
         sign_in: camera.sign_in(),
     };
     let done = |step, found| call.report.step(step, StepState::Done(found));
     done(Step::Find, vec![("address", call.at.address.clone())]);
-    done(Step::Secure, vec![("encrypted", "no".to_owned())]);
+    let encrypted = if way.encrypted { "yes" } else { "no" };
+    done(Step::Secure, vec![("encrypted", encrypted.to_owned())]);
     done(Step::Identify, vec![("protocol", "ONVIF".to_owned())]);
     done(Step::SignIn, vec![("sign_in", way.sign_in.to_string())]);
-    let warnings = warnings(way.sign_in, asked.login.as_ref(), &device.layout().profiles);
+    let warnings = warnings(&camera, asked.login.as_ref(), &device.layout().profiles);
     Ok(Connected {
         device: Arc::new(device),
         way,
-        certificate: None,
+        certificate: camera.certificate().cloned(),
         warnings,
     })
 }
 
-fn warnings(sign_in: SignIn, login: Option<&Login>, profiles: &[Profile]) -> Vec<Warning> {
-    let reason = || NO_TLS.to_owned();
-    let mut warnings = vec![
-        Warning::OpenControl { reason: reason() },
-        Warning::OpenVideo { reason: reason() },
-    ];
-    if let (SignIn::Basic, Some(login)) = (sign_in, login) {
+fn warnings(camera: &Camera, login: Option<&Login>, profiles: &[Profile]) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    if let Some(why) = camera.open_because() {
+        warnings.push(Warning::OpenControl {
+            reason: why.to_owned(),
+        });
+    }
+    warnings.push(Warning::OpenVideo {
+        reason: OPEN_VIDEO.to_owned(),
+    });
+    if let (Some(_), SignIn::Basic, Some(login)) = (camera.open_because(), camera.sign_in(), login)
+    {
         warnings.push(Warning::OpenPassword {
             user: login.user.clone(),
         });

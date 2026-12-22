@@ -42,7 +42,12 @@ pub(crate) fn step_of(fault: &Fault) -> Step {
         | Fault::NetPortClosed { .. }
         | Fault::NetLost { .. }
         | Fault::TimeoutConnect { .. } => Step::Find,
-        Fault::TlsRequired | Fault::TlsRefused { .. } => Step::Secure,
+        Fault::TimeoutTls { .. }
+        | Fault::TlsRequired
+        | Fault::TlsTooOld { .. }
+        | Fault::TlsChanged { .. }
+        | Fault::TlsLost { .. }
+        | Fault::TlsRefused { .. } => Step::Secure,
         Fault::ProtocolOther { .. } | Fault::ProtocolOff { .. } => Step::Identify,
         Fault::TimeoutSignIn { .. } => Step::SignIn,
         fault if is_sign_in(fault) => Step::SignIn,

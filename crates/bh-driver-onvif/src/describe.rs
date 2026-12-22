@@ -7,10 +7,8 @@ use bh_onvif::{Camera, Failure, Profile, Service, USER};
 
 use crate::device::{Layout, OnvifDevice};
 use crate::errors::{error, optional};
+use crate::own::OURS;
 use crate::{keys, parts, ptz, relays};
-
-/// How `bh-onvif` begins the names of the profiles it makes.
-pub(crate) const OURS: &str = "Blickholm ";
 
 pub(crate) async fn describe(
     device: &OnvifDevice,

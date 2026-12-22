@@ -4,16 +4,19 @@
 mod serve;
 
 use std::io;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bh_driver::{DigestSession, Login, offers};
+use bh_model::fingerprint::Fingerprint;
 use bh_rtp::base64;
 use bh_rtp::testing::{H264_PPS, h264_sps};
-use tokio::net::TcpListener;
+use bh_tls::{Acceptor, Identity};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::task::{JoinHandle, JoinSet};
 
-use serve::{Tunnels, serve};
+use serve::{Line, Tunnels, serve};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pause {
@@ -113,6 +116,8 @@ struct Model {
     script: Script,
     login: Login,
     pictures: Option<Arc<dyn Pictures>>,
+    /// It speaks TLS only.
+    tls: Option<Acceptor>,
 }
 
 const MORE_TRACKS: &str = "m=audio 0 RTP/AVP 0\r\na=control:track=2\r\n\
@@ -131,6 +136,7 @@ const MAX_SEEN: usize = 10_000;
 
 pub struct Camera {
     pub port: u16,
+    certificate: Option<Fingerprint>,
     seen: Seen,
     task: JoinHandle<()>,
 }
@@ -147,8 +153,28 @@ impl Camera {
             script,
             login: login(),
             pictures: None,
+            tls: None,
         };
         Self::listen(0, model).await.unwrap()
+    }
+
+    /// The same inside TLS, with a certificate of its own.
+    pub async fn secure(script: Script) -> Self {
+        let identity = identity();
+        let model = Model {
+            script,
+            login: login(),
+            pictures: None,
+            tls: Some(Acceptor::new(&identity).unwrap()),
+        };
+        let mut camera = Self::listen(0, model).await.unwrap();
+        camera.certificate = Some(identity.fingerprint().clone());
+        camera
+    }
+
+    /// Of one that speaks TLS.
+    pub fn certificate(&self) -> Option<&Fingerprint> {
+        self.certificate.as_ref()
     }
 
     /// `port` 0 is any free one.
@@ -157,6 +183,7 @@ impl Camera {
             script,
             login: own.login,
             pictures: Some(own.pictures),
+            tls: None,
         };
         Self::listen(port, model).await
     }
@@ -172,7 +199,7 @@ impl Camera {
             let tunnels = Tunnels::default();
             while let Ok((stream, _)) = listener.accept().await {
                 while connections.try_join_next().is_some() {}
-                connections.spawn(serve(
+                connections.spawn(take(
                     stream,
                     Arc::clone(&model),
                     Arc::clone(&log),
@@ -180,7 +207,12 @@ impl Camera {
                 ));
             }
         });
-        Ok(Self { port, seen, task })
+        Ok(Self {
+            port,
+            certificate: None,
+            seen,
+            task,
+        })
     }
 
     /// The methods asked for, and `RR`, `PLI` or `HOLE` (an empty one) for a packet.
@@ -194,6 +226,39 @@ impl Camera {
     pub fn count(&self, method: &str) -> usize {
         self.methods().iter().filter(|name| *name == method).count()
     }
+}
+
+/// Makes the handshake, if there is one, and serves.
+async fn take(
+    stream: TcpStream,
+    model: Arc<Model>,
+    seen: Seen,
+    tunnels: Tunnels,
+) -> io::Result<()> {
+    let line: Line = match &model.tls {
+        Some(acceptor) => {
+            let accepted = acceptor.accept(stream).await;
+            Box::new(
+                accepted
+                    .map_err(|error| io::Error::other(error.to_string()))?
+                    .0,
+            )
+        }
+        None => Box::new(stream),
+    };
+    serve(line, model, seen, tunnels).await
+}
+
+/// A new one. `bh-tls` makes it as files, so it needs a folder for a moment.
+fn identity() -> Identity {
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let name = format!("bh-fake-camera-{}-{number}", std::process::id());
+    let folder = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let made = bh_tls::load_or_create(&folder, &["camera.example".to_owned()]);
+    std::fs::remove_dir_all(&folder).unwrap();
+    made.unwrap()
 }
 
 fn header<'a>(text: &'a str, name: &str) -> Option<&'a str> {

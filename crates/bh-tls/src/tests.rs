@@ -16,13 +16,13 @@ use crate::{
     Acceptor, Connector, Identity, PEER_PROTOCOL, TlsError, TlsStream, Trust, client, make, server,
 };
 
-fn identity(name: &str) -> Identity {
+pub(crate) fn identity(name: &str) -> Identity {
     let pair = make::self_signed(&[name.to_owned()], 0, 60).unwrap();
     pair.identity().unwrap()
 }
 
 /// The certificate of `shown` with the key of somebody else.
-fn stolen(shown: &Identity) -> Arc<CertifiedKey> {
+pub(crate) fn stolen(shown: &Identity) -> Arc<CertifiedKey> {
     let thief = identity("thief.example");
     Arc::new(CertifiedKey::new(
         shown.certified().cert.clone(),
@@ -50,14 +50,14 @@ impl ResolvesClientCert for Store {
 }
 
 /// The client's and the server's end of one TCP connection.
-async fn sockets() -> (TcpStream, TcpStream) {
+pub(crate) async fn sockets() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (client, accepted) = tokio::join!(TcpStream::connect(address), listener.accept());
     (client.unwrap(), accepted.unwrap().0)
 }
 
-async fn say(from: &mut TlsStream, to: &mut TlsStream, text: &str) {
+pub(crate) async fn say(from: &mut TlsStream, to: &mut TlsStream, text: &str) {
     from.write_all(text.as_bytes()).await.unwrap();
     from.flush().await.unwrap();
     let mut heard = vec![0; text.len()];

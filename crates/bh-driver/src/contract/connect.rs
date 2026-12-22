@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use bh_model::fingerprint::Fingerprint;
+
 use super::Device;
 use crate::fault::Warning;
 
@@ -42,15 +44,14 @@ pub enum Certainty {
     Exact,
 }
 
-/// SHA-256 of the device's certificate.
-pub type CertificateHash = [u8; 32];
-
 /// What is remembered from the last time. Empty for a new device.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Known {
-    /// Another certificate is `Fault::TlsChanged`.
-    pub certificate: Option<CertificateHash>,
-    /// A weaker way to sign in than this is `Fault::AuthWeaker`.
+    /// Another certificate is `Fault::TlsChanged`, none at all `Fault::TlsLost`: a device known by
+    /// its certificate is never asked without encryption.
+    pub certificate: Option<Fingerprint>,
+    /// A weaker way to sign in than this is `Fault::AuthWeaker`. One that was encrypted is not
+    /// left for an open one: `Fault::TlsLost`.
     pub way: Option<Way>,
 }
 
@@ -76,6 +77,7 @@ impl fmt::Display for SignIn {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Way {
+    /// The connection for questions and settings. A stream says its own way: `Running::transport`.
     pub encrypted: bool,
     pub sign_in: SignIn,
 }
@@ -90,7 +92,7 @@ impl Way {
 pub struct Connected {
     pub device: Arc<dyn Device>,
     pub way: Way,
-    /// To be remembered. `None` without encryption.
-    pub certificate: Option<CertificateHash>,
+    /// The one the device showed, to be remembered. `None` without encryption.
+    pub certificate: Option<Fingerprint>,
     pub warnings: Vec<Warning>,
 }

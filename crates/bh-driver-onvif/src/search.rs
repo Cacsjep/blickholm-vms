@@ -144,7 +144,8 @@ fn read(answer: &[u8], from: IpAddr) -> Vec<Found> {
     matches.take(8).filter_map(device).collect()
 }
 
-/// The port of its service over HTTP. An address with the sender's host comes first.
+/// The port of its service over HTTP. An address with the sender's host comes first. `None` for
+/// the usual one: the camera is then asked over HTTPS first.
 fn port(addresses: &str, from: IpAddr) -> Option<u16> {
     let ports: Vec<(bool, u16)> = addresses
         .split_whitespace()
@@ -158,7 +159,8 @@ fn port(addresses: &str, from: IpAddr) -> Option<u16> {
         })
         .collect();
     let of_sender = ports.iter().find(|(is_sender, _)| *is_sender);
-    of_sender.or(ports.first()).map(|(_, port)| *port)
+    let (_, port) = of_sender.or(ports.first())?;
+    (*port != 80).then_some(*port)
 }
 
 #[cfg(test)]
@@ -200,8 +202,8 @@ mod tests {
     }
 
     #[test]
-    fn the_port_is_that_of_http() {
-        assert_eq!(port("http://192.0.2.7/x", SENDER), Some(80));
+    fn the_port_is_that_of_http_unless_it_is_the_usual_one() {
+        assert_eq!(port("http://192.0.2.7/x", SENDER), None);
         assert_eq!(
             port("https://192.0.2.7/x http://[2001:db8::1]:81/", SENDER),
             None

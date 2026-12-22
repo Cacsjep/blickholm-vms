@@ -7,9 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bh_driver::{ClockReading, DigestSession, Fault, Login, STEP_LIMIT, SignIn};
 use bh_media::UtcMicros;
+use bh_model::fingerprint::Fingerprint;
 
-use crate::address::Place;
+use crate::address::{Door, Lock, Place};
 use crate::device::{self, DEVICE_PATH, Information, Places, Scopes};
+use crate::door::{self, Look};
 use crate::fault::Failure;
 use crate::http;
 use crate::judge::{Verdict, judge, late_sign_in, no_onvif};
@@ -27,11 +29,23 @@ const MAX_TRIES: usize = 4;
 pub struct Target {
     /// Name or IP address, without a port.
     pub host: String,
-    /// `None`: 80.
+    /// `None`: HTTPS on 443, else HTTP on 80. Another port is asked for TLS first, and only 80 is
+    /// taken for HTTP at once.
     pub port: Option<u16>,
     pub login: Option<Login>,
+    /// The certificate of the last time. Another one now is `Fault::TlsChanged`.
+    pub certificate: Option<Fingerprint>,
+    /// It was reached over HTTPS the last time. Then, or with a `certificate`, it is never asked
+    /// over HTTP: without TLS it is `Fault::TlsLost`, and nothing is sent.
+    pub encrypted: bool,
     /// The way of the last time. A weaker one now is `Fault::AuthWeaker`, and nothing is sent.
     pub before: Option<SignIn>,
+}
+
+impl Target {
+    pub(crate) fn was_encrypted(&self) -> bool {
+        self.encrypted || self.certificate.is_some()
+    }
 }
 
 /// A signed-in camera. Clones share the sign-in. Each question has a connection of its own, so
@@ -41,6 +55,7 @@ pub struct Camera(Arc<Inner>);
 
 struct Inner {
     target: Target,
+    door: Door,
     signing: Mutex<Signing>,
     places: OnceLock<Places>,
     /// The older media service is used for everything.
@@ -55,8 +70,8 @@ impl fmt::Debug for Camera {
 }
 
 impl Camera {
-    /// Signs in: reads the clock without a login, asks without one which way the camera offers,
-    /// and only then sends the password in the strongest of them.
+    /// Signs in: over HTTPS if the camera has it, reads the clock without a login, asks without
+    /// one which way the camera offers, and only then sends the password in the strongest of them.
     pub async fn connect(target: &Target) -> Result<Self, Failure> {
         let host = &target.host;
         if host.is_empty()
@@ -66,14 +81,25 @@ impl Camera {
         {
             return Err(Failure::new(Fault::NetNameUnknown { name: host.clone() }));
         }
-        let camera = Self(Arc::new(Inner {
-            target: target.clone(),
-            signing: Mutex::new(Signing::new()),
-            places: OnceLock::new(),
-            media1: AtomicBool::new(false),
-            information: OnceLock::new(),
-        }));
-        let offset = camera.read_offset().await.map_err(no_onvif)?;
+        let Look { door, problem } = door::find(target).await?;
+        let mut problem = problem.map(Failure::new);
+        let mut camera = Self::at(target, door);
+        let mut offset = camera.read_offset().await.map_err(no_onvif);
+        // Some have only their web page behind HTTPS. No login was sent so far.
+        if let Err(failure) = &offset
+            && let Some(door) = door::instead(target, &camera.0.door, &failure.fault)
+        {
+            problem = offset.err();
+            camera = Self::at(target, door);
+            offset = camera.read_offset().await.map_err(no_onvif);
+        }
+        let offset = match (offset, problem) {
+            // The second way leads nowhere, so what is wrong with the first one counts.
+            (Err(failure), Some(problem)) if door::is_silent(&failure.fault) => {
+                return Err(problem);
+            }
+            (offset, _) => offset?,
+        };
         // Without a clock to follow, the device is taken to agree with ours.
         camera.signing().offset = offset.unwrap_or(0);
         let information = camera
@@ -88,6 +114,30 @@ impl Camera {
         let _ = camera.0.information.set(information);
         let _ = camera.0.places.set(places);
         Ok(camera)
+    }
+
+    fn at(target: &Target, door: Door) -> Self {
+        Self(Arc::new(Inner {
+            target: target.clone(),
+            door,
+            signing: Mutex::new(Signing::new()),
+            places: OnceLock::new(),
+            media1: AtomicBool::new(false),
+            information: OnceLock::new(),
+        }))
+    }
+
+    /// The certificate it showed, to be remembered. `None` when it is reached over HTTP.
+    pub fn certificate(&self) -> Option<&Fingerprint> {
+        self.0.door.certificate()
+    }
+
+    /// Why it is reached over HTTP. `None` over HTTPS.
+    pub fn open_because(&self) -> Option<&str> {
+        match &self.0.door.lock {
+            Lock::Encrypted(_) => None,
+            Lock::Open(why) => Some(why),
+        }
     }
 
     /// The way it is signed in to.
@@ -120,7 +170,7 @@ impl Camera {
             }
             services => services?,
         };
-        Ok(services.places(self.port()))
+        Ok(services.places(self.door()))
     }
 
     /// Its clock minus ours. `None` when it does not say it, or not without a login.
@@ -151,8 +201,8 @@ impl Camera {
         &self.0.target.host
     }
 
-    pub(crate) fn port(&self) -> u16 {
-        self.0.target.port.unwrap_or(80)
+    pub(crate) fn door(&self) -> &Door {
+        &self.0.door
     }
 
     pub(crate) fn places(&self) -> Option<&Places> {
@@ -326,7 +376,7 @@ impl Camera {
         let places = self.places();
         let named = match question.service {
             Service::Device => Some(Place {
-                port: self.port(),
+                port: self.door().port,
                 path: DEVICE_PATH.to_owned(),
             }),
             Service::Media1 => places.and_then(|places| places.media1.clone()),
@@ -368,7 +418,15 @@ impl Camera {
             &envelope,
         );
         let started = Instant::now();
-        let reply = http::post(self.host(), &place, &request, question.name, limit).await;
+        let reply = http::post(
+            self.host(),
+            self.door(),
+            &place,
+            &request,
+            question.name,
+            limit,
+        )
+        .await;
         let status = reply.as_ref().map_or_else(
             |fault| fault.code().to_owned(),
             |reply| reply.status.to_string(),

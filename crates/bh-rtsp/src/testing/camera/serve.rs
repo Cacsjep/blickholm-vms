@@ -7,13 +7,18 @@ use std::time::Duration;
 
 use bh_rtp::base64;
 use bh_rtp::testing::{h264_payloads, rtp};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use super::{MAX_SEEN, Model, Pause, Script, Seen, Sends, Show, Udp, answer, header, is_signed};
 use crate::message::packet;
+
+/// A connection, plain or inside TLS.
+pub(super) trait Both: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Both for T {}
+pub(super) type Line = Box<dyn Both>;
 
 /// Where the requests of a POST go: to the GET with the same cookie.
 pub(super) type Tunnels = Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Vec<u8>>>>>;
@@ -96,7 +101,7 @@ impl Film {
 
 /// What one connection knows.
 struct Serving {
-    stream: TcpStream,
+    stream: Line,
     /// The requests, when they come by another connection.
     tunnel: Option<mpsc::UnboundedReceiver<Vec<u8>>>,
     script: Script,
@@ -114,7 +119,7 @@ struct Serving {
 }
 
 pub(super) async fn serve(
-    mut stream: TcpStream,
+    mut stream: Line,
     model: Arc<Model>,
     seen: Seen,
     tunnels: Tunnels,
@@ -125,6 +130,10 @@ pub(super) async fn serve(
         if stream.read_buf(&mut buffer).await? == 0 {
             return Ok(());
         }
+    }
+    // A client that wants TLS, which this camera does not speak: it answers as real ones do.
+    if buffer.starts_with(&[0x16, 3]) {
+        return stream.write_all(b"RTSP/1.0 400 Bad Request\r\n\r\n").await;
     }
     let mut tunnel = None;
     if buffer.starts_with(b"GET /") || buffer.starts_with(b"POST ") {
@@ -188,7 +197,7 @@ pub(super) async fn serve(
 
 /// The body of a POST: requests in base64, each with its own end.
 async fn hand_on(
-    mut stream: TcpStream,
+    mut stream: Line,
     mut text: Vec<u8>,
     to: &mpsc::UnboundedSender<Vec<u8>>,
 ) -> io::Result<()> {
@@ -273,7 +282,7 @@ impl Serving {
             };
             self.ports = ports;
         }
-        self.stream.write_all(answer.as_bytes()).await?;
+        self.write(answer.as_bytes()).await?;
         match method {
             "PLAY" if done => {
                 self.playing = Some(0);
@@ -331,9 +340,15 @@ impl Serving {
         self.send(number, packet).await
     }
 
+    async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.stream.write_all(bytes).await?;
+        // Inside TLS some of it may wait for more.
+        self.stream.flush().await
+    }
+
     async fn send(&mut self, number: u16, data: Vec<u8>) -> io::Result<()> {
         let Some(ports) = &self.ports else {
-            return self.stream.write_all(&packet(0, &data).unwrap()).await;
+            return self.write(&packet(0, &data).unwrap()).await;
         };
         // The very first one stays in front: nobody could know that one is missing before it.
         let row = match (self.script.udp, self.held.take()) {
@@ -358,7 +373,7 @@ fn of_type(payload_type: u8, mut packet: Vec<u8>) -> Vec<u8> {
 }
 
 async fn more(
-    stream: &mut TcpStream,
+    stream: &mut Line,
     tunnel: &mut Option<mpsc::UnboundedReceiver<Vec<u8>>>,
     buffer: &mut Vec<u8>,
 ) -> io::Result<usize> {

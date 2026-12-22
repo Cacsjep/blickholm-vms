@@ -15,12 +15,12 @@
 .said { display: flex; flex-direction: column; gap: var(--inset); }
 .group + .said { margin-top: var(--gap); }
 
-/* The steps: a disc with a number and a name each. */
-.steps { display: flex; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
-.steps li { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--inset); color: var(--sec); }
-.steps .name { min-width: 0; overflow-wrap: anywhere; }
+/* The steps: a disc with a number and a name each. No name breaks inside a word: without room a step goes to the next line. */
+.steps { display: flex; flex-wrap: wrap; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.steps li { flex: 1; min-width: min-content; display: flex; align-items: center; gap: var(--inset); color: var(--sec); }
+.steps .name { overflow-wrap: normal; }
 .steps li[aria-current] { color: var(--text); font-weight: 600; }
-.steps .go { width: var(--ctl-xs); height: var(--ctl-xs); font-variant-numeric: tabular-nums; }
+.steps .go { flex: none; width: var(--ctl-xs); height: var(--ctl-xs); font-variant-numeric: tabular-nums; }
 .steps .go.now { background: var(--fill); color: var(--on-fill); }
 .steps .done .go { color: var(--green); }
 .steps .go ak-icon { display: grid; }

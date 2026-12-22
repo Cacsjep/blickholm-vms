@@ -3,6 +3,8 @@
 /* An icon in the tree that is paler than the others: somebody switched it off. */
 .node .sign.off { opacity: 0.45; }
 
+/* A part of a page with its own caption: the kit takes the distance above a first caption away, but here something stands above it. */
+.part > .cap:first-child { margin-top: var(--pr); }
 .apart { margin-top: var(--inset); }
 .apart:empty { display: none; }
 .why { margin: 0 0 var(--gap); color: var(--sec); }

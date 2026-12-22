@@ -99,16 +99,29 @@ fn of_part<'a>(device: &'a Device, setting: &str, id: &str) -> Option<&'a Value>
 
 /// The RTSP driver then signs in through HTTP, too, and all its streams come that way.
 pub(super) fn is_through_http(device: &Device) -> bool {
+    all_go(device, "http")
+}
+
+/// The same with encrypted RTSP. It goes before HTTP where the streams differ: what somebody
+/// wants encrypted never goes openly.
+pub(super) fn is_through_tls(device: &Device) -> bool {
+    all_go(device, "secure")
+}
+
+fn all_go(device: &Device, asked: &str) -> bool {
     device.driver.as_str() == "rtsp"
         && matches!(
             device.settings.get("transport"),
-            Some(Value::Object(all)) if all.values().any(|way| text(Some(way)) == Some("http"))
+            Some(Value::Object(all)) if all.values().any(|way| text(Some(way)) == Some(asked))
         )
 }
 
 /// The pipeline has one list for a camera, so the large stream decides. A way somebody chose
 /// is not replaced by another one; the usual one is UDP, and TCP where that is blocked.
 fn transports(device: &Device, large: &Stream) -> Vec<Transport> {
+    if is_through_tls(device) {
+        return vec![Transport::Tls];
+    }
     if is_through_http(device) {
         return vec![Transport::Http];
     }
@@ -143,6 +156,8 @@ fn no_stream(sensor: &Sensor) -> ApiError {
 mod tests {
     use std::collections::BTreeMap;
 
+    use bh_model::text::Word;
+
     use super::*;
     use crate::testing::{DEVICE, LARGE, SENSOR, handed, puts};
 
@@ -165,9 +180,15 @@ mod tests {
         let of = |id: &str, value| Value::Object(BTreeMap::from([(id.to_owned(), value)]));
         let way = |way: &str| of(LARGE, Value::Text(way.into()));
         device.settings.insert("transport".into(), way("secure"));
+        assert!(is_through_tls(&device) && !is_through_http(&device));
+        assert_eq!(transports(&device, large), [Transport::Tls]);
+        let mut onvif = device.clone();
+        onvif.driver = Word::parse("onvif").unwrap();
+        assert!(!is_through_tls(&onvif));
         let secure = [Transport::Tls, Transport::Https];
-        assert_eq!(transports(&device, large), secure);
+        assert_eq!(transports(&onvif, large), secure);
         device.settings.insert("transport".into(), way("http"));
+        assert!(is_through_http(&device) && !is_through_tls(&device));
         assert_eq!(transports(&device, large), [Transport::Http]);
         for (number, expected) in [(80, 80), (0, 50), (101, 50), (-1, 50)] {
             let value = of(SENSOR, Value::Whole(number));

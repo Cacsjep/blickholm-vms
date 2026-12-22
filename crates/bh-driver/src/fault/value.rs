@@ -4,6 +4,7 @@ use std::fmt::Display;
 use std::time::Duration;
 
 use bh_media::{PictureSize, UtcMicros};
+use bh_model::fingerprint::Fingerprint;
 
 use crate::contract::connect::SignIn;
 use crate::contract::describe::Function;
@@ -78,6 +79,7 @@ shown_as_written!(
     u8,
     u16,
     u32,
+    Fingerprint,
     PictureSize,
     UtcMicros,
     Function,
@@ -140,6 +142,7 @@ mod examples {
         u32: 7,
         Duration: Duration::from_secs(840),
         UtcMicros: UtcMicros::new(0).unwrap(),
+        Fingerprint: Fingerprint::parse(&"ab".repeat(32)).unwrap(),
         PictureSize: PictureSize::new(640, 360).unwrap(),
         Function: Function::Ptz,
         KeyFrameWay: KeyFrameWay::Rtcp,

@@ -57,5 +57,5 @@ export function serverStorages(app, server) {
     },
     fail: (problem) => { if (!isShown) fill(other, failure(problem, () => reading.again())); },
   });
-  return { el: h('div', {}, caption(t('storage.title')), other, list), stop: reading.stop };
+  return { el: h('div', { class: 'part' }, caption(t('storage.title')), other, list), stop: reading.stop };
 }

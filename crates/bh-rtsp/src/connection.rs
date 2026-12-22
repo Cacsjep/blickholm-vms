@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bh_driver::{Fault, SignIn, Transport, io_fault, status_fault};
+use bh_model::fingerprint::Fingerprint;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::message::{self, Broken, Decoder, Incoming, Message, Start};
@@ -28,6 +29,8 @@ pub(crate) struct Connection {
     target: Arc<Target>,
     wire: Wire,
     decoder: Decoder,
+    /// The one the camera showed. Each new connection has to show it again.
+    pub certificate: Option<Fingerprint>,
     cseq: u32,
     pub signer: Signer,
     /// The last request, to name it in an error.
@@ -37,9 +40,14 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-    pub async fn open(target: &Arc<Target>) -> Result<Self, Fault> {
-        let (wire, came) = Wire::open(target).await?;
+    /// `remembered` is the certificate of an encrypted connection; without it, any is taken.
+    pub async fn open(
+        target: &Arc<Target>,
+        remembered: Option<&Fingerprint>,
+    ) -> Result<Self, Fault> {
+        let (wire, came, certificate) = Wire::open(target, remembered).await?;
         Ok(Self {
+            certificate,
             target: Arc::clone(target),
             wire,
             decoder: decoder(&came),
@@ -52,7 +60,7 @@ impl Connection {
 
     /// A new connection in place of this one. The way to sign in is kept.
     pub async fn reopen(&mut self) -> Result<(), Fault> {
-        let (wire, came) = Wire::open(&self.target).await?;
+        let (wire, came, _) = Wire::open(&self.target, self.certificate.as_ref()).await?;
         self.wire = wire;
         self.decoder = decoder(&came);
         Ok(())
@@ -250,7 +258,7 @@ impl Connection {
                 stream: self.target.stream.clone(),
                 reason: Some(said),
             },
-            461 => transport_refused(),
+            461 => transport_refused(&self.target),
             505 => Fault::ProtocolOther {
                 wanted: "RTSP 1.0".to_owned(),
                 found: said,
@@ -263,9 +271,14 @@ impl Connection {
     }
 }
 
-pub(crate) fn transport_refused() -> Fault {
+/// Of the packets inside the connection.
+pub(crate) fn transport_refused(target: &Target) -> Fault {
+    let asked = match target.transport.named() {
+        Transport::Udp => Transport::Tcp,
+        other => other,
+    };
     Fault::StreamTransportRefused {
-        asked: Transport::Tcp,
+        asked,
         offered: Vec::new(),
     }
 }

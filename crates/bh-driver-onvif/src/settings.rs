@@ -4,12 +4,12 @@ use bh_driver::{
     Answer, Call, Changed, DriverError, Fault, ProfileMade, ProfilesMade, Setting, SettingValue,
     Settings, Step, StepState, WantedProfiles,
 };
-use bh_onvif::{Encoder, Failure, Options, Own, Profile, VideoSource};
+use bh_onvif::{Encoder, Failure, Options, Profile, VideoSource};
 
-use crate::describe::OURS;
 use crate::device::OnvifDevice;
 use crate::errors::{error, within};
 use crate::image::{self, Image};
+use crate::own::{OURS, Own, own_profiles};
 use crate::values::{check, is_same, shown};
 use crate::{keys, parts, streams};
 
@@ -138,7 +138,7 @@ impl OnvifDevice {
             return Err(DriverError::new(fault, Step::SetUp, call.at));
         };
         let camera = &self.camera;
-        let made = camera.own_profiles(&source, number, &wanted.large, &wanted.small);
+        let made = own_profiles(camera, &source, number, &wanted.large, &wanted.small);
         let made = made.await.map_err(failed)?;
         let ours: Vec<&str> = [&made.large, &made.small]
             .into_iter()

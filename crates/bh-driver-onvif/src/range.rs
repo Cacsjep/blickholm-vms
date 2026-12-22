@@ -58,8 +58,11 @@ pub(crate) async fn range(
 async fn ask(address: Ipv4Addr) -> Option<Found> {
     let target = Target {
         host: address.to_string(),
-        port: None,
+        // One more look at each address, for HTTPS, would double the time of the search.
+        port: Some(80),
         login: None,
+        certificate: None,
+        encrypted: false,
         before: None,
     };
     let information = match Camera::connect(&target).await {
@@ -71,7 +74,8 @@ async fn ask(address: Ipv4Addr) -> Option<Found> {
     };
     Some(Found {
         address: target.host,
-        port: Some(80),
+        // The usual ones, so that adding it takes HTTPS where the camera has it.
+        port: None,
         name: None,
         model: information.model,
         serial: information.serial,

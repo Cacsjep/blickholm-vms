@@ -180,6 +180,7 @@ fn every_action_can_be_added_and_has_its_right() {
         ("device.children", Right::See),
         ("device.remove", Right::Configure),
         ("device.set", Right::Configure),
+        ("device.trust", Right::Configure),
         ("motion.set", Right::Configure),
         ("rule.add", Right::Configure),
         ("rule.list", Right::See),

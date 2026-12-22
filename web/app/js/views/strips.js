@@ -7,8 +7,9 @@ import { stepText, thingBadge } from '../states.js';
 
 export const fact = (label, text) => h('div', { class: 'row' }, h('span', { class: 'grow' }, label), value(text));
 
-/** The state of a thing as a strip, and below it why it is so. `again()` runs from the button at a failure. */
-export function stateStrip(label, again) {
+/** The state of a thing as a strip, and below it why it is so. `again()` runs from the button at a failure;
+ *  `button` stands beside it. */
+export function stateStrip(label, again, button) {
   const end = h('span', { class: 'pocket' });
   const said = h('div', { class: 'notes', 'aria-live': 'polite' });
   let drawn = '';
@@ -19,7 +20,7 @@ export function stateStrip(label, again) {
       if (next === drawn) return;
       drawn = next;
       fill(end, state.state === 'applying' ? h('ak-spinner', { label: stepText(state.step) }) : badge(thingBadge(state)));
-      fill(said, state.state === 'failed' && banner('bad', errorText(state.error), again && pill(t('action.again'), again)));
+      fill(said, state.state === 'failed' && banner('bad', errorText(state.error), again && pill(t('action.again'), again), button));
     },
   };
 }

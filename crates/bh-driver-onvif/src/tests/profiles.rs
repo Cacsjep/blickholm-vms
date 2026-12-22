@@ -172,3 +172,69 @@ async fn without_a_profile_of_ours_theirs_is_used_and_the_reason_told() {
         assert_eq!(asked(&fake, SET).len(), 1);
     }
 }
+
+#[tokio::test]
+async fn what_the_camera_makes_of_the_rate_decides_the_key_frames() {
+    let sized = |tag: &str, token: &str, codec: &str, users: u32, (width, rate, gop)| {
+        let inside = encoder(width, width * 9 / 16, rate)
+            .replace("<t:UseCount>1<", &format!("<t:UseCount>{users}<"))
+            .replace("H264", codec);
+        format!("<m:{tag} token=\"{token}\" GovLength=\"{gop}\">{inside}</m:{tag}>")
+    };
+    let row = |token, codec, users, values| sized("Configurations", token, codec, users, values);
+    // The camera counts a user of `e3` that it does not name.
+    let all = row("e1", "H264", 1, (1920, 25, 50))
+        + &row("e3", "H264", 1, (640, 25, 50))
+        + &row("e2", "H264", 0, (640, 25, 50));
+    // It takes another rate than it was asked to, so the length has to follow.
+    let changed = row("e2", "H265", 1, (3840, 15, 25));
+    let right = row("e2", "H265", 1, (3840, 15, 15));
+    let video = |token, codec, values| sized("VideoEncoder", token, codec, 1, values);
+    let theirs = carrying("p1", "Theirs", &video("e1", "H264", (1920, 25, 50)));
+    let ours = video("e2", "H265", (3840, 15, 15));
+    let ours = theirs.clone() + &carrying("new", "Blickholm 1 large", &ours);
+    let options = "<m:Options GovLengthRange=\"1 300\" FrameRatesSupported=\"30 25\">\
+                   <t:Encoding>H265</t:Encoding><t:ResolutionsAvailable><t:Width>3840</t:Width>\
+                   <t:Height>2160</t:Height></t:ResolutionsAvailable></m:Options>";
+    let token = |token: &str| format!("<m:Token>{token}</m:Token>");
+    let fake = Fake::new(|port| {
+        let mut answers = usual(port, 1);
+        answers.retain(|(name, _, _)| *name != "GetProfiles");
+        // While connecting, before making them, and in the middle of the large one.
+        answers.extend([(); 3].map(|()| ("GetProfiles", "m", theirs.clone())));
+        answers.push(("GetProfiles", "m", ours));
+        let rows = [all.clone(), changed, right, all];
+        answers.extend(rows.map(|rows| ("GetVideoEncoderConfigurations", "m", rows)));
+        answers.extend([
+            (
+                "GetVideoEncoderConfigurationOptions",
+                "m",
+                options.to_owned(),
+            ),
+            (SET, "m", String::new()),
+            ("CreateProfile", "m", token("new")),
+            ("CreateProfile", "m", token("odd")),
+            ("AddConfiguration", "m", String::new()),
+            ("DeleteProfile", "m", String::new()),
+        ]);
+        answers
+    })
+    .await;
+    let made = make(&fake).await;
+    assert_eq!(made.large, created("new"));
+    let ProfileMade::Existing { stream, why } = &made.small else {
+        panic!("{:?}", made.small);
+    };
+    assert_eq!(stream, "p1");
+    let sentence = why.to_string();
+    assert!(sentence.contains("no free encoder configuration"));
+    assert!(sentence.contains("Theirs as large and Theirs as small"));
+    let set = asked(&fake, SET);
+    assert_eq!(set.len(), 2);
+    for (question, gop) in set.iter().zip([25, 15]) {
+        let wanted = format!("<q:Configuration token=\"e2\" GovLength=\"{gop}\"");
+        assert!(question.contains(&wanted), "{question}");
+    }
+    let removed = asked(&fake, "DeleteProfile");
+    assert!(removed.len() == 1 && removed[0].contains("<q:Token>odd<"));
+}

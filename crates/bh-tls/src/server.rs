@@ -62,7 +62,7 @@ impl Acceptor {
             .and_then(|chain| chain.first())
             .map(|own| fingerprint(own))
             .transpose()?;
-        Ok((TlsStream::new(stream.into()), peer))
+        Ok((TlsStream::new(stream), peer))
     }
 }
 

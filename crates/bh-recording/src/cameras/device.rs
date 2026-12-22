@@ -6,7 +6,9 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bh_driver::{Again, At, Call, DriverError, Fault, Login, Report, Step, StepState, Target};
+use bh_driver::{
+    Again, At, Call, DriverError, Fault, Known, Login, Report, Step, StepState, Target,
+};
 use bh_model::action::Value;
 use bh_model::device::Device;
 use bh_model::error::ApiError;
@@ -16,7 +18,7 @@ use bh_session::now;
 use tokio::sync::Notify;
 use tokio::time::sleep;
 
-use super::setup::is_through_http;
+use super::setup::{is_through_http, is_through_tls};
 use super::{Cameras, Connection, LineState, driver, lock, profiles, seen};
 use crate::config::Seen;
 
@@ -35,6 +37,7 @@ pub(super) struct Access {
     password: Option<Secret>,
     path: Option<Value>,
     is_through_http: bool,
+    is_through_tls: bool,
     is_on: bool,
 }
 
@@ -48,6 +51,7 @@ impl Access {
             password: password.cloned(),
             path: driver::path(device),
             is_through_http: is_through_http(device),
+            is_through_tls: is_through_tls(device),
             is_on: device.is_on,
         }
     }
@@ -198,8 +202,14 @@ async fn connect(
         }),
     };
     let driver = (cameras.0.drivers)(&device)?;
-    let known = seen::known(&device.seen);
+    let known = Known {
+        certificate: cameras.expected(&device),
+        ..seen::known(&device.seen)
+    };
     let connected = driver.connect(call, &target, &known).await?;
+    if let Some(shown) = &connected.certificate {
+        cameras.remember(&device, shown);
+    }
     let mut description = connected.device.describe(call).await?;
     // A report replaces the notices of the one before, and our profiles are not tried again.
     let mut notices = device.seen.notices.clone();
