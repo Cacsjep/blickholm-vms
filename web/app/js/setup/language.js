@@ -9,7 +9,7 @@ export function language({ app }) {
     app.repaint();
   });
   return {
-    el: h('div', {}, h('p', { class: 'lead' }, t('wizard.language.why')), choice),
+    el: choice,
     work: async () => true,
   };
 }

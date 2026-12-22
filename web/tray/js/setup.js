@@ -18,9 +18,7 @@ export function setupStrip(app) {
     shown = needed;
     fill(el, needed && h('div', { class: 'notes' },
       group(h('div', { class: 'row' },
-        h('span', { class: 'grow' },
-          h('span', { class: 'title' }, t('setup.title')),
-          h('span', { class: 'sub' }, t('setup.hint'))))),
+        h('span', { class: 'grow' }, h('span', { class: 'title' }, t('setup.title'))))),
       h('div', { class: 'acts' }, open)));
   };
   return {

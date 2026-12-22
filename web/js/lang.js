@@ -136,6 +136,14 @@ function shown(value) {
   return MOMENT.test(text) ? dateTime(text) : text;
 }
 
+let collator = null;
+
+/** Orders two names as the language does, with 2 before 10. */
+export function compare(a, b) {
+  if (collator?.of !== current) collator = { of: current, order: new Intl.Collator(current, { numeric: true }) };
+  return collator.order.compare(a, b);
+}
+
 export const number = (value) => new Intl.NumberFormat(locale()).format(value);
 
 const moment = (given) => new Date(typeof given === 'number' ? given * 1000 : given);

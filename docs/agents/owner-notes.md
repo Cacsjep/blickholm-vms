@@ -156,11 +156,22 @@ Where a task has several steps or a right order, the page leads through it inste
 ## 20. Addresses are IPv4, the UI stays plain
 
 - **Servers are addressed by IPv4 address, never by host name**: what a technician types, what a server remembers of another, what the page shows. A name is only the display name of a server. The management server takes a recording server's address from the connection itself.
+- **For later**: the address of a recording server can be changed from its IPv4 address to a full name (FQDN), set by an administrator in the page for that one server. IPv4 stays the default and what the system finds by itself; a name is a deliberate choice, checked when it is set (it must resolve and lead to the same server), and the page says when it stops resolving.
 - **Never in the UI**: a certificate fingerprint; chips in a tree; an icon rail at the left; a set-up code. (The skill `blickdesign` holds these with the other UI rules: icon switches for theme and language, dates by region, wizards.)
 - **Servers work in UTC**; the page shows times in the user's zone and in the format of the user's region.
 
 ## 21. The recording servers page becomes a status overview
 
 For later: the page of the recording servers, today a list to accept and remove them, becomes a real overview of their state, as OpenXClient has one for its servers: per server at a glance whether it is well, its load, storage and how far the archive reaches, its cameras and what is wrong, its failover. It grows out of the list that exists (same page, same rows), fed by the statistics of point 9. Before building it, look at OpenXClient's status views and take their structure.
+
+## 22. Three ways to everything: the page, the smart bar, MCP
+
+Every function of the product is reached in three ways, and all three are fed from one description of that function:
+
+- **The page**: the normal way, by clicking.
+- **The smart bar**, as OpenXClient has it: one field to jump anywhere and to start an action by typing (a server, a camera, a view, "accept REC-02", a setting).
+- **MCP**: the same functions as tools for the agent and for other programs (point 15).
+
+What this asks from now on: a thing in the tree and an action on it are declared once (name, what it is found by, what it does, who may do it), and the tree, the search, the smart bar and the MCP tool list all read that declaration. Nothing is written three times. The search at the foot of the tree is the first step toward the smart bar. Before building it, look at OpenXClient's smart bar and take what works.
 
 End of the guide.

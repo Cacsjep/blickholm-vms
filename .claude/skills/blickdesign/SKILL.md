@@ -266,6 +266,9 @@ How a date, a time or a number is written follows the **region** of the user's s
 - **No chips or badges in a tree.** A tree is icon and name. **State in a tree is the colour of the node's icon and a hover tooltip** that says the state and its cause in a short sentence; a group takes the most urgent state of its children. No dot, no number. Badges belong in lists and detail views.
 - **No icon rail at the left** (OpenXClient has one, this product does not). The tree is the navigation; the mark and the product name stand above it.
 - **No set-up code and no extra step** where the technician is at the system anyway.
+- **A row says only what the list does not already say.** In a list of recording servers a row is the name and, below it, the IP address (or the host name, if an administrator set one): not the kind, not the port, not the version. Port and version are fields in the detail view.
+- **No extra one-liners.** No loose line of helper text, counter or remark around a list, a tree or a field: no "10 more match. Type more to find them.", no "5 of 5", no sentence repeating what the control shows. The control does the work instead (the list scrolls to all results, the field's placeholder says what it finds). A line of text appears only when something needs the user: an empty state, an error with its cause, a warning before a change.
+- **No version numbers in lists, overviews or rows.** A version is shown once, as a plain field in the detail view of the thing (and later in the update view), never repeated on every line.
 
 ## The tree of the system (owner's rules)
 
@@ -274,3 +277,18 @@ How a date, a time or a number is written follows the **region** of the user's s
 - Every kind has an icon of its own in one family, in the kit's style: the servers share one base shape; a device (the hardware box) and a camera (a CCTV camera) are told apart at 16 px without colour.
 - State is the icon's colour and a hover tooltip (see "What this product's pages never have").
 - Built for thousands of nodes: children load when a node is opened, a long level is searched and scrolled, never rendered whole.
+
+## Small controls (owner's rule)
+
+- **Checkboxes are small**: the box is about the height of the text beside it (14 to 16 px in the compact density), never the size of a button. In a list row it sits quietly at the left and does not set the row's height. Its click area may be larger than the box.
+- The same holds for radio buttons and row toggles: they follow the text size, not the control height token.
+- If the kit's checkbox is larger, the product's own CSS makes it smaller with tokens, and the change is proposed to acapkit.
+
+## Reviewing the cut-outs (owner's rule for whoever judges UI)
+
+The cut out border shapes are the look, so a reviewer checks each one enlarged, not at a glance. The owner found a notch whose pill nearly touched the pocket; that must be caught before he sees it.
+
+- For every notch and pocket on a screenshot, cut the corner out and enlarge it three times (a few lines of script do it), then look: is the gap between the pill and the pocket even on every side and the same as the other notches of the page; are the concave corners the same radius; does anything touch, overlap or show a double edge; is the content centred in its notch.
+- Check with content of other sizes: a long name, a long German word, a narrow window. Two notches must never meet; the text gives way first.
+- Compare left and right: a notch at the top right is the mirror of the one at the top left.
+- A page is not judged done, and no screenshot goes to the owner, before this was done for each cut-out on it.

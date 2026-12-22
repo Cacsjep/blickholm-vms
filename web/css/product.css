@@ -1,6 +1,6 @@
 /* The look of the product on top of the unchanged kit (decided by the owner: that of OpenXClient).
    Every surface loads it after the kit. */
-:root { --type: 13px; --heading: 22px; }
+:root { --type: 13px; --heading: 22px; --tick: calc(var(--type) + 2px); }
 
 /* No text is larger than this; only headings are. The kit's own larger sizes are brought down. */
 body, .pill, .pill.small, .row > .pill:last-child, .pocket > .pill, .cap, ak-seg button, ak-spinner, ak-banner .ak-bt, .ak-toast { font-size: var(--type); }
@@ -37,3 +37,12 @@ main, ak-dialog, ak-banner, ak-empty, .ak-toast { overflow-wrap: anywhere; }
 
 /* An icon by itself, as large as the text beside it needs it. */
 .sign { flex: none; display: grid; place-items: center; }
+
+/* A box to tick and the ring of a choice are as high as the text beside them, not as a button. What
+   can be pressed stays as high as the kit makes it. */
+ak-check { gap: var(--inset); }
+ak-check .ak-mark, ak-radio .ak-ring { width: var(--tick); height: var(--tick); border-width: 1.5px; }
+ak-check .ak-mark { border-radius: calc(var(--tick) / 4); }
+ak-check .ak-mark svg { width: calc(var(--tick) - 4px); height: calc(var(--tick) - 4px); }
+ak-radio .ak-ring::after { width: calc(var(--tick) / 2); height: calc(var(--tick) / 2); }
+.cut > ak-check { padding-inline: var(--inset); }

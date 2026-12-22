@@ -18,7 +18,7 @@ export function fakeServer(name, query) {
   const step = query.get('step');
   const filled = { name: 'admin', password: 'a quiet green river', again: 'a quiet green river' };
   return {
-    start: step ? { ...scene.start, wizard: { step, ...(step === 'summary' ? filled : {}) } } : structuredClone(scene.start),
+    start: { ...structuredClone(scene.start), search: query.get('search') ?? undefined, ...(step && { wizard: { step, ...(step === 'summary' ? filled : {}) } }) },
     async transport(method, path, body) {
       await pause(150);
       // A copy, as over the network: the page never holds what the server changes later.

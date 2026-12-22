@@ -1,5 +1,5 @@
 // What the registrations of recording servers mean for the reader: plain functions, no page.
-import { language, t } from '../../js/lang.js';
+import { compare, t } from '../../js/lang.js';
 
 const TONES = { pending: 'warn', accepted: 'on', rejected: 'bad' };
 
@@ -10,15 +10,27 @@ export const ROLE_ICONS = { active: 'recording', failover: 'failover' };
 
 export const stateBadge = (state) => ({ text: t(`server.state.${state}`), tone: TONES[state] ?? '' });
 
-export const findServer = ({ system }, id) => system.servers.find((server) => server.id === id);
+/** The servers by id, kept as long as the list is the same one: the tree asks for thousands. */
+const indexes = new WeakMap();
+
+export function findServer({ system: { servers } }, id) {
+  if (!indexes.has(servers)) indexes.set(servers, new Map(servers.map((server) => [server.id, server])));
+  return indexes.get(servers).get(id);
+}
+
+/** Where a server is reached, `{ host, port }`: an IPv4 address or a name, and the port apart. */
+export function placeOf({ address }) {
+  const [, host, port] = /^(.*):(\d+)$/.exec(address) ?? [null, address, ''];
+  return { host, port };
+}
 
 /** A new list, so it may be sorted. */
 export const ofRole = (servers, role) => servers.filter((server) => server.role === role);
 
 export const waiting = (servers) => servers.filter((server) => server.state === 'pending');
 
-const byText = (field) => (a, b) => a[field].localeCompare(b[field], language(), { numeric: true });
-const byName = byText('name');
+const byText = (field) => (a, b) => compare(a[field], b[field]);
+export const byName = byText('name');
 
 /** Who waits for somebody comes first. */
 export const byNeed = (a, b) => (b.state === 'pending') - (a.state === 'pending') || byName(a, b);
@@ -26,8 +38,7 @@ export const byNeed = (a, b) => (b.state === 'pending') - (a.state === 'pending'
 const ORDERS = {
   need: byNeed,
   name: byName,
-  address: byText('address'),
-  version: (a, b) => byText('version')(a, b) || byName(a, b),
+  address: (a, b) => compare(placeOf(a).host, placeOf(b).host) || byName(a, b),
 };
 
 export const SORTS = Object.keys(ORDERS);
@@ -38,9 +49,9 @@ export const SORTS = Object.keys(ORDERS);
  */
 export function select(servers, { term, state, sort }, before) {
   const words = term.toLowerCase().split(/\s+/).filter(Boolean);
-  const listed = (server) => ({ server, id: server.id, name: server.name, address: server.address, version: server.version, state: before(server.id) ?? server.state });
+  const listed = (server) => ({ server, id: server.id, name: server.name, address: server.address, state: before(server.id) ?? server.state });
   const fits = (one) => {
-    const text = `${one.name} ${one.address} ${one.version}`.toLowerCase();
+    const text = `${one.name} ${placeOf(one).host}`.toLowerCase();
     return (!state || one.state === state) && words.every((word) => text.includes(word));
   };
   return servers.map(listed).filter(fits).sort(ORDERS[sort]).map((one) => one.server);

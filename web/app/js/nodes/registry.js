@@ -8,6 +8,8 @@
  * - `label`: its name in the tree and as the title of its view
  * - `icon`: a name of `web/js/icons.js` or of the kit's icons
  * - `children`: the nodes under it, optional
+ * - `foundBy`: the texts the search of the tree looks in, as a list; without it, its label. A kind
+ *   with an address or a model names it here, and the tree needs no change
  * - `state`: how it is, `{ text, tone }` or null, optional. The icon takes the colour of `tone` (on,
  *   warn, bad), the tooltip says `text`, a short sentence with the cause when there is one
  * - `detail(app, node)`: its view: `{ el, actions, update(state), stop() }`. `actions` (optional)
@@ -16,7 +18,8 @@
 const kinds = new Map();
 
 export function defineNode(kind, declared) {
-  kinds.set(kind, { children: () => [], state: () => null, ...declared });
+  const foundBy = (state, node) => [declared.label(state, node)];
+  kinds.set(kind, { children: () => [], state: () => null, foundBy, ...declared });
 }
 
 export const kindOf = (node) => kinds.get(node.kind);

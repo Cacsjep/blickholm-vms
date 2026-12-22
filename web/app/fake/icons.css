@@ -1,6 +1,7 @@
-/* The scene of the icons: a line for each, in the sizes it is used in. */
+/* The scene of the icons: a line for each, its name and right beside it the sizes it is used in. */
 #icons { padding: var(--gap); }
-#icons .val { display: flex; align-items: center; gap: calc(var(--gap) * 2); }
-#icons .px16 svg { width: 16px; height: 16px; }
-#icons .px20 svg { width: 20px; height: 20px; }
-#icons .px32 svg { width: 32px; height: 32px; }
+.line { display: grid; grid-template-columns: calc(var(--row) * 5) repeat(3, var(--row)); align-items: center; min-height: var(--row); }
+.line .sign { justify-self: center; }
+.px16 svg { width: 16px; height: 16px; }
+.px20 svg { width: 20px; height: 20px; }
+.px32 svg { width: 32px; height: 32px; }

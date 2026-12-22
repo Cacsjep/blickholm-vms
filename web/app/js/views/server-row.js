@@ -3,13 +3,12 @@ import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
 import { decide } from '../decide.js';
 import { badge, pill, sign } from '../../../js/ui.js';
-import { ROLE_ICONS, stateBadge } from '../servers.js';
+import { placeOf, ROLE_ICONS, stateBadge } from '../servers.js';
 import { keyOf } from '../nodes/registry.js';
 
-/** What an entry of the decisions says to the reader, or an empty text. */
+/** Why a decision failed, or an empty text. That it worked is seen by the state. */
 export function decisionText(entry) {
-  if (entry?.stage === 'failed') return errorText(entry.problem);
-  return entry?.stage === 'done' ? t(`server.${entry.action}.done`) : '';
+  return entry?.stage === 'failed' ? errorText(entry.problem) : '';
 }
 
 /** `onpick(on)`: makes the strip one of several that can be chosen. */
@@ -18,7 +17,7 @@ export function serverRow(app, id, { onpick } = {}) {
   let drawn = null;
   const name = h('a', { class: 'title', href: `#/${keyOf({ kind: 'server', id })}` });
   const about = h('span', { class: 'sub' });
-  const said = h('span', { class: 'sub', 'aria-live': 'polite' });
+  const said = h('span', { class: 'sub bad', 'aria-live': 'polite' });
   const end = h('span', { class: 'pocket' });
   const tick = onpick && h('ak-check', { onchange: (e) => onpick(e.detail) });
   const kind = h('span', { class: 'go' });
@@ -46,10 +45,9 @@ export function serverRow(app, id, { onpick } = {}) {
       setText(name, server.name);
       if (kind.dataset.role !== server.role) fill(kind, sign(ROLE_ICONS[server.role]));
       kind.dataset.role = server.role;
-      setText(about, `${t(`server.role.${server.role}`)}, ${t('server.version', { version: server.version })}, ${server.address}`);
+      setText(about, placeOf(server).host);
       setText(said, decisionText(entry));
       said.hidden = !said.textContent;
-      said.classList.toggle('bad', entry?.stage === 'failed');
       if (tick) {
         tick.setAttribute('label', t('servers.pick', { name: server.name }));
         if (tick.checked !== picked) tick.checked = picked;

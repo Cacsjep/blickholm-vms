@@ -1,6 +1,6 @@
 // The frame of the window: mark, name and state in the notches, the view, language and theme.
 import { call } from '../../js/api.js';
-import { fill, h } from '../../js/dom.js';
+import { fill, h, setText } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
 import { languageSwitch, themeSwitch } from '../../js/switches.js';
@@ -16,6 +16,7 @@ export class App {
   #first;
   #badge = '';
   #kind;
+  #version = h('span', { class: 'version' });
 
   /** `first`: the strip that is open at the start. */
   constructor(store, context, first) {
@@ -32,6 +33,7 @@ export class App {
     this.store.addEventListener('change', () => {
       if (this.kind !== this.#kind) return this.#paint();
       this.#paintState();
+      this.#paintVersion();
       this.#view.update(this.store.state);
       return undefined;
     });
@@ -72,7 +74,16 @@ export class App {
   }
 
   #paintFoot() {
-    fill(place('foot'), languageSwitch((name) => this.#speak(name)), themeSwitch());
+    fill(place('foot'), languageSwitch((name) => this.#speak(name)), this.#version, themeSwitch());
+    this.#paintVersion();
+  }
+
+  #paintVersion() {
+    const version = this.store.state.status?.info.version;
+    const text = version ? t('foot.version', { version }) : '';
+    // Two versions beside each other are a half finished update, so both are named.
+    const other = version && this.context.version && this.context.version !== version;
+    setText(this.#version, other ? `${text}, ${t('about.tray', { version: this.context.version })}` : text);
   }
 
   /** Here at once, and in the menu of the tray icon too. */

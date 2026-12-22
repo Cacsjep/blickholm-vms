@@ -89,7 +89,7 @@ export function signIn(app, given = {}) {
 
   let reason = null;
   function showDown(why) {
-    if (reason !== why.code) fill(down, banner('warn', errorText(why)), h('p', { class: 'hint' }, t('signin.goes_on')));
+    if (reason !== why.code) fill(down, banner('warn', errorText(why)));
     reason = why.code;
     given.unready = why;
     asking = setTimeout(look, EVERY);

@@ -20,7 +20,7 @@ export class App {
   #show = null;
   #start;
 
-  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn }`. */
+  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn, search }`. */
   constructor(place, start = {}) {
     this.#place = place;
     this.#start = start;
@@ -44,7 +44,7 @@ export class App {
     this.user = user;
     this.store = new Store();
     this.decisions = new Decisions(this.store);
-    this.#set(() => new Shell(this));
+    this.#set(() => new Shell(this, { search: this.#start.search }));
     this.store.start();
   }
 

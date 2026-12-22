@@ -4,6 +4,7 @@
 /* No notch lies at the bottom, so its room is not kept free. */
 .tray .pad { padding-inline: var(--gap); padding-bottom: calc(var(--gap) * 2); }
 #foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inset) var(--gap); }
+#foot .version { font-size: calc(var(--type) - 1px); color: var(--sec); }
 
 /* A fact beside the name of a strip, on the same line as long as there is room. */
 .fact { margin-inline-start: var(--inset); font-weight: 400; color: var(--sec); }

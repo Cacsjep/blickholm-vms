@@ -23,7 +23,7 @@ export class Shell {
   #stale = null;
   #narrow = matchMedia(NARROW);
   #isOpen = false;
-  #tree = new Tree((key) => this.go(key));
+  #tree;
   #user;
   #side;
   #shade = h('div', { class: 'shade', hidden: true, onclick: () => this.#drawer(false) });
@@ -36,8 +36,10 @@ export class Shell {
   #scroll;
   el;
 
-  constructor(app) {
+  /** `search`: what the tree is searched for at the start. */
+  constructor(app, { search } = {}) {
     this.#app = app;
+    this.#tree = new Tree((key) => this.go(key), search);
     this.#store = app.store;
     this.#decisions = app.decisions;
     this.#user = userMenu(app);
@@ -48,8 +50,9 @@ export class Shell {
     this.el = h('div', { class: 'screen shell' }, this.#side, this.#shade,
       h('div', { class: 'pane' },
         h('div', { class: 'surface' }, this.#scroll),
-        h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title),
-        h('div', { class: 'notch tr' }, this.#user.el),
+        h('div', { class: 'heads' },
+          h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title),
+          h('div', { class: 'notch tr' }, this.#user.el)),
         this.#actions));
     this.#store.addEventListener('change', this.#update);
     this.#decisions.addEventListener('change', this.#update);
@@ -158,7 +161,7 @@ export class Shell {
     this.#side.inert = this.#narrow.matches && !open;
     this.#shade.hidden = !open;
     this.#burger.setAttribute('aria-expanded', String(open));
-    if (open) this.#side.querySelector('[role=treeitem][tabindex="0"]')?.focus();
+    if (open) this.#side.querySelector('.tree [tabindex="0"], .tree[tabindex="0"]')?.focus();
     else if (was) this.#burger.focus();
   }
 
@@ -169,5 +172,11 @@ export class Shell {
 
   #key = (e) => {
     if (e.key === 'Escape' && this.#isOpen) this.#drawer(false);
+    const typing = e.target.closest?.('input, textarea, [contenteditable]');
+    const asked = (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) || (e.key?.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey);
+    if (!asked || document.querySelector('dialog[open]') || this.#tree.el.hidden) return;
+    e.preventDefault();
+    this.#drawer(true);
+    this.#tree.focusSearch();
   };
 }

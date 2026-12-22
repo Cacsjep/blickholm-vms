@@ -121,7 +121,7 @@ export function openView(app, first) {
       lost = null;
       const { status } = state;
       setText(name, status.info.name);
-      setText(about, aboutText(app, status));
+      setText(about, t(`about.${status.info.role ?? status.info.kind}`));
       setText(since, dateTime(status.running_since));
       needed.hidden = !status.restart_needed;
       setup.update().then(() => { if (web) web.hidden = setup.isShown; });
@@ -137,13 +137,6 @@ export function openView(app, first) {
     /** After an exchange the dates are read at once. */
     renew() { round = 0; },
   };
-}
-
-function aboutText({ context }, { info }) {
-  const text = t(`about.${info.role ?? info.kind}`, { version: info.version });
-  // Two versions beside each other are a half finished update, so both are named.
-  const other = context.version && context.version !== info.version;
-  return other ? `${text}, ${t('about.tray', { version: context.version })}` : text;
 }
 
 /** A part without anything to set: the same strip, but nothing to open. */

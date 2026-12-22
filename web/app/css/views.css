@@ -1,10 +1,12 @@
 /* The views: the bar over a list, and the strip of a server. */
-.bar { display: flex; flex-wrap: wrap; gap: var(--inset); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--inset) var(--gap); margin-bottom: var(--gap); }
 .bar > ak-field { flex: 2 1 calc(var(--row) * 6); width: auto; }
 .bar > ak-select { flex: 1 1 calc(var(--row) * 4); }
 /* What such a list chooses says itself; its name stays for a screen reader. */
 .bar .ak-fl { display: none; }
-.caprow > ak-check { flex: none; }
+.bar > ak-check { flex: none; }
+/* Coming to it draws the next strips. It needs a height to be seen. */
+.end { height: 1px; }
 
 .server a.title { width: fit-content; max-width: 100%; text-decoration: none; }
 .server a.title:hover { text-decoration: underline; }

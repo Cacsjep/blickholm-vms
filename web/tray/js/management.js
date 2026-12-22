@@ -49,12 +49,8 @@ function progress(link) {
   const { address, why } = link;
   const steps = stepList([t('management.step.contact'), t('management.step.asked'), t('management.step.accepted')]);
   const reason = why ? errorText(why) : '';
-  const more = [];
   if (link.state === 'contacting') steps.set(0, 'now', t('management.contacting', { address }));
-  if (link.state === 'unreachable') {
-    steps.set(0, 'bad', reason);
-    more.push(h('p', { class: 'hint' }, t(link.registration?.state === 'accepted' ? 'management.retries.accepted' : 'management.retries')));
-  }
+  if (link.state === 'unreachable') steps.set(0, 'bad', reason);
   if (link.state === 'other_certificate') {
     steps.set(0, 'bad', t('management.other_certificate.meaning', { address }));
   }
@@ -67,7 +63,7 @@ function progress(link) {
   }
   if (link.state === 'refused') steps.set(2, 'bad', reason);
   if (link.state === 'accepted') steps.set(2, 'done');
-  return h('div', {}, steps.el, h('div', { class: 'notes' }, more));
+  return steps.el;
 }
 
 /** What can be done with a link that needs nothing. */

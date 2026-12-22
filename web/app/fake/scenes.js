@@ -48,6 +48,12 @@ export const SCENES = {
     const numbers = Array.from({ length: 300 }, (_, at) => at + 1);
     it.system.servers = [...numbers.map((number) => server(number, stateOf(number))), server(1, 'accepted', 'failover'), server(2, 'pending', 'failover')];
   }, { hash: '#/recording/local' }),
+  // Everything that has to give way: the name of the user, the title, the row of buttons.
+  'shell-long-names': scene((it) => {
+    several(it);
+    it.user.name = 'administrator.with.a.long.name';
+    it.system.servers[1].name = 'Aufzeichnungsserver Parkhaus Nordeinfahrt, zweites Untergeschoss, Technikraum hinter der Schrankenanlage';
+  }, { hash: `#/server/${idOf(2)}` }),
   'server-detail': scene(several, { hash: `#/server/${idOf(2)}` }),
   'server-missing': scene(several, { hash: `#/server/${idOf(999)}` }),
   management: scene(several, { hash: '#/management/local' }),

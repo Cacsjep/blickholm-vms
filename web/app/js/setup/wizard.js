@@ -19,11 +19,10 @@ export function wizard(app, entered) {
   const steps = h('ol', { class: 'steps' });
   const body = h('div');
   const back = pill(t('wizard.back'), () => go(at() - 1));
-  const place = h('span', { class: 'sec' });
   const next = h('button', { class: 'pill primary', type: 'submit' });
   const form = h('form', { novalidate: true, onsubmit: forward },
     h('p', { class: 'head' }, t('wizard.title')), steps, body,
-    h('div', { class: 'wizard-foot' }, back, place, next));
+    h('div', { class: 'wizard-foot' }, back, next));
   let step = null;
   const at = () => NAMES.indexOf(entered.step);
 
@@ -61,7 +60,6 @@ export function wizard(app, entered) {
     entered.problem = null;
     fill(body, h('div', { class: 'in' }, step.el));
     back.hidden = at() === 0;
-    fill(place, t('wizard.place', { n: at() + 1, all: NAMES.length }));
     fill(next, step.next ?? t('wizard.next'));
   }
 

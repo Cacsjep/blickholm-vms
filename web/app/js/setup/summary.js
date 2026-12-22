@@ -23,7 +23,7 @@ export function summary(wizard, entered) {
   }
 
   return {
-    el: h('div', {}, h('p', { class: 'lead' }, t('wizard.summary.why')),
+    el: h('div', {},
       group(
         fact(t('foot.language'), t(`language.${language()}`)),
         fact(t('wizard.administrator'), entered.name),

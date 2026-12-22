@@ -10,9 +10,16 @@
 .side-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); }
 .product { flex: none; display: flex; align-items: center; gap: var(--gap); padding-inline: var(--inset); font-weight: 650; }
 
-/* The tree */
-.tree { flex: 1; min-height: 0; overflow-y: auto; user-select: none; }
-.node { display: flex; align-items: center; gap: var(--inset); min-height: calc(var(--ctl-xs) + var(--inset)); box-sizing: border-box; padding-inline: calc(var(--level) * var(--gap) + var(--inset)) var(--inset); border-radius: var(--r); cursor: pointer; transition: background var(--t1) var(--ease); }
+/* The tree, and at its foot the search, which stays while the tree scrolls. */
+.tree-column { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.tree-column > ak-field { flex: none; width: auto; }
+.tree-column .ak-fl { display: none; }
+.tree-column .hint { flex: none; margin-block: 0; overflow-wrap: anywhere; }
+.node mark { border-radius: calc(var(--inset) / 2); background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; }
+/* Only the lines in sight are drawn, so every line has the same height. */
+.tree { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; user-select: none; }
+.tree:focus-visible { outline-offset: -2px; }
+.node { display: flex; align-items: center; gap: var(--inset); height: calc(var(--ctl-xs) + var(--inset)); box-sizing: border-box; padding-inline: calc(var(--level) * var(--gap) + var(--inset)) var(--inset); border-radius: var(--r); cursor: pointer; transition: background var(--t1) var(--ease); }
 .node:hover { background: var(--strip-hover); }
 .node[aria-selected='true'] { background: var(--surface); font-weight: 600; }
 .node:focus-visible { outline-offset: -2px; }
@@ -26,12 +33,21 @@
 .twist ak-icon { transition: transform var(--t2) var(--ease-out); }
 .node[aria-expanded='true'] .twist ak-icon { transform: rotate(90deg); }
 
-/* The notches of the view. The title ends before the menu of the user. */
-.shell .notch.tl { max-width: 62%; box-sizing: border-box; min-height: var(--ctl); padding-inline-end: var(--gap); }
+/* The notches of the view. A cut runs round a button at the same distance everywhere, so its corner is
+   that of the button plus the gap; the kit's corner is made for its larger buttons.
+   The two at the top share a line: the user menu takes what it needs, the title ends before it. */
+.shell .notch { --corner: calc(var(--ctl) / 2 + var(--inset)); }
+.shell .notch.tl { border-bottom-right-radius: var(--corner); }
+.shell .notch.tr { border-bottom-left-radius: var(--corner); }
+.shell .notch.bc { max-width: calc(100% - var(--row) * 2); box-sizing: border-box; border-radius: var(--corner) var(--corner) 0 0; }
+.heads { position: absolute; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; gap: calc(var(--gap) * 3); pointer-events: none; }
+.heads > .notch { position: relative; height: calc(var(--ctl) + var(--inset)); min-width: 0; box-sizing: border-box; pointer-events: auto; }
+.heads > .notch.tl { flex: 0 1 auto; padding-inline-end: var(--gap); }
+.heads > .notch.tr { flex: none; max-width: 40%; }
 .shell .notch.tl h1 { margin: 0; font-size: 17px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell .notch.tl > .kind { flex: none; padding-inline-start: var(--inset); color: var(--sec); }
 .shell .notch.tl > .kind svg { width: 20px; height: 20px; }
-.shell .notch.tr { max-width: 34%; box-sizing: border-box; }
+.user-menu { display: flex; }
 .user-menu, .pill.user { min-width: 0; max-width: 100%; }
 .pill.user { flex-shrink: 1; }
 .actions > div { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--inset); }

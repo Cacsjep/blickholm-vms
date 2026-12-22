@@ -5,7 +5,7 @@ import { failure, pill, run } from '../../../js/ui.js';
 import { addressForOthers, ofRole, pagePort, select, SORTS, STATES, waiting } from '../servers.js';
 import { rowList, serverRow } from './server-row.js';
 
-/** So many strips are drawn at first, and with every press on "Show more". */
+/** So many strips are drawn at first, and again each time the reader comes to the last one. */
 const STEP = 100;
 
 export function serversView(app, role) {
@@ -21,14 +21,19 @@ export function serversView(app, role) {
   const sorts = pick(t('servers.sort'), wanted.sort, SORTS.map((sort) => [sort, t(`servers.sort.${sort}`)]), (value) => change({ sort: value }));
   search.addEventListener('input', () => change({ term: search.value }));
   const all = h('ak-check', { onchange: (e) => pickAll(e.detail) }, t('servers.pick_all'));
-  const shown = h('div', { class: 'cap' });
   const list = h('div', { class: 'group', role: 'list', 'aria-label': t(`servers.${role}`) });
   const draw = rowList(list, (id) => serverRow(app, id, { onpick: (on) => pickOne(id, on) }));
   const none = h('ak-empty', { icon: 'search', heading: t('servers.none_found'), text: t('servers.none_found.why') }, pill(t('servers.show_all'), reset));
-  const more = pill('', () => {
+  const end = h('div', { class: 'end' });
+  const reached = new IntersectionObserver((entries) => {
+    if (!entries.at(-1).isIntersecting || matching.length <= most) return;
     most += STEP;
     paint();
+    // Said again when the end is still in sight.
+    reached.unobserve(end);
+    reached.observe(end);
   });
+  reached.observe(end);
   const accept = pill('', () => run(accept, t('servers.accepting'), async () => {
     await decisions.runAll(waiting(chosen()), 'accept');
     picked.clear();
@@ -36,8 +41,7 @@ export function serversView(app, role) {
   const actions = h('div', {}, accept);
   const other = h('div');
   const well = h('div', {},
-    h('div', { class: 'bar' }, search, states, sorts),
-    h('div', { class: 'caprow' }, shown, all), list, none, h('div', { class: 'acts' }, more));
+    h('div', { class: 'bar' }, all, search, states, sorts), list, none, end);
 
   const chosen = () => matching.filter((server) => picked.has(server.id));
 
@@ -76,13 +80,9 @@ export function serversView(app, role) {
 
   function paint() {
     draw(matching.slice(0, most), (server) => ({ picked: picked.has(server.id) }));
-    const total = ofRole(store.state.system.servers, role).length;
     const n = chosen().length;
-    setText(shown, n ? t('servers.picked', { n, all: matching.length }) : t('servers.shown', { n: matching.length, all: total }));
     all.checked = matching.length > 0 && n === matching.length;
     none.hidden = matching.length > 0;
-    more.parentElement.hidden = matching.length <= most;
-    setText(more, t('servers.more', { n: Math.min(STEP, matching.length - most) }));
     const ready = waiting(chosen()).length;
     if (accept.getAttribute('aria-busy') === 'true') return;
     setText(accept, t('servers.accept_picked', { n: ready }));
@@ -109,7 +109,10 @@ export function serversView(app, role) {
       find();
       paint();
     },
-    stop: () => decisions.settle(),
+    stop() {
+      reached.disconnect();
+      decisions.settle();
+    },
   };
 }
 
