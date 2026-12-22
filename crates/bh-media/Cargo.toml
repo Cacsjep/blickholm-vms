@@ -1,0 +1,13 @@
+[package]
+name = "bh-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 0
+
+[lints]
+workspace = true

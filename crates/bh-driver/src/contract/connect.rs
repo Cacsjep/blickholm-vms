@@ -1,0 +1,96 @@
+//! Finding out whether a device is ours, and signing in to it.
+
+use std::fmt;
+use std::sync::Arc;
+
+use super::Device;
+use crate::fault::Warning;
+
+/// User and password. They are shown nowhere, not even by `{:?}`.
+#[derive(Clone)]
+pub struct Login {
+    pub user: String,
+    pub password: String,
+}
+
+impl fmt::Debug for Login {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Login(***)")
+    }
+}
+
+/// How to reach the device at the address of the call.
+#[derive(Debug, Clone, Default)]
+pub struct Target {
+    /// `None`: the usual ports of the driver.
+    pub port: Option<u16>,
+    pub login: Option<Login>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Probe {
+    No { why: String },
+    Yes { certainty: Certainty, why: String },
+}
+
+/// A larger one is more certain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Certainty {
+    Possible,
+    Likely,
+    /// The maker's own interface answered.
+    Exact,
+}
+
+/// SHA-256 of the device's certificate.
+pub type CertificateHash = [u8; 32];
+
+/// What is remembered from the last time. Empty for a new device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Known {
+    /// Another certificate is `Fault::TlsChanged`.
+    pub certificate: Option<CertificateHash>,
+    /// A weaker way to sign in than this is `Fault::AuthWeaker`.
+    pub way: Option<Way>,
+}
+
+/// The ways to sign in. A larger one is stronger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SignIn {
+    None,
+    Basic,
+    OnvifToken,
+    Digest,
+}
+
+impl fmt::Display for SignIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::None => "no login",
+            Self::Basic => "basic",
+            Self::OnvifToken => "ONVIF token",
+            Self::Digest => "digest",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Way {
+    pub encrypted: bool,
+    pub sign_in: SignIn,
+}
+
+impl Way {
+    /// Weaker in either part. Then somebody may stand in between, and a person decides.
+    pub fn is_weaker_than(self, before: Self) -> bool {
+        self.sign_in < before.sign_in || (before.encrypted && !self.encrypted)
+    }
+}
+
+pub struct Connected {
+    pub device: Arc<dyn Device>,
+    pub way: Way,
+    /// To be remembered. `None` without encryption.
+    pub certificate: Option<CertificateHash>,
+    pub warnings: Vec<Warning>,
+}
