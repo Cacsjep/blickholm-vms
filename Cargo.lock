@@ -163,6 +163,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-archive"
+version = "0.1.0"
+dependencies = [
+ "bh-log",
+ "bh-media",
+ "bh-model",
+ "bh-mp4",
+ "ring",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "bh-auth"
 version = "0.1.0"
 dependencies = [
@@ -197,6 +209,8 @@ version = "0.1.0"
 dependencies = [
  "bh-log",
  "bh-model",
+ "serde",
+ "serde_json",
  "tokio",
  "tokio-postgres",
 ]
@@ -212,14 +226,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-driver-onvif"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-log",
+ "bh-media",
+ "bh-onvif",
+ "bh-rtsp",
+ "tokio",
+]
+
+[[package]]
+name = "bh-driver-rtsp"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-media",
+ "bh-rtsp",
+ "tokio",
+]
+
+[[package]]
 name = "bh-http"
 version = "0.1.0"
 dependencies = [
  "bh-log",
  "bh-model",
  "bh-tls",
+ "bh-ws",
  "http-body-util",
  "hyper",
+ "ring",
  "serde",
  "serde_json",
  "tokio",
@@ -234,6 +272,7 @@ version = "0.1.0"
 name = "bh-management"
 version = "0.1.0"
 dependencies = [
+ "bh-action",
  "bh-auth",
  "bh-config",
  "bh-db",
@@ -262,6 +301,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-mp4"
+version = "0.1.0"
+dependencies = [
+ "bh-media",
+]
+
+[[package]]
 name = "bh-node"
 version = "0.1.0"
 dependencies = [
@@ -273,6 +319,30 @@ dependencies = [
  "bh-tls",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bh-onvif"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-log",
+ "bh-media",
+ "ring",
+ "roxmltree",
+ "tokio",
+]
+
+[[package]]
+name = "bh-pipeline"
+version = "0.1.0"
+dependencies = [
+ "bh-archive",
+ "bh-driver",
+ "bh-log",
+ "bh-media",
+ "bh-model",
  "tokio",
 ]
 
@@ -289,6 +359,16 @@ dependencies = [
  "bh-tls",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bh-rtsp"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-log",
+ "bh-media",
  "tokio",
 ]
 
@@ -349,6 +429,10 @@ dependencies = [
  "windows-sys 0.61.2",
  "wry",
 ]
+
+[[package]]
+name = "bh-ws"
+version = "0.1.0"
 
 [[package]]
 name = "bit-set"
@@ -2594,6 +2678,15 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

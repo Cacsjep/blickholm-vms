@@ -1,6 +1,7 @@
 //! What a request for an action carries, before it is checked.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -48,8 +49,7 @@ impl Selection {
     }
 }
 
-/// Any value of JSON. It has no `Debug`, because it may be a secret. The order of the variants
-/// counts: the first one that fits is taken, so a whole number is never a decimal.
+/// Any value of JSON. The order of the variants counts: the first one that fits is taken, so a whole number is never a decimal.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Value {
@@ -60,4 +60,19 @@ pub enum Value {
     Text(String),
     List(Vec<Value>),
     Object(BTreeMap<String, Value>),
+}
+
+/// Says only what kind of value it is, because it may be a secret.
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Null => "Null",
+            Self::YesNo(_) => "YesNo(..)",
+            Self::Whole(_) => "Whole(..)",
+            Self::Decimal(_) => "Decimal(..)",
+            Self::Text(_) => "Text(..)",
+            Self::List(_) => "List(..)",
+            Self::Object(_) => "Object(..)",
+        })
+    }
 }

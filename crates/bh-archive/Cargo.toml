@@ -1,0 +1,25 @@
+[package]
+name = "bh-archive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 2
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-log = { workspace = true }
+bh-media = { workspace = true }
+bh-model = { workspace = true }
+bh-mp4 = { workspace = true }
+# SHA-256 of what is written, compared when it is read; the workspace has the crate anyway.
+ring = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The free space of a disk.
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

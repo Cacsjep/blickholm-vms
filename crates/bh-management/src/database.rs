@@ -135,11 +135,16 @@ pub(crate) fn query_failed(problem: &DbError) -> Response {
         DbError::BadValue { .. } | DbError::Other { .. } => 500,
         _ => 503,
     };
+    Response::from_error(status, query_error(problem))
+}
+
+/// Why a query failed, which is written to the log on the way.
+pub(crate) fn query_error(problem: &DbError) -> ApiError {
     bh_log::warn!(
         "A request failed in the database ({}): {problem}",
         problem.code()
     );
-    Response::from_error(status, problem.api_error())
+    problem.api_error()
 }
 
 fn not_set() -> ApiError {

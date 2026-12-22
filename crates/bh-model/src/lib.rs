@@ -7,13 +7,22 @@
 
 pub mod access;
 pub mod action;
+pub mod audit;
+pub mod change;
+pub mod choice;
+pub mod device;
 pub mod error;
 pub mod fingerprint;
 pub mod id;
 pub mod name;
+pub mod number;
 pub mod registration;
+pub mod rule;
 pub mod server;
 pub mod service;
 pub mod site;
 pub mod source;
+pub mod storage;
+pub mod stream;
+pub mod text;
 pub mod user;

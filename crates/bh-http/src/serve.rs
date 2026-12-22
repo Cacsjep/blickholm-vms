@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
+use hyper::upgrade::OnUpgrade;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -25,8 +26,9 @@ use crate::local::{LocalName, system};
 use crate::path::pairs;
 use crate::request::{Method, Request};
 use crate::response::Response;
-use crate::router::{Route, Router, Values};
-use crate::session::{check_origin, check_user};
+use crate::router::{Route, Router, Values, Work};
+use crate::session::{check_origin, check_page, check_user};
+use crate::ws::{self, Slot};
 
 const MAX_CONNECTIONS: usize = 256;
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
@@ -264,17 +266,24 @@ async fn connection<S>(
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let opened = Slot::default();
+    let slot = opened.clone();
     let service = service_fn(move |request: hyper::Request<Incoming>| {
         let router = Arc::clone(&router);
         let caller = caller.clone();
-        async move { Ok::<_, Infallible>(answer(&router, caller, request).await.into_http()) }
+        let slot = slot.clone();
+        async move {
+            let answer = answer(&router, caller, request, &slot).await;
+            Ok::<_, Infallible>(answer.into_http())
+        }
     });
     let mut builder = http1::Builder::new();
     builder
         .timer(Timer)
         .header_read_timeout(HEAD_LIMIT)
         .max_buf_size(MAX_HEAD);
-    let mut connection = pin!(builder.serve_connection(Stream::new(stream), service));
+    let connection = builder.serve_connection(Stream::new(stream), service);
+    let mut connection = pin!(connection.with_upgrades());
     let ended = tokio::select! {
         ended = connection.as_mut() => ended,
         () = stopped(&mut stopping) => {
@@ -284,6 +293,10 @@ async fn connection<S>(
     };
     if let Err(error) = ended {
         bh_log::debug!("A connection ended early: {error}");
+        return;
+    }
+    if let Some(socket) = opened.take() {
+        socket.run(stopped(&mut stopping)).await;
     }
 }
 
@@ -292,8 +305,13 @@ async fn stopped(stopping: &mut watch::Receiver<bool>) {
     let _ = stopping.wait_for(|stop| *stop).await;
 }
 
-async fn answer(router: &Router, caller: Caller, request: hyper::Request<Incoming>) -> Response {
-    match timeout(REQUEST_LIMIT, handle(router, caller, request)).await {
+async fn answer(
+    router: &Router,
+    caller: Caller,
+    request: hyper::Request<Incoming>,
+    slot: &Slot,
+) -> Response {
+    match timeout(REQUEST_LIMIT, handle(router, caller, request, slot)).await {
         Ok(answer) => answer,
         Err(_) => {
             bh_log::warn!(
@@ -309,8 +327,13 @@ async fn answer(router: &Router, caller: Caller, request: hyper::Request<Incomin
     }
 }
 
-async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incoming>) -> Response {
-    let (head, mut body) = request.into_parts();
+async fn handle(
+    router: &Router,
+    caller: Caller,
+    request: hyper::Request<Incoming>,
+    slot: &Slot,
+) -> Response {
+    let (mut head, mut body) = request.into_parts();
     // Everything that can refuse comes before the body is kept.
     let Accepted {
         route,
@@ -352,7 +375,13 @@ async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incomin
         caller,
         user,
     };
-    route.run(request).await
+    match route.work() {
+        Work::Answer(handler) => route.run(handler, request).await,
+        Work::Socket(socket) => {
+            let upgrade = head.extensions.remove::<OnUpgrade>();
+            ws::accept(socket, router.sockets(), request, upgrade, slot)
+        }
+    }
 }
 
 /// What is known of a request that may reach its handler.
@@ -388,7 +417,11 @@ async fn accept<'a>(
         ));
     };
     if matches!(caller, Caller::Network { .. }) {
-        check_origin(route.method(), &head.headers)?;
+        match route.work() {
+            Work::Answer(_) => check_origin(route.method(), &head.headers)?,
+            // A browser lets any page open one, with the cookies of this server.
+            Work::Socket(_) => check_page(&head.headers)?,
+        }
     }
     let user = router.user(caller, &head.headers).await;
     check_user(route.access(), user.as_ref())?;

@@ -15,9 +15,32 @@ pub enum Kind {
     Group,
     Role,
     Grant,
+    Storage,
+    Device,
+    Sensor,
+    Stream,
+    Rule,
 }
 
 impl Kind {
+    pub const ALL: [Self; 11] = [
+        Self::Site,
+        Self::Server,
+        Self::User,
+        Self::Group,
+        Self::Role,
+        Self::Grant,
+        Self::Storage,
+        Self::Device,
+        Self::Sensor,
+        Self::Stream,
+        Self::Rule,
+    ];
+
+    pub fn from_text(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Site => "site",
@@ -26,6 +49,11 @@ impl Kind {
             Self::Group => "group",
             Self::Role => "role",
             Self::Grant => "grant",
+            Self::Storage => "storage",
+            Self::Device => "device",
+            Self::Sensor => "sensor",
+            Self::Stream => "stream",
+            Self::Rule => "rule",
         }
     }
 }
@@ -91,6 +119,16 @@ uuid_ids! {
     RoleId is Role;
     /// The id of a grant.
     GrantId is Grant;
+    /// The id of a storage.
+    StorageId is Storage;
+    /// The id of a device.
+    DeviceId is Device;
+    /// The id of a sensor, which the page calls a camera.
+    SensorId is Sensor;
+    /// The id of a stream.
+    StreamId is Stream;
+    /// The id of a rule.
+    RuleId is Rule;
 }
 
 #[cfg(test)]
@@ -137,23 +175,21 @@ mod tests {
             GroupId::parse("7").map_err(kind_of).err(),
             RoleId::parse("7").map_err(kind_of).err(),
             GrantId::parse("7").map_err(kind_of).err(),
+            StorageId::parse("7").map_err(kind_of).err(),
+            DeviceId::parse("7").map_err(kind_of).err(),
+            SensorId::parse("7").map_err(kind_of).err(),
+            StreamId::parse("7").map_err(kind_of).err(),
+            RuleId::parse("7").map_err(kind_of).err(),
         ];
-        let wanted = [
-            Kind::Site,
-            Kind::Server,
-            Kind::User,
-            Kind::Group,
-            Kind::Role,
-            Kind::Grant,
-        ];
-        assert_eq!(found, wanted.map(|kind| Some(Some(kind))));
+        assert_eq!(found, Kind::ALL.map(|kind| Some(Some(kind))));
     }
 
     #[test]
     fn a_kind_is_written_as_its_text() {
-        for kind in [Kind::Site, Kind::Server, Kind::User, Kind::Group] {
+        for kind in Kind::ALL {
             let json = serde_json::to_string(&kind).unwrap();
             assert_eq!(json, format!("\"{}\"", kind.as_str()));
+            assert_eq!(Kind::from_text(kind.as_str()), Some(kind));
         }
     }
 

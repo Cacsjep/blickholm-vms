@@ -9,7 +9,7 @@ import { rowList, serverRow } from './server-row.js';
 const STEP = 100;
 
 export function serversView(app, role) {
-  const { decisions, store } = app;
+  const { acts, store } = app;
   const wanted = { term: '', state: '', sort: 'need' };
   const picked = new Set();
   let most = STEP;
@@ -35,8 +35,7 @@ export function serversView(app, role) {
   });
   reached.observe(end);
   const accept = pill('', () => run(accept, t('servers.accepting'), async () => {
-    await decisions.runAll(waiting(chosen()), 'accept');
-    picked.clear();
+    if (await acts.run('server.accept', waiting(chosen())) !== null) picked.clear();
   }).then(paint), { kind: 'primary' });
   const actions = h('div', {}, accept);
   const other = h('div');
@@ -49,7 +48,7 @@ export function serversView(app, role) {
   function change(part) {
     Object.assign(wanted, part);
     most = STEP;
-    decisions.settle();
+    acts.settle();
     find();
     const ids = new Set(matching.map((server) => server.id));
     for (const id of picked) if (!ids.has(id)) picked.delete(id);
@@ -75,7 +74,7 @@ export function serversView(app, role) {
   }
 
   function find() {
-    matching = select(ofRole(store.state.system.servers, role), wanted, (id) => decisions.of(id)?.from);
+    matching = select(ofRole(store.state.system.servers, role), wanted, (id) => acts.of(id)?.from);
   }
 
   function paint() {
@@ -111,7 +110,7 @@ export function serversView(app, role) {
     },
     stop() {
       reached.disconnect();
-      decisions.settle();
+      acts.settle();
     },
   };
 }

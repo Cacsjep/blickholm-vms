@@ -79,7 +79,7 @@ export async function story({ page, system, web }) {
       await page.seesText(t('server.state.pending'), row);
     } },
     { name: 'accept the recording server', async work() {
-      await page.click(button(t('server.accept'), row));
+      await page.click(button(t('action.server.accept.label'), row));
       await page.seesText(t('server.state.accepted'), row);
     } },
     { name: 'the recording server knows it is accepted', work: () => system.linkIs('accepted') },

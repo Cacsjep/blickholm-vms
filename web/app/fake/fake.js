@@ -34,13 +34,17 @@ async function answer(world, method, path, body) {
   const open = OPEN[`${method} ${path}`];
   if (open) return open(world, body);
   if (!world.signedIn) return nobody();
-  if (method === 'GET' && path === '/api/system') {
-    if (!world.expires) return good(world.system);
+  const [, name] = path.match(/^\/api\/do\/([^/]+)$/) ?? [];
+  if (method !== 'POST' || !name) return bad(404, 'http.not_found', 'There is nothing at this path.');
+  if (name === 'system.show') {
+    if (!world.expires) return good({ results: [{ state: 'done', value: world.system }] });
     Object.assign(world, { expires: false, signedIn: false });
     return nobody();
   }
-  const [, id, action] = path.match(/^\/api\/servers\/([^/]+)(?:\/(accept|refuse))?$/) ?? [];
-  return id ? decide(world, method, id, action) : bad(404, 'http.not_found', 'There is nothing at this path.');
+  const work = Object.hasOwn(ACTIONS, name) && ACTIONS[name];
+  if (!work) return bad(404, 'action.not_found', `There is no action ${name}.`, { action: name });
+  await pause(700);
+  return good({ results: body.targets.ids.map((id) => ({ target: id, ...toServer(world, id, work, body.with ?? {}) })) });
 }
 
 const OPEN = {
@@ -73,18 +77,30 @@ const OPEN = {
   },
 };
 
-async function decide(world, method, id, action) {
-  await pause(700);
-  const { system } = world;
-  const server = system.servers.find((one) => one.id === id);
-  if (!server) return bad(404, 'registration.not_found', 'There is no registration with this id.', { id });
-  if (world.failsOnce.delete(id)) return bad(503, 'database.timed_out', 'The database did not answer in time.');
-  if (method === 'DELETE') {
-    system.servers = system.servers.filter((one) => one !== server);
-    return { status: 204, doc: null };
-  }
-  const state = action === 'accept' ? 'accepted' : 'rejected';
-  if (server.state === state) return bad(409, 'registration.already_in_state', `This registration is already ${state}.`, { state });
-  Object.assign(server, { state, site: action === 'accept' ? SITE : null });
-  return good(server);
+const failed = (code, error, values) => ({ state: 'failed', error: failure(code, error, values) });
+
+/** One target of a call. It stops and undoes no other. */
+function toServer(world, id, work, given) {
+  const server = world.system.servers.find((one) => one.id === id);
+  if (!server) return failed('targets.not_found', 'There is no server with this id.', { kind: 'server', id });
+  if (world.failsOnce.delete(id)) return failed('database.timed_out', 'The database did not answer in time.');
+  return work(world.system, server, given);
 }
+
+function decided(server, state, site) {
+  if (server.state === state) return failed('registration.already_in_state', `This registration is already ${state}.`, { state });
+  Object.assign(server, { state, site });
+  return { state: 'done', thing: server };
+}
+
+const ACTIONS = {
+  'server.accept': ({ sites }, server, { site }) => {
+    if (!site && sites.length > 1) return failed('registration.site_needed', 'No site was named.', { count: String(sites.length) });
+    return decided(server, 'accepted', site ?? SITE);
+  },
+  'server.refuse': (system, server) => decided(server, 'rejected', null),
+  'server.remove': (system, server) => {
+    system.servers = system.servers.filter((one) => one !== server);
+    return { state: 'done' };
+  },
+};

@@ -25,7 +25,7 @@ use bh_model::server::{Decision, Server};
 use bh_model::service::{HostName, RecordingRole, ServiceKind};
 use bh_node::{Node, PartState, Service};
 use bh_tls::Trust;
-use serde_json::json;
+use serde_json::{Value, json};
 use testing::{Browser, Folder, Running, code_of, open, part, refused, until};
 use tokio_postgres::config::Host;
 use tokio_postgres::{Client, Config, NoTls};
@@ -155,14 +155,41 @@ impl Peer {
     }
 }
 
-/// `word` is `accept` or `refuse`.
-async fn decided(browser: &mut Browser, of: &Server, word: &str) -> Server {
-    let path = format!("/api/servers/{}/{word}", of.id.as_str());
-    let answer = browser.call("POST", &path, None).await;
+/// The results of an action, one for each target.
+async fn results(browser: &mut Browser, name: &str, body: Value) -> Vec<Value> {
+    let path = format!("/api/do/{name}");
+    let answer = browser.call("POST", &path, Some(&body)).await;
     assert_eq!(answer.status, 200);
-    let changed: Server = answer.json();
-    assert_eq!(changed.id, of.id);
-    changed
+    let mut answer: Value = answer.json();
+    serde_json::from_value(answer["results"].take()).unwrap()
+}
+
+/// The only result of an action.
+async fn result(browser: &mut Browser, name: &str, body: Value) -> Value {
+    let mut all = results(browser, name, body).await;
+    assert_eq!(all.len(), 1);
+    all.remove(0)
+}
+
+fn on(server: &Server) -> Value {
+    json!({ "targets": { "ids": [server.id] } })
+}
+
+async fn show(browser: &mut Browser) -> SystemView {
+    let mut shown = result(browser, "system.show", json!({})).await;
+    assert_eq!(shown["state"], "done");
+    // Without an error the field is left out.
+    assert!(shown["value"].get("servers_error").is_none());
+    serde_json::from_value(shown["value"].take()).unwrap()
+}
+
+/// Accepts or refuses, and gives back the server as it is then.
+async fn decided(browser: &mut Browser, of: &Server, name: &str) -> Server {
+    let mut done = result(browser, name, on(of)).await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["target"], of.id.as_str());
+    assert!(done.get("before").is_none(), "only a trial shows it");
+    serde_json::from_value(done["thing"].take()).unwrap()
 }
 
 #[tokio::test]
@@ -193,7 +220,7 @@ async fn a_recording_server_joins_and_is_taken_away_again() {
         let (_, error) = refused(peer.get(guarded).await);
         assert_eq!(error.values["state"], "pending");
 
-        let accepted = decided(&mut browser, &first, "accept").await;
+        let accepted = decided(&mut browser, &first, "server.accept").await;
         assert_eq!(accepted.state, RegistrationState::Accepted);
         assert!(accepted.site.is_some());
         let server = peer.get(guarded).await.unwrap();
@@ -204,22 +231,25 @@ async fn a_recording_server_joins_and_is_taken_away_again() {
         // People know it under the name it had; only its host name follows.
         assert_eq!((&newer.name, &newer.site), (&first.name, &accepted.site));
         assert_eq!(newer.host_name.as_str(), "rec-02.vms.example");
-        let system: SystemView = browser.call("GET", "/api/system", None).await.json();
+        let system = show(&mut browser).await;
         assert_eq!((system.servers, system.servers_error), (vec![newer], None));
 
-        let rejected = decided(&mut browser, &first, "refuse").await;
+        let rejected = decided(&mut browser, &first, "server.refuse").await;
         assert_eq!(rejected.state, RegistrationState::Rejected);
         assert_eq!(rejected.site, None);
         let (status, error) = refused(peer.get(guarded).await);
         assert_eq!((status, error.values["state"].as_str()), (403, "rejected"));
 
-        let path = format!("/api/servers/{}", first.id.as_str());
-        assert_eq!(browser.call("DELETE", &path, None).await.status, 204);
+        let done = result(&mut browser, "server.remove", on(&first)).await;
+        assert_eq!(done, json!({ "target": first.id, "state": "done" }));
         assert_eq!(refused(peer.get(own).await).0, 404);
-        let again = browser.call("DELETE", &path, None).await;
-        assert_eq!(again.refusal(), (404, "registration.not_found".to_owned()));
-        let wrong = browser.call("DELETE", "/api/servers/x", None).await;
-        assert_eq!(wrong.refusal(), (400, "server_id.invalid".to_owned()));
+        let again = result(&mut browser, "server.remove", on(&first)).await;
+        assert_eq!(again["state"], "failed");
+        assert_eq!(again["error"]["code"], "targets.not_found");
+        let body = json!({ "targets": { "ids": ["x"] } });
+        let path = "/api/do/server.remove";
+        let wrong = browser.call("POST", path, Some(&body)).await;
+        assert_eq!(wrong.refusal(), (400, "targets.id_invalid".to_owned()));
         running.end().await;
     })
     .await;
@@ -235,22 +265,68 @@ async fn steps_that_make_no_sense_are_refused() {
         let wanted = request("rec-01.vms.example", "0.1.0");
         let id = ask(&db, &shown, &wanted, 1).await.unwrap().server.id;
 
-        accept(&db, &id, None, "admin").await.unwrap();
+        accept(&db, &id, None, "admin", false).await.unwrap();
         assert!(accepted(&db, &shown).await.is_ok());
-        let twice = accept(&db, &id, None, "admin").await.unwrap_err();
-        assert_eq!(twice.status(), 409);
-        assert_eq!(code_of(&twice), "registration.already_in_state");
+        let twice = accept(&db, &id, None, "admin", false).await.unwrap_err();
+        assert_eq!(twice.code, "registration.already_in_state");
 
-        remove(&db, &id, "admin").await.unwrap();
+        remove(&db, &id, "admin", false).await.unwrap();
         for gone in [
-            remove(&db, &id, "admin").await.unwrap_err(),
-            decide(&db, &id, Decision::Reject, "admin")
+            remove(&db, &id, "admin", false).await.unwrap_err(),
+            decide(&db, &id, Decision::Reject, "admin", false)
                 .await
                 .unwrap_err(),
         ] {
-            assert_eq!(gone.status(), 404);
-            assert_eq!(code_of(&gone), "registration.not_found");
+            assert_eq!(gone.code, "registration.not_found");
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: cargo xtask test-db"]
+async fn a_trial_says_what_would_change_and_changes_nothing() {
+    with_database(|settings| async move {
+        let running = page::start(settings.clone(), Limits::default()).await;
+        let mut browser = page::set_up(&running).await;
+        let peer = Peer::new(&running);
+        let asked = peer.ask(&request("rec-01.vms.example", "0.1.0")).await;
+        for (name, after) in [
+            ("server.accept", json!("accepted")),
+            ("server.refuse", json!("rejected")),
+            ("server.remove", Value::Null),
+        ] {
+            let mut body = on(&asked);
+            body["try"] = json!(true);
+            let tried = result(&mut browser, name, body).await;
+            assert_eq!(tried["state"], "done", "{name}");
+            assert_eq!(tried["before"], json!(asked), "{name}");
+            assert_eq!(tried["after"]["state"], after, "{name}");
+            let servers = show(&mut browser).await.servers;
+            assert_eq!(servers, std::slice::from_ref(&asked), "{name}");
+        }
+        decided(&mut browser, &asked, "server.refuse").await;
+
+        // The newest first, and nothing about the reading in between.
+        let lines = connect(&settings).await.audit(None).await.unwrap();
+        let entries = lines.iter().map(|line| &line.entry);
+        let found: Vec<_> = entries
+            .map(|one| (one.action.as_str(), one.trial))
+            .collect();
+        let expected = [
+            ("server.refuse", false),
+            ("server.remove", true),
+            ("server.refuse", true),
+            ("server.accept", true),
+        ];
+        assert_eq!(found, expected);
+        let newest = &lines[0].entry;
+        assert_eq!(newest.who, "admin");
+        assert_eq!(newest.from.as_deref(), Some("127.0.0.1"));
+        assert_eq!(newest.target.as_ref().unwrap().id, asked.id.as_str());
+        assert_eq!(json!(newest.before), json!(asked));
+        assert_eq!(json!(newest.after)["state"], "rejected");
+        running.end().await;
     })
     .await;
 }
@@ -266,20 +342,32 @@ async fn with_several_sites_accepting_needs_the_site() {
         let second = "insert into bh_site (name) values ('Second site')";
         plain(&settings).await.batch_execute(second).await.unwrap();
 
-        let path = format!("/api/servers/{}/accept", asked.id.as_str());
-        let answer = browser.call("POST", &path, None).await;
-        let expected = (400, "registration.site_needed".to_owned());
-        assert_eq!(answer.refusal(), expected);
+        let failed = result(&mut browser, "server.accept", on(&asked)).await;
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["error"]["code"], "registration.site_needed");
 
-        let sites = connect(&settings).await.sites().await.unwrap();
+        // The page offers the sites that the system shows.
+        let sites = show(&mut browser).await.sites;
+        assert_eq!(sites, connect(&settings).await.sites().await.unwrap());
+        assert_eq!(sites.len(), 2);
         let site = sites
             .iter()
             .find(|site| site.name.as_str() == "Second site");
         let site = site.unwrap().id.clone();
-        let body = json!({ "site": site });
-        let answer = browser.call("POST", &path, Some(&body)).await;
-        assert_eq!(answer.status, 200);
-        assert_eq!(answer.json::<Server>().site, Some(site));
+        let mut body = on(&asked);
+        body["with"] = json!({ "site": site });
+        let done = result(&mut browser, "server.accept", body).await;
+        assert_eq!(done["thing"]["site"], site.as_str());
+
+        // The server is found by where it lies now.
+        let there = json!({ "targets": { "where": { "site": site } } });
+        let done = result(&mut browser, "server.refuse", there.clone()).await;
+        assert_eq!(done["target"], asked.id.as_str());
+        assert!(
+            results(&mut browser, "server.refuse", there)
+                .await
+                .is_empty()
+        );
         running.end().await;
     })
     .await;
@@ -304,7 +392,7 @@ async fn pending_registrations_have_an_upper_end() {
         assert!(!ask(&db, &shown("bb"), &wanted, 2).await.unwrap().is_new);
 
         let id = first.server.id;
-        accept(&db, &id, None, "admin").await.unwrap();
+        accept(&db, &id, None, "admin", false).await.unwrap();
         assert!(ask(&db, &shown("cc"), &wanted, 2).await.unwrap().is_new);
     })
     .await;

@@ -16,13 +16,13 @@ use super::{Note, note, unique};
 use crate::{Access, Client, ClientError, Method, Request, Response, Router, serve_https};
 
 /// An identity in a folder that is removed with it.
-struct Made {
-    identity: Identity,
+pub(super) struct Made {
+    pub(super) identity: Identity,
     folder: PathBuf,
 }
 
 impl Made {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let folder = std::env::temp_dir().join(unique());
         std::fs::create_dir_all(&folder).unwrap();
         let identity = load_or_create(&folder, &["localhost".to_owned()]).unwrap();
@@ -111,7 +111,7 @@ async fn me(request: Request) -> Response {
 }
 
 /// Sends a request with these header lines and returns the whole answer as text.
-async fn raw(connector: &Connector, addr: &str, line: &str, headers: &str) -> String {
+pub(super) async fn raw(connector: &Connector, addr: &str, line: &str, headers: &str) -> String {
     let tcp = TcpStream::connect(addr).await.unwrap();
     let (mut stream, _) = connector.connect(tcp, &Trust::FirstContact).await.unwrap();
     let request =

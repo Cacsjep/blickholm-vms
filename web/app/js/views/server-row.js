@@ -1,13 +1,12 @@
 // A recording server as a strip: what it is, its state, and what can be decided.
 import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
-import { decide } from '../decide.js';
 import { badge, pill, sign } from '../../../js/ui.js';
 import { placeOf, ROLE_ICONS, stateBadge } from '../servers.js';
 import { keyOf } from '../nodes/registry.js';
 
-/** Why a decision failed, or an empty text. That it worked is seen by the state. */
-export function decisionText(entry) {
+/** Why an action failed, or an empty text. That it worked is seen by the state. */
+export function problemText(entry) {
   return entry?.stage === 'failed' ? errorText(entry.problem) : '';
 }
 
@@ -25,28 +24,27 @@ export function serverRow(app, id, { onpick } = {}) {
     h('span', { class: 'grow' }, name, about, said), end);
 
   function paintEnd(entry) {
-    const busy = ['queued', 'doing'].includes(entry?.stage);
-    if (busy) {
-      fill(end, entry.stage === 'queued' ? badge({ text: t('server.queued'), tone: '' }) : h('ak-spinner', { label: t(`server.${entry.action}.doing`) }));
+    if (entry?.stage === 'doing') {
+      fill(end, h('ak-spinner', { label: t(`${entry.action}.doing`) }));
       return;
     }
     const more = h('ak-menu', { class: 'tiny', label: t('server.more', { name: server.name }), align: 'end' },
-      server.state !== 'rejected' && h('option', { value: 'refuse' }, `${t('server.refuse')}…`),
-      h('option', { value: 'remove', danger: true }, `${t('server.remove')}…`));
-    more.addEventListener('select', (e) => decide(app, server, e.detail));
-    fill(end, badge(stateBadge(server.state)), server.state !== 'accepted' && pill(t('server.accept'), () => decide(app, server, 'accept')), more);
+      server.state !== 'rejected' && h('option', { value: 'server.refuse' }, `${t('action.server.refuse.label')}…`),
+      h('option', { value: 'server.remove', danger: true }, `${t('action.server.remove.label')}…`));
+    more.addEventListener('select', (e) => app.acts.run(e.detail, [server]));
+    fill(end, badge(stateBadge(server.state)), server.state !== 'accepted' && pill(t('action.server.accept.label'), () => app.acts.run('server.accept', [server])), more);
   }
 
   return {
     el,
     update(now, { picked = false } = {}) {
       server = now;
-      const entry = app.decisions.of(id);
+      const entry = app.acts.of(id);
       setText(name, server.name);
       if (kind.dataset.role !== server.role) fill(kind, sign(ROLE_ICONS[server.role]));
       kind.dataset.role = server.role;
       setText(about, placeOf(server).host);
-      setText(said, decisionText(entry));
+      setText(said, problemText(entry));
       said.hidden = !said.textContent;
       if (tick) {
         tick.setAttribute('label', t('servers.pick', { name: server.name }));

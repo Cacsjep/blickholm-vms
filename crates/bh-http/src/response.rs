@@ -154,6 +154,19 @@ impl Response {
         refusal.with_value("allowed", allow)
     }
 
+    /// 101: what follows on this connection is no longer HTTP.
+    pub(crate) fn switched() -> Self {
+        Self {
+            status: 101,
+            ..Self::empty()
+        }
+    }
+
+    pub(crate) fn with_header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.extra.push((name, value));
+        self
+    }
+
     /// The HTTP status.
     pub fn status(&self) -> u16 {
         self.status

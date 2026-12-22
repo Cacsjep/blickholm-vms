@@ -65,13 +65,6 @@ pub struct UserView {
     pub rights: Vec<Right>,
 }
 
-const RIGHTS: [Right; 4] = [
-    Right::See,
-    Right::Configure,
-    Right::Operate,
-    Right::ManageAccess,
-];
-
 pub fn add(node: &Node, database: &Database, limits: Limits, service: &mut Service) -> Sessions {
     let this = Sessions {
         database: database.clone(),
@@ -168,7 +161,7 @@ async fn post(this: Sessions, request: Request) -> Result<Response, Response> {
 
 async fn show(this: Sessions, request: Request) -> Result<Response, Response> {
     // The router has asked the authenticator already.
-    let user = request.user().cloned().ok_or_else(nobody)?;
+    let user = user(&request)?.clone();
     let answer = Response::json(&signed_in(&this.database.get()?, user).await?);
     // The database renews a session in use, so the browser has to keep its cookie as long.
     Ok(match request.cookie(SESSION_COOKIE) {
@@ -184,17 +177,13 @@ async fn delete(this: Sessions, request: Request) -> Result<Response, Response> 
             .await
             .map_err(|why| query_failed(&why))?;
     }
-    bh_log::info!("The user {:?} signed out.", user_name(&request)?);
+    bh_log::info!("The user {:?} signed out.", user(&request)?.name);
     Ok(Response::empty().without_cookie(SESSION_COOKIE))
 }
 
-/// The name of the user who sent the request, for the log.
-pub(crate) fn user_name(request: &Request) -> Result<String, Response> {
-    // The router lets nobody else into a `User` route.
-    request
-        .user()
-        .map(|user| user.name.clone())
-        .ok_or_else(nobody)
+/// The user who sent the request. The router lets nobody else into a `User` route.
+pub(crate) fn user(request: &Request) -> Result<&User, Response> {
+    request.user().ok_or_else(nobody)
 }
 
 /// The user with the rights that their groups give them.
@@ -215,7 +204,7 @@ pub(crate) async fn signed_in(db: &Db, user: User) -> Result<SignedIn, Response>
 fn rights_everywhere(held: &[Held]) -> Vec<Right> {
     // Only a grant on the whole installation reaches what lies in no site.
     let is_held = |right: &Right| may(held, *right, &[]);
-    RIGHTS.into_iter().filter(is_held).collect()
+    Right::ALL.into_iter().filter(is_held).collect()
 }
 
 /// Begins a session of this user and puts its cookie into the answer.
@@ -380,7 +369,7 @@ mod tests {
             role: BuiltInRole::Administrator,
             scope,
         };
-        assert_eq!(rights_everywhere(&[held(Scope::Installation)]), RIGHTS);
+        assert_eq!(rights_everywhere(&[held(Scope::Installation)]), Right::ALL);
         assert!(rights_everywhere(&[held(Scope::Site(site))]).is_empty());
         assert!(rights_everywhere(&[]).is_empty());
     }

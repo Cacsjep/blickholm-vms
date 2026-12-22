@@ -79,24 +79,13 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 ## 3. Layout
 
 ```
-crates\bh-model\        layer 0  the one data model: ids, sites, servers, users and rights, actions; no I/O
-crates\bh-media\        layer 0  a video frame and its header as bytes
-crates\bh-log\          layer 1  log lines and files; text from outside goes through scrub()
-crates\bh-tls\          layer 1  the service's certificate; connections recognised by fingerprint
-crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand
-crates\bh-auth\         layer 1  password hashes and session tokens (ring)
-crates\bh-config\       layer 1  the settings a service reads before it reaches the database
-crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
-crates\bh-driver\       layer 1  the contract of camera drivers, their error codes, digest sign-in
-crates\bh-http\         layer 2  HTTP with JSON over HTTPS and the local channel, routes, the two clients
-crates\bh-action\       layer 2  the catalogue of actions and the one function that runs one
-crates\bh-rtsp\         layer 2  our own RTSP client: SDP, RTP, H.264 and H.265 to frames
-crates\bh-node\         layer 3  what every service has in common
-crates\bh-management\   layer 4  management server (library and program)
-crates\bh-recording\    layer 4  recording server, also in the failover role (library and program)
-crates\bh-tray\         layer 4  tray app, one code base for every service
-crates\bh-ctl\          layer 4  the command line for a service on the same computer (servers without a desktop, tests)
-crates\bh-setup\        layer 4  what the installers run: first settings, folders and their rights, the database, their removal
+crates\<name>\    one folder a crate; `cargo xtask map` says what each is for
+  layer 0   bh-model (the one data model, no I/O), bh-media, bh-ws
+  layer 1   bh-log, bh-tls, bh-service, bh-auth, bh-config, bh-db (Postgres), bh-driver, bh-mp4
+  layer 2   bh-http, bh-action, bh-rtsp, bh-onvif, bh-archive
+  layer 3   bh-node (what every service has in common)
+  layer 4   bh-management, bh-recording (also the failover role), bh-tray, bh-ctl,
+            bh-setup (what the installers run)
 xtask\                  the checks and helpers of section 6; standard library only
 tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,

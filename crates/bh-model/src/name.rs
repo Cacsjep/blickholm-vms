@@ -28,6 +28,11 @@ impl DisplayName {
         Self(host.as_str().chars().take(MAX_CHARS).collect())
     }
 
+    /// For names in this crate, which its tests see to be valid.
+    pub(crate) fn fixed(name: &'static str) -> Self {
+        Self(name.to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

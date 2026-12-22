@@ -42,7 +42,7 @@ export function overview(app) {
       for (const one of queues) one.update(servers);
       calm.hidden = bad.length > 0 || !!problem || queues.some((one) => !one.el.hidden);
     },
-    stop: () => app.decisions?.settle(),
+    stop: () => app.acts?.settle(),
   };
 }
 
@@ -72,7 +72,7 @@ function queue(app, role) {
       const all = ofRole(servers, role);
       const n = waiting(all).length;
       // One that was just decided on stays until the reader leaves, so its result can be read.
-      const here = all.filter((server) => server.state === 'pending' || app.decisions.of(server.id)?.from === 'pending');
+      const here = all.filter((server) => server.state === 'pending' || app.acts.of(server.id)?.from === 'pending');
       setText(title, count(`overview.wait.${role}`, n));
       show(here.sort((a, b) => byNeed({ ...a, state: 'pending' }, { ...b, state: 'pending' })).slice(0, HERE));
       el.hidden = !here.length;

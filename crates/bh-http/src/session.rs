@@ -24,12 +24,18 @@ pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> 
         .map(|(_, value)| value)
 }
 
-/// Refuses a change that a page of another server asks for in a browser. A program that is not a
-/// browser sends no `Origin`. For requests over HTTPS; the local channel has no pages.
+/// Refuses a change that a page of another server asks for in a browser. For requests over HTTPS;
+/// the local channel has no pages.
 pub(crate) fn check_origin(method: Method, headers: &HeaderMap) -> Result<(), Response> {
     if method == Method::Get {
         return Ok(());
     }
+    check_page(headers)
+}
+
+/// Refuses what a page of another server asks for in a browser, whatever it is. A program that is
+/// not a browser sends no `Origin`.
+pub(crate) fn check_page(headers: &HeaderMap) -> Result<(), Response> {
     let Some(origin) = headers.get(ORIGIN) else {
         return Ok(());
     };
@@ -50,7 +56,7 @@ pub(crate) fn check_origin(method: Method, headers: &HeaderMap) -> Result<(), Re
     };
     let (origin, host) = (shown(origin.as_bytes()), shown(host));
     let sentence = format!(
-        "This change was asked for by a page of {origin}, and only a page of https://{host} may \
+        "This was asked for by a page of {origin}, and only a page of https://{host} may \
          ask for it: open the page of this server itself and try again."
     );
     Err(Response::error(403, "http.other_origin", sentence)

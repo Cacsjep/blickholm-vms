@@ -1,11 +1,11 @@
 // The system as the server showed it last. One place asks; the tree and the open view are told.
-import { ask } from './ask.js';
+import { read } from './act.js';
 
 const EVERY = 5_000;
 const LIMIT = 10_000;
 
 /**
- * `state.system`: the last answer of `GET /api/system`; `state.failure`: why there was none just
+ * `state.system`: the last answer of `system.show`; `state.failure`: why there was none just
  * now; `state.at`: when the last one came, in milliseconds.
  */
 export class Store extends EventTarget {
@@ -32,13 +32,10 @@ export class Store extends EventTarget {
     return this.#asking;
   }
 
-  /** Puts a changed registration in its place at once, without waiting for the next answer. */
-  put(server) {
-    this.#edit((servers) => servers.map((one) => (one.id === server.id ? server : one)));
-  }
-
-  remove(id) {
-    this.#edit((servers) => servers.filter((one) => one.id !== id));
+  /** Puts changed servers in their places at once, without waiting for the next answer. `now`: by id
+   *  the server as it is now, or null when it is gone. */
+  change(now) {
+    this.#edit((servers) => servers.map((one) => (now.has(one.id) ? now.get(one.id) : one)).filter(Boolean));
   }
 
   #wake = () => {
@@ -59,7 +56,7 @@ export class Store extends EventTarget {
       // An answer from before a change would show the old state for a moment, so it is asked again.
       before = this.#changes;
       try {
-        next = { system: await ask('GET', '/api/system', undefined, { limit: LIMIT }), failure: null, at: Date.now() };
+        next = { system: await read('system.show', { limit: LIMIT }), failure: null, at: Date.now() };
       } catch (failure) {
         next = { ...this.state, failure };
       }

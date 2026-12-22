@@ -4,7 +4,7 @@
 
 use std::pin::{Pin, pin};
 
-use bh_http::Response;
+use bh_model::error::ApiError;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 
@@ -41,12 +41,12 @@ pub(super) async fn work(mut jobs: mpsc::Receiver<Job>, stop: impl Future<Output
 
 impl Queue {
     /// Waits for the turn of `change` and for its end. A change that has begun is finished also
-    /// when the caller goes away; one that has not is left out. The time limit of the request is
-    /// the limit of the wait.
+    /// when the caller goes away; one that has not is left out. The wait has a limit, because
+    /// the queue is short and every query of a change has one.
     pub(super) async fn run<T: Send + 'static>(
         &self,
         change: impl Future<Output = T> + Send + 'static,
-    ) -> Result<T, Response> {
+    ) -> Result<T, ApiError> {
         let (answer, answered) = oneshot::channel();
         let job: Job = Box::pin(async move {
             if !answer.is_closed() {
@@ -63,21 +63,19 @@ impl Queue {
     }
 }
 
-fn busy() -> Response {
-    Response::error(
-        503,
+fn busy() -> ApiError {
+    ApiError::new(
         "registration.busy",
         format!(
             "{LENGTH} changes of registrations already wait for the database, so this one was \
              not made: try again in a moment."
         ),
     )
-    .with_value("waiting", LENGTH.to_string())
+    .with("waiting", LENGTH.to_string())
 }
 
-fn interrupted() -> Response {
-    Response::error(
-        503,
+fn interrupted() -> ApiError {
+    ApiError::new(
         "registration.interrupted",
         "The change of the registration was not finished, because the management server is \
          stopping or its work on registrations failed: try again when it runs, and look into its \
@@ -92,7 +90,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
-    use crate::testing::{code_of, soon};
+    use crate::testing::soon;
 
     #[tokio::test]
     async fn changes_do_not_overlap() {
@@ -124,8 +122,7 @@ mod tests {
         let (queue, jobs) = new();
         soon(work(jobs, ready(()))).await;
         let refusal = queue.run(ready(())).await.unwrap_err();
-        assert_eq!(refusal.status(), 503);
-        assert_eq!(code_of(&refusal), "registration.interrupted");
+        assert_eq!(refusal.code, "registration.interrupted");
     }
 
     #[tokio::test]
@@ -146,7 +143,7 @@ mod tests {
             assert!(!answered);
         }
         let refusal = queue.run(ready(())).await.unwrap_err();
-        assert_eq!(code_of(&refusal), "registration.busy");
+        assert_eq!(refusal.code, "registration.busy");
         drop(queue);
         soon(work(jobs, pending())).await;
         assert_eq!(done.load(Ordering::SeqCst), 0);

@@ -20,6 +20,10 @@ use tokio_postgres::{Client, Config, NoTls};
 
 #[path = "postgres/access.rs"]
 mod access;
+#[path = "postgres/config.rs"]
+mod config;
+#[path = "postgres/devices.rs"]
+mod devices;
 #[path = "postgres/upgrade.rs"]
 mod upgrade;
 #[path = "postgres/users.rs"]

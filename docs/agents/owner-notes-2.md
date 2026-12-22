@@ -86,4 +86,9 @@ Code signing of the installers and programs is set aside until the product is ne
 - **The first goal after V1**: a real camera is in the system, records on motion (the sensitivity can be set), is seen live, and its recordings can be inspected. The live view and the archive view work and look as in OpenXClient; its code may be read and copied where it fits.
 - **ONVIF is taken in full**: video, audio, metadata, events, inputs, outputs, and whatever else it gives. It gets the depth it needs.
 
+## 31. How video comes from the camera
+
+- **RTSP over UDP is the default.** RTSP over TCP and RTSP over HTTP are supported too. Which one is a setting of the **stream**, changed in the stream's settings.
+- **Secure RTSP is supported as well** (RTSP over TLS, and through HTTPS where a camera offers it that way). The stream's transport is one of: UDP, TCP, HTTP, secure.
+
 End of the guide.

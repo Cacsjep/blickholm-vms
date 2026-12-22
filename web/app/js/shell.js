@@ -20,7 +20,7 @@ const ROOT = { kind: 'system' };
 export class Shell {
   #app;
   #store;
-  #decisions;
+  #acts;
   #view = null;
   /** What the main place shows: a node, or why it shows none. */
   #shown = null;
@@ -45,7 +45,7 @@ export class Shell {
     this.#app = app;
     this.#tree = new Tree((key) => this.go(key), search);
     this.#store = app.store;
-    this.#decisions = app.decisions;
+    this.#acts = app.acts;
     this.#user = userMenu(app);
     this.#side = h('div', { class: 'pane side' }, h('div', { class: 'surface' }, h('div', { class: 'side-in' },
       h('div', { class: 'product' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), h('span', { class: 'label' }, t('product.name'))),
@@ -60,7 +60,7 @@ export class Shell {
     this.el = h('div', { class: 'screen shell' },
       resizable(this.#side, main, { name: t('nav.resize'), store: 'bh.app.side', start: side, ...WIDTHS }), this.#shade);
     this.#store.addEventListener('change', this.#update);
-    this.#decisions.addEventListener('change', this.#update);
+    this.#acts.addEventListener('change', this.#update);
     addEventListener('hashchange', this.#update);
     addEventListener('keydown', this.#key);
     this.#narrow.addEventListener('change', this.#fold);
@@ -72,7 +72,7 @@ export class Shell {
     this.#leaveView();
     this.#user.close();
     this.#store.removeEventListener('change', this.#update);
-    this.#decisions.removeEventListener('change', this.#update);
+    this.#acts.removeEventListener('change', this.#update);
     removeEventListener('hashchange', this.#update);
     removeEventListener('keydown', this.#key);
     this.#narrow.removeEventListener('change', this.#fold);

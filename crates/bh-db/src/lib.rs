@@ -7,13 +7,23 @@
 //! The connection is not encrypted, so the database has to run on the same computer.
 
 mod access;
+mod audit;
+mod config;
 mod connect;
+mod device;
 mod error;
+mod json;
 mod migrate;
+mod revision;
+mod rule;
 mod server;
 mod setting;
 mod site;
+mod storage;
 mod user;
 
+pub use audit::AUDIT_PAGE;
+pub use config::ServerPart;
 pub use connect::{ConnectOptions, Db};
+pub use device::{DEVICE_PAGE, SealedPassword};
 pub use error::DbError;

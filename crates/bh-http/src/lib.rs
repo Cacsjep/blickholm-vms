@@ -1,12 +1,14 @@
 //! The one way every Blickholm interface speaks: HTTP/1.1 with JSON, served with the same routes
 //! over HTTPS and over a local channel (a named pipe on Windows, a Unix socket on Linux), and the
-//! two clients for it. It may use `hyper`, `http-body-util`, `tokio`, `windows-sys`, `bh-model`,
-//! `bh-log` and `bh-tls`; no other crate names `hyper`, and no type of it is shown here.
+//! two clients for it. It may use `hyper`, `http-body-util`, `tokio`, `ring`, `windows-sys`,
+//! `bh-model`, `bh-log`, `bh-tls` and `bh-ws`; no other crate names `hyper`, and no type of it is
+//! shown here.
 //!
 //! A service builds one [`Router`] and hands it to [`serve_https`] and [`serve_local`]. Who may
 //! call a route is declared with the route ([`Access`]) and checked in one place, before the
 //! handler runs. Over HTTPS only another service, calling with [`Client`], is asked for its
-//! certificate; a browser never is, so [`Access::Peer`] refuses it.
+//! certificate; a browser never is, so [`Access::Peer`] refuses it. A route can also be a
+//! WebSocket, see [`ws`].
 //!
 //! In a debug build only, `BH_TEST_LOCAL_ADMIN=1` at the start of [`serve_local`] makes every local
 //! caller an administrator, for automatic tests; a release build has no such code.
@@ -26,6 +28,7 @@ mod session;
 mod unix;
 #[cfg(windows)]
 mod win;
+pub mod ws;
 
 #[cfg(test)]
 mod tests;

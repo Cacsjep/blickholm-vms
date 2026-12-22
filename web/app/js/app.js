@@ -3,8 +3,8 @@
 import { fill, h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
+import { Acts } from './act.js';
 import { ask, isSignedOut, onSignedOut } from './ask.js';
-import { Decisions } from './decisions.js';
 import { loading, standStill, unsay } from '../../js/ui.js';
 import { wizard } from './setup/wizard.js';
 import { Shell } from './shell.js';
@@ -14,7 +14,7 @@ import { Store } from './store.js';
 export class App {
   user = null;
   store = null;
-  decisions = null;
+  acts = null;
   #place;
   #surface = null;
   #show = null;
@@ -43,7 +43,7 @@ export class App {
   enter(user) {
     this.user = user;
     this.store = new Store();
-    this.decisions = new Decisions(this.store);
+    this.acts = new Acts(this.store);
     this.#set(() => new Shell(this, { search: this.#start.search, side: this.#start.side }));
     this.store.start();
   }
@@ -107,9 +107,10 @@ export class App {
   #leave() {
     unsay();
     this.store?.stop();
+    this.acts?.stop();
     this.user = null;
     this.store = null;
-    this.decisions = null;
+    this.acts = null;
   }
 
   #wait() {

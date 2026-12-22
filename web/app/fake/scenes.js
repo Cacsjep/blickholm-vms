@@ -1,6 +1,6 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
-import { idOf, server, world } from './data.js';
+import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
 
@@ -50,6 +50,11 @@ export const SCENES = {
   'servers-empty': scene(() => {}, { hash: '#/recording/local' }),
   'system-waiting': scene(several),
   'servers-waiting': scene(several, { hash: '#/recording/local' }),
+  // Accepting asks for the site.
+  'servers-several-sites': scene((it) => {
+    several(it);
+    it.system.sites.push({ id: idOf(9002), name: 'Nord', parent: SITE }, { id: idOf(9003), name: 'Süd', parent: SITE });
+  }, { hash: '#/recording/local' }),
   'system-many': scene((it) => {
     const numbers = Array.from({ length: 300 }, (_, at) => at + 1);
     it.system.servers = [...numbers.map((number) => server(number, stateOf(number))), server(1, 'accepted', 'failover'), server(2, 'pending', 'failover')];

@@ -1,0 +1,25 @@
+[package]
+name = "bh-rtsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 2
+
+[lints]
+workspace = true
+
+[features]
+# The camera of the tests, for the tests of the crates above.
+testing = []
+
+[dependencies]
+bh-driver = { workspace = true }
+bh-log = { workspace = true }
+bh-media = { workspace = true }
+# net: the TCP connection; io-util: reading and writing it; rt: the task that owns a session;
+# time: the limits; sync: the questions to that task; macros: select! and the tests.
+tokio = { workspace = true, features = ["net", "io-util", "rt", "time", "sync", "macros"] }

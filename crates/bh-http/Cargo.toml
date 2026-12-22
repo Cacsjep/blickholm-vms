@@ -16,9 +16,12 @@ workspace = true
 bh-log = { workspace = true }
 bh-model = { workspace = true }
 bh-tls = { workspace = true }
+bh-ws = { workspace = true }
 http-body-util = "0.1"
 # HTTP/1.1 only, both sides of it.
 hyper = { version = "1", default-features = false, features = ["http1", "server", "client"] }
+# The key of the WebSocket handshake (SHA-1, fixed by its RFC) and random masks.
+ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # net: TCP, pipes and Unix sockets; rt: a task for each connection; time: the limits;

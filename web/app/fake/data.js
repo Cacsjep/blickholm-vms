@@ -14,7 +14,7 @@ function addressOf(number, role) {
   return number <= 230 ? `192.0.2.${number + 20}` : `198.51.100.${number - 230}`;
 }
 
-/** The only site there is. */
+/** The first site, and in most scenes the only one. */
 export const SITE = idOf(9001);
 
 /** `role`: active or failover. `state`: pending, accepted or rejected. */
@@ -52,6 +52,7 @@ export function world() {
         parts: ['certificate', 'database', 'listener'].map(well),
       },
       servers: [],
+      sites: [{ id: SITE, name: 'VMS-01', parent: null }],
     },
   };
 }

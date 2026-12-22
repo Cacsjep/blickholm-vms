@@ -187,6 +187,16 @@ pub(crate) fn maybe_text(row: &Row, at: usize) -> Result<Option<&str>, DbError> 
     row.try_get(at).map_err(|error| DbError::from_query(&error))
 }
 
+/// The bytes in the column at `at`, or `None` when the column is empty.
+pub(crate) fn bytes(row: &Row, at: usize) -> Result<Option<Vec<u8>>, DbError> {
+    row.try_get(at).map_err(|error| DbError::from_query(&error))
+}
+
+/// The whole number in the column at `at`, which has to be a `bigint`.
+pub(crate) fn number(row: &Row, at: usize) -> Result<i64, DbError> {
+    row.try_get(at).map_err(|error| DbError::from_query(&error))
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;

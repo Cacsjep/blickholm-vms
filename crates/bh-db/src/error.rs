@@ -40,6 +40,11 @@ pub enum DbError {
     Duplicate {
         rule: String,
     },
+    /// Something another entry needs would be removed, or something is named that does not
+    /// exist. `rule` is the name of the constraint in the database.
+    BrokenLink {
+        rule: String,
+    },
     Other {
         said: String,
     },
@@ -80,11 +85,15 @@ impl DbError {
         if code == Some(&SqlState::QUERY_CANCELED) {
             return Self::TimedOut;
         }
-        if code == Some(&SqlState::UNIQUE_VIOLATION) {
+        let rule = || {
             let rule = error.as_db_error().and_then(|error| error.constraint());
-            return Self::Duplicate {
-                rule: rule.unwrap_or("unique").to_owned(),
-            };
+            rule.unwrap_or("not known").to_owned()
+        };
+        if code == Some(&SqlState::UNIQUE_VIOLATION) {
+            return Self::Duplicate { rule: rule() };
+        }
+        if code == Some(&SqlState::FOREIGN_KEY_VIOLATION) {
+            return Self::BrokenLink { rule: rule() };
         }
         Self::Other { said: said(error) }
     }
@@ -109,6 +118,7 @@ impl DbError {
             Self::SchemaNewer { .. } => "database.schema_newer",
             Self::BadValue { .. } => "database.bad_value",
             Self::Duplicate { .. } => "database.duplicate",
+            Self::BrokenLink { .. } => "database.broken_link",
             Self::Other { .. } => "database.failed",
         }
     }
@@ -129,7 +139,7 @@ impl DbError {
                 .with("found", found.to_string())
                 .with("known", known.to_string()),
             Self::BadValue { entry, said } => answer.with("entry", entry).with("reason", said),
-            Self::Duplicate { rule } => answer.with("rule", rule),
+            Self::Duplicate { rule } | Self::BrokenLink { rule } => answer.with("rule", rule),
         }
     }
 }
@@ -193,6 +203,10 @@ impl fmt::Display for DbError {
                 f,
                 "Another entry in the database already holds a value that may be there only once ({rule}): remove that entry first.",
             ),
+            Self::BrokenLink { rule } => write!(
+                f,
+                "Something here is still used by another entry, or belongs to one that is gone ({rule}): load the page again, and remove first what still belongs to it.",
+            ),
             Self::Other { said } => write!(
                 f,
                 "The database could not do what was asked ({said}): the log of Postgres says more.",
@@ -234,6 +248,9 @@ mod tests {
             },
             DbError::Duplicate {
                 rule: "once".to_owned(),
+            },
+            DbError::BrokenLink {
+                rule: "link".to_owned(),
             },
             DbError::Other { said: said() },
         ]

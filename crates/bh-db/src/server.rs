@@ -1,5 +1,6 @@
 //! The recording servers that asked to join, one row for each.
 
+use bh_model::error::ModelError;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{ServerId, SiteId};
 use bh_model::name::DisplayName;
@@ -81,20 +82,29 @@ impl Db {
         self.rows(SAVE, &values).await.map(drop)
     }
 
-    /// Whether there was one to remove.
+    /// Whether there was one to remove. A server that still has devices is
+    /// `DbError::BrokenLink`.
     pub async fn remove_server(&self, id: &ServerId) -> Result<bool, DbError> {
         let rows = self.rows(REMOVE, &[id.as_str()]).await?;
         Ok(!rows.is_empty())
     }
 
-    /// A new id for a server that is not stored yet.
-    pub async fn new_server_id(&self) -> Result<ServerId, DbError> {
-        let rows = self.rows(NEW_ID, &[]).await?;
-        let id = rows.first().map(|row| text(row, 0)).transpose()?;
-        ServerId::parse(id.unwrap_or_default()).map_err(|error| DbError::BadValue {
-            entry: "a new server id".to_owned(),
+    /// A new id for something that is not stored yet, such as a `DeviceId`.
+    pub async fn new_id<T: TryFrom<String, Error = ModelError>>(&self) -> Result<T, DbError> {
+        T::try_from(self.new_uuid().await?).map_err(|error| DbError::BadValue {
+            entry: "a new id".to_owned(),
             said: error.to_string(),
         })
+    }
+
+    pub async fn new_server_id(&self) -> Result<ServerId, DbError> {
+        self.new_id().await
+    }
+
+    pub(crate) async fn new_uuid(&self) -> Result<String, DbError> {
+        let rows = self.rows(NEW_ID, &[]).await?;
+        let id = rows.first().map(|row| text(row, 0)).transpose()?;
+        Ok(id.unwrap_or_default().to_owned())
     }
 }
 

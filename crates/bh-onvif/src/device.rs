@@ -1,0 +1,221 @@
+//! The device service: the clock, the other services, and what the device is.
+
+use bh_media::UtcMicros;
+
+use crate::address::{self, Place};
+use crate::read::{Node, Read, attribute, child, child_text, children, text, truth, value};
+use crate::soap::{DEVICE, EVENTS, MEDIA1, MEDIA2, Question, Service, TT};
+use crate::time::from_parts;
+use crate::write::element;
+
+/// Every device has its first service here.
+pub(crate) const DEVICE_PATH: &str = "/onvif/device_service";
+
+/// What the device says it is. `None` where it says nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Information {
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+    pub serial: Option<String>,
+    pub hardware: Option<String>,
+}
+
+/// What a device tells anybody who searches for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scopes {
+    pub name: Option<String>,
+    pub hardware: Option<String>,
+    /// The ONVIF profiles it claims, such as `T` or `Streaming`.
+    pub profiles: Vec<String>,
+}
+
+/// Where the services we use are, as the device names them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Services {
+    pub device: Option<String>,
+    pub media1: Option<String>,
+    pub media2: Option<String>,
+    pub events: Option<String>,
+    /// How many event receivers the device takes.
+    pub max_pull_points: Option<u32>,
+}
+
+/// The same at the host and the port we know.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Places {
+    pub media1: Option<Place>,
+    pub media2: Option<Place>,
+    pub events: Option<Place>,
+    pub max_pull_points: Option<u32>,
+    /// The port the device names for itself.
+    pub own_port: Option<u16>,
+}
+
+impl Services {
+    pub fn places(&self, port: u16) -> Places {
+        let own_port = self.device.as_deref().and_then(address::http_port);
+        let place = |named: &Option<String>| address::place(named.as_deref()?, port, own_port);
+        Places {
+            media1: place(&self.media1),
+            media2: place(&self.media2),
+            events: place(&self.events),
+            max_pull_points: self.max_pull_points,
+            own_port,
+        }
+    }
+}
+
+fn ask(name: &'static str, inside: String) -> Question {
+    Question::new(Service::Device, name, inside)
+}
+
+/// Anybody may ask it, without a login.
+pub(crate) fn clock() -> Question {
+    ask("GetSystemDateAndTime", String::new())
+}
+
+/// `None` when the device does not say its time in UTC.
+pub(crate) fn read_clock(answer: Node<'_, '_>) -> Read<Option<UtcMicros>> {
+    let clock = child(answer, DEVICE, "SystemDateAndTime").ok_or("it holds no time")?;
+    let Some(utc) = child(clock, TT, "UTCDateTime") else {
+        return Ok(None);
+    };
+    let numbers = |part: &str, names: [&str; 3]| -> Option<[i64; 3]> {
+        let part = child(utc, TT, part)?;
+        let [one, two, three] = names.map(|name| value::<i64>(part, name));
+        Some([one?, two?, three?])
+    };
+    Ok(numbers("Date", ["Year", "Month", "Day"])
+        .zip(numbers("Time", ["Hour", "Minute", "Second"]))
+        .and_then(|(date, time)| from_parts(date, time)))
+}
+
+pub(crate) fn information() -> Question {
+    ask("GetDeviceInformation", String::new())
+}
+
+pub(crate) fn read_information(answer: Node<'_, '_>) -> Read<Information> {
+    let said = |name| child_text(answer, DEVICE, name);
+    Ok(Information {
+        manufacturer: said("Manufacturer"),
+        model: said("Model"),
+        firmware: said("FirmwareVersion"),
+        serial: said("SerialNumber"),
+        hardware: said("HardwareId"),
+    })
+}
+
+pub(crate) fn services() -> Question {
+    ask("GetServices", element("q:IncludeCapability", true))
+}
+
+pub(crate) fn read_services(answer: Node<'_, '_>) -> Read<Services> {
+    let mut services = Services::default();
+    for service in children(answer, DEVICE, "Service") {
+        let address = child_text(service, DEVICE, "XAddr");
+        let namespace = child_text(service, DEVICE, "Namespace").unwrap_or_default();
+        match namespace.as_str() {
+            DEVICE => services.device = address,
+            MEDIA1 => services.media1 = address,
+            MEDIA2 => services.media2 = address,
+            EVENTS => {
+                services.events = address;
+                services.max_pull_points = child(service, DEVICE, "Capabilities")
+                    .and_then(|inside| child(inside, EVENTS, "Capabilities"))
+                    .and_then(|own| attribute(own, "MaxPullPoints"));
+            }
+            _ => {}
+        }
+    }
+    if services.media1.is_none() && services.media2.is_none() && services.events.is_none() {
+        return Err("it lists no service we use".to_owned());
+    }
+    Ok(services)
+}
+
+/// For devices that do not know `GetServices`. Media2 is never in the answer.
+pub(crate) fn capabilities() -> Question {
+    ask("GetCapabilities", element("q:Category", "All"))
+}
+
+pub(crate) fn read_capabilities(answer: Node<'_, '_>) -> Read<Services> {
+    let all = child(answer, DEVICE, "Capabilities").ok_or("it holds no capabilities")?;
+    let address = |name| child_text(child(all, TT, name)?, TT, "XAddr");
+    Ok(Services {
+        device: address("Device"),
+        media1: address("Media"),
+        media2: None,
+        events: address("Events"),
+        max_pull_points: None,
+    })
+}
+
+pub(crate) fn service_capabilities() -> Question {
+    ask("GetServiceCapabilities", String::new())
+}
+
+/// Whether the device takes the ONVIF token.
+pub(crate) fn read_takes_token(answer: Node<'_, '_>) -> Read<bool> {
+    Ok(child(answer, DEVICE, "Capabilities")
+        .and_then(|all| child(all, DEVICE, "Security"))
+        .and_then(|security| security.attribute("UsernameToken"))
+        .and_then(truth)
+        .unwrap_or(false))
+}
+
+pub(crate) fn scopes() -> Question {
+    ask("GetScopes", String::new())
+}
+
+pub(crate) fn read_scopes(answer: Node<'_, '_>) -> Read<Scopes> {
+    let mut scopes = Scopes::default();
+    for scope in children(answer, DEVICE, "Scopes") {
+        let Some(item) = child(scope, TT, "ScopeItem").and_then(text) else {
+            continue;
+        };
+        let Some((kind, named)) = item
+            .strip_prefix("onvif://www.onvif.org/")
+            .and_then(|path| path.split_once('/'))
+        else {
+            continue;
+        };
+        match kind.to_ascii_lowercase().as_str() {
+            "name" => scopes.name = Some(decoded(named)),
+            "hardware" => scopes.hardware = Some(decoded(named)),
+            "profile" => scopes.profiles.push(decoded(named)),
+            _ => {}
+        }
+    }
+    Ok(scopes)
+}
+
+/// `%20` and the like. What is no such code stays as it is.
+fn decoded(text: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = text.as_bytes();
+    while let Some((first, behind)) = rest.split_first() {
+        let code = (*first == b'%')
+            .then(|| behind.split_at_checked(2))
+            .flatten()
+            .and_then(|(code, after)| {
+                let code = std::str::from_utf8(code).ok()?;
+                Some((u8::from_str_radix(code, 16).ok()?, after))
+            });
+        let (byte, after) = code.unwrap_or((*first, behind));
+        bytes.push(byte);
+        rest = after;
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scopes_are_decoded() {
+        assert_eq!(decoded("Front%20door%zz%"), "Front door%zz%");
+        assert_eq!(decoded("%C3%A4"), "\u{e4}");
+    }
+}

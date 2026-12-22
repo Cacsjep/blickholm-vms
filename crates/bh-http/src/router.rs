@@ -15,9 +15,10 @@ use crate::path::{Pattern, segments};
 use crate::request::{Method, Request};
 use crate::response::Response;
 use crate::session::{SESSION_COOKIE, cookie};
+use crate::ws::{Room, SocketRoute};
 
-type Running<T = Response> = Pin<Box<dyn Future<Output = T> + Send>>;
-type Handler = Arc<dyn Fn(Request) -> Running + Send + Sync>;
+pub(crate) type Running<T = Response> = Pin<Box<dyn Future<Output = T> + Send>>;
+pub(crate) type Handler = Arc<dyn Fn(Request) -> Running + Send + Sync>;
 type Authenticator = Arc<dyn Fn(String) -> Running<Option<User>> + Send + Sync>;
 /// The `{name}` segments of a path with what stood there.
 pub(crate) type Values = Vec<(String, String)>;
@@ -39,7 +40,13 @@ pub struct RouteDescription {
 pub(crate) struct Route {
     description: RouteDescription,
     pattern: Pattern,
-    handler: Handler,
+    work: Work,
+}
+
+/// What a route does with a request that may use it.
+pub(crate) enum Work {
+    Answer(Handler),
+    Socket(SocketRoute),
 }
 
 /// The routes of a service, built once at its start and then shared by its channels.
@@ -48,6 +55,7 @@ pub struct Router {
     routes: Vec<Route>,
     folders: Vec<Folder>,
     authenticator: Option<Authenticator>,
+    sockets: Room,
 }
 
 impl Router {
@@ -89,7 +97,7 @@ impl Router {
             access,
             sentence: sentence.to_owned(),
         };
-        self.add(description, handler);
+        self.add(description, Work::Answer(handler));
         self
     }
 
@@ -122,7 +130,7 @@ impl Router {
         self
     }
 
-    fn add(&mut self, description: RouteDescription, handler: Handler) {
+    pub(crate) fn add(&mut self, description: RouteDescription, work: Work) {
         let RouteDescription { method, path, .. } = &description;
         let pattern = match Pattern::parse(path) {
             Ok(pattern) => pattern,
@@ -136,7 +144,7 @@ impl Router {
         self.routes.push(Route {
             description,
             pattern,
-            handler,
+            work,
         });
     }
 
@@ -152,6 +160,10 @@ impl Router {
                 sentence: "Sends the files of the page.".to_owned(),
             }))
             .collect()
+    }
+
+    pub(crate) fn sockets(&self) -> &Room {
+        &self.sockets
     }
 
     /// The file a request means, for a path that no route takes. `method` is its text, because a
@@ -250,9 +262,14 @@ impl Route {
         self.description.access
     }
 
-    /// Runs the handler in a task of its own, so that a panic ends there and becomes a 500.
-    pub(crate) async fn run(&self, request: Request) -> Response {
-        let handler = Arc::clone(&self.handler);
+    pub(crate) fn work(&self) -> &Work {
+        &self.work
+    }
+
+    /// Runs the handler of this route in a task of its own, so that a panic ends there and
+    /// becomes a 500.
+    pub(crate) async fn run(&self, handler: &Handler, request: Request) -> Response {
+        let handler = Arc::clone(handler);
         let reason = match contained(async move { handler(request).await }).await {
             Ok(answer) => return answer,
             Err(reason) => reason,
@@ -268,7 +285,7 @@ impl Route {
 }
 
 /// Runs this in a task of its own. The error says how it panicked.
-async fn contained<T: Send + 'static>(
+pub(crate) async fn contained<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> Result<T, String> {
     // A set, because dropping it stops the task: the caller is gone or the time is up.

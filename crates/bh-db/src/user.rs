@@ -4,7 +4,7 @@ use bh_model::id::{GroupId, UserId};
 use bh_model::user::User;
 use tokio_postgres::Row;
 
-use crate::connect::{Db, text};
+use crate::connect::{Db, number, text};
 use crate::error::DbError;
 
 /// The constraint that keeps a name from being taken twice.
@@ -157,11 +157,7 @@ fn name_key(name: &str) -> String {
 }
 
 fn count(rows: &[Row]) -> Result<u64, DbError> {
-    let counted: Option<i64> = rows
-        .first()
-        .map(|row| row.try_get(0))
-        .transpose()
-        .map_err(|error| DbError::from_query(&error))?;
+    let counted = rows.first().map(|row| number(row, 0)).transpose()?;
     // A count is never negative.
     Ok(counted.and_then(|n| u64::try_from(n).ok()).unwrap_or(0))
 }

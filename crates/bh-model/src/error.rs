@@ -6,8 +6,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::id::Kind;
+use crate::number::NumberKind;
 use crate::registration::RegistrationState;
 use crate::service::RecordingRole;
+use crate::text::TextKind;
 
 /// One variant for each rule. Its text is shown to the person who sent the value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +47,16 @@ pub enum ModelError {
     BadUserName {
         given: String,
     },
+    BadText {
+        kind: TextKind,
+        given: String,
+    },
+    BadNumber {
+        kind: NumberKind,
+        given: i64,
+    },
+    /// A device, its sensors and its streams do not belong together, or are too many.
+    BadDeviceParts,
     /// Without the password: an error is shown and logged.
     WeakPassword,
 }
@@ -106,6 +118,20 @@ impl fmt::Display for ModelError {
                 "{given:?} is not a user name: it must be 1 to 64 characters without control \
                  characters, and must not start or end with a space."
             ),
+            Self::BadText { kind, given } => write!(f, "{given:?} is not {}.", kind.rule()),
+            Self::BadNumber { kind, given } => {
+                let (least, most) = kind.limits();
+                write!(
+                    f,
+                    "{given} is not a valid {}: it must be from {least} to {most}.",
+                    kind.what()
+                )
+            }
+            Self::BadDeviceParts => f.write_str(
+                "The cameras and streams do not fit the device: each must belong to it, a chosen \
+                 stream must be one of the same camera, and there may be at most 256 cameras and \
+                 1024 streams. Load the device again and repeat the change.",
+            ),
             Self::WeakPassword => {
                 f.write_str("The password is not accepted: it must have 10 to 256 characters.")
             }
@@ -126,6 +152,11 @@ impl ModelError {
                 Kind::Group => "group_id.invalid",
                 Kind::Role => "role_id.invalid",
                 Kind::Grant => "grant_id.invalid",
+                Kind::Storage => "storage_id.invalid",
+                Kind::Device => "device_id.invalid",
+                Kind::Sensor => "sensor_id.invalid",
+                Kind::Stream => "stream_id.invalid",
+                Kind::Rule => "rule_id.invalid",
             },
             Self::BadFingerprint { .. } => "fingerprint.invalid",
             Self::BadHostName { .. } => "host_name.invalid",
@@ -137,6 +168,9 @@ impl ModelError {
             Self::AlreadyInState { .. } => "registration.already_in_state",
             Self::BadDisplayName { .. } => "name.invalid",
             Self::BadUserName { .. } => "user.name_invalid",
+            Self::BadText { kind, .. } => kind.code(),
+            Self::BadNumber { kind, .. } => kind.code(),
+            Self::BadDeviceParts => "device.parts_invalid",
             Self::WeakPassword => "user.password_weak",
         }
     }
@@ -152,9 +186,17 @@ impl ModelError {
             | Self::BadAddressHost { given }
             | Self::BadPort { given }
             | Self::BadDisplayName { given }
-            | Self::BadUserName { given } => answer.with("given", given),
+            | Self::BadUserName { given }
+            | Self::BadText { given, .. } => answer.with("given", given),
+            Self::BadNumber { kind, given } => {
+                let (least, most) = kind.limits();
+                answer
+                    .with("given", given.to_string())
+                    .with("least", least.to_string())
+                    .with("most", most.to_string())
+            }
             Self::RoleOnManagement { role } => answer.with("role", role_text(*role)),
-            Self::MissingRole | Self::WeakPassword => answer,
+            Self::MissingRole | Self::WeakPassword | Self::BadDeviceParts => answer,
             Self::AlreadyInState { state } => answer.with("state", state_text(*state)),
         }
     }
@@ -239,15 +281,7 @@ mod tests {
 
     fn every_error() -> Vec<ModelError> {
         let given = || "x y".to_owned();
-        let kinds = [
-            Kind::Site,
-            Kind::Server,
-            Kind::User,
-            Kind::Group,
-            Kind::Role,
-            Kind::Grant,
-        ];
-        let ids = kinds.map(|kind| ModelError::BadId {
+        let ids = Kind::ALL.map(|kind| ModelError::BadId {
             kind,
             given: given(),
         });
@@ -266,9 +300,16 @@ mod tests {
             },
             ModelError::BadDisplayName { given: given() },
             ModelError::BadUserName { given: given() },
+            ModelError::BadDeviceParts,
             ModelError::WeakPassword,
         ];
         all.extend(ids);
+        all.extend(TextKind::ALL.iter().map(|&kind| ModelError::BadText {
+            kind,
+            given: given(),
+        }));
+        let numbers = NumberKind::ALL.iter();
+        all.extend(numbers.map(|&kind| ModelError::BadNumber { kind, given: -1 }));
         all
     }
 

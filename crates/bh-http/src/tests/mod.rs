@@ -2,6 +2,7 @@
 
 mod https;
 mod local;
+mod ws;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

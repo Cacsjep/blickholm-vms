@@ -2,6 +2,7 @@
 
 mod error;
 mod local;
+mod socket;
 
 use std::time::Duration;
 
@@ -189,20 +190,24 @@ fn unreachable(to: &str, error: &std::io::Error) -> ClientError {
     }
 }
 
+fn broken(to: &str, error: &hyper::Error) -> ClientError {
+    ClientError::Broken {
+        to: to.to_owned(),
+        // `hyper` keeps what the system said apart from its own text.
+        reason: match std::error::Error::source(error) {
+            Some(cause) => format!("{error}: {cause}"),
+            None => error.to_string(),
+        },
+    }
+}
+
 /// Sends the request over a fresh connection and returns status and body of the answer.
 async fn exchange<S>(stream: S, call: Call<'_>) -> Result<(u16, Bytes), ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let to = call.to;
-    let broken = |error: hyper::Error| ClientError::Broken {
-        to: to.to_owned(),
-        // `hyper` keeps what the system said apart from its own text.
-        reason: match std::error::Error::source(&error) {
-            Some(cause) => format!("{error}: {cause}"),
-            None => error.to_string(),
-        },
-    };
+    let broken = |error: hyper::Error| broken(to, &error);
     let request = call.into_http()?;
     let (mut sender, connection) = http1::handshake(Stream::new(stream))
         .await
