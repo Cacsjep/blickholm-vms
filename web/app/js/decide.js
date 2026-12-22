@@ -1,6 +1,6 @@
 // Asking first where something is lost, then letting the decision run.
 import { t } from '../../js/lang.js';
-import { ask as question, say } from './parts.js';
+import { ask as question, say } from '../../js/ui.js';
 
 /** Resolves to whether it was done. A failure is shown where the server is shown. */
 export async function decide(app, server, action) {

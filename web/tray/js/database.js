@@ -2,7 +2,7 @@
 import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
-import { ask, fieldStrip, group, outcome, panel, pill, run } from './ui.js';
+import { ask, fieldStrip, group, outcome, panel, pill, run } from '../../js/ui.js';
 
 const FIELDS = ['host', 'port', 'name', 'user', 'password'];
 /** Which field an error is about. The rules of the settings name it in the value `which`. */

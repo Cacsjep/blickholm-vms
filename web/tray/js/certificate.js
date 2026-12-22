@@ -2,7 +2,8 @@
 import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { count, date, errorText, t } from '../../js/lang.js';
-import { badge, banner, fieldStrip, group, outcome, panel, PERSON_LIMIT, pill, run, sayFailure, value } from './ui.js';
+import { badge, banner, fieldStrip, group, outcome, panel, pill, run, sayFailure, value } from '../../js/ui.js';
+import { PERSON_LIMIT } from './program.js';
 
 const DAY = 86_400_000;
 const WARN_DAYS = 30;

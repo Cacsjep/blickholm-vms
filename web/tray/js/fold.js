@@ -1,6 +1,6 @@
 // A strip that unfolds in place: what it is and how it stands at a glance, the rest when asked.
 import { fill, h, setText } from '../../js/dom.js';
-import { badge } from './ui.js';
+import { badge } from '../../js/ui.js';
 
 /**
  * `make()` builds what is inside each time it opens: `{ el, update?(state), saysWhy? }`. With

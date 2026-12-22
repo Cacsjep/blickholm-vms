@@ -4,7 +4,7 @@ import { call } from '../../js/api.js';
 import { fill, h } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { stepList } from './steps.js';
-import { ask, fieldStrip, group, outcome, panel, pill, run } from './ui.js';
+import { ask, fieldStrip, group, outcome, panel, pill, run } from '../../js/ui.js';
 
 const PATH = '/local/management';
 const ADDRESS_CODES = ['settings.bad_management_address', 'management.not_a_management_server', 'client.unreachable', 'client.connect_timed_out', 'client.timed_out'];
@@ -81,7 +81,7 @@ function actions(app, link, view, edit) {
 function form(app, link, view, edit) {
   const disabled = !app.mayChange;
   const result = outcome();
-  const address = fieldStrip({ label: t('management.address'), value: link.address ?? '', placeholder: 'vms.example:7443', disabled, onenter: () => save.click() });
+  const address = fieldStrip({ label: t('management.address'), value: link.address ?? '', placeholder: '192.0.2.10:7443', disabled, onenter: () => save.click() });
 
   /** Without a confirmation first: only the service knows whether there is something to replace. */
   async function send(replace) {

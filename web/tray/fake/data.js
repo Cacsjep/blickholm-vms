@@ -19,7 +19,7 @@ export function world(kind) {
     unreachable: false,
     /** How long the service stays away after a restart, in milliseconds. */
     away: 4000,
-    info: { kind, role: management ? null : 'active', name: management ? 'vms.example' : 'rec-01.example', version: '0.1.0' },
+    info: { kind, role: management ? null : 'active', name: management ? 'VMS-01' : 'REC-01', version: '0.1.0' },
     running_since: now() - 86_400 * 3,
     port: management ? 7443 : 7444,
     settings: {
@@ -31,8 +31,8 @@ export function world(kind) {
     database: management ? ok('database') : null,
     certificate: {
       fingerprint: print(management ? 3 : 5),
-      subject: management ? 'CN=vms.example' : 'CN=rec-01.example',
-      names: management ? ['vms.example', '192.0.2.10'] : ['rec-01.example', '192.0.2.21'],
+      subject: management ? 'CN=VMS-01' : 'CN=REC-01',
+      names: management ? ['VMS-01', '192.0.2.10'] : ['REC-01', '192.0.2.21'],
       valid_from: inDays(-30),
       valid_until: inDays(3620),
       self_signed: true,
@@ -47,9 +47,9 @@ export function world(kind) {
 function server(number, state) {
   return {
     id: `00000000-0000-4000-8000-00000000000${number}`,
-    name: `rec-0${number}.example`,
+    name: `REC-0${number}`,
     role: 'active',
-    address: `rec-0${number}.example:7444`,
+    address: `192.0.2.${20 + number}:7444`,
     version: '0.1.0',
     fingerprint: print(number + 4),
     state,
@@ -58,7 +58,7 @@ function server(number, state) {
 
 const STANDS = { pending: 'pending', accepted: 'accepted', refused: 'rejected', unreachable: 'accepted', other_certificate: 'accepted' };
 
-export function link(state, address = 'vms.example:7443') {
+export function link(state, address = '192.0.2.10:7443') {
   if (state === 'none') return { address: null, fingerprint: null, state, since: now(), registration: null, why: null };
   return {
     address,
@@ -72,7 +72,7 @@ export function link(state, address = 'vms.example:7443') {
 
 function why(state, address) {
   if (state === 'refused') {
-    return failure('management.refused', `The management server ${address} rejected this recording server.`, { address, name: 'rec-01.example' });
+    return failure('management.refused', `The management server ${address} rejected this recording server.`, { address, name: 'REC-01' });
   }
   if (state === 'unreachable') {
     return failure('client.unreachable', `No connection to ${address}.`, { address, reason: 'connection refused (os error 10061)' });
@@ -98,7 +98,7 @@ export function parts(service) {
 function linkPart({ state, address, why: reason }) {
   if (state === 'none') return failed('management', failure('management.not_set', 'This recording server does not belong to a management server yet.'));
   if (state === 'contacting') return working('management', 'management.contacting', `Contacting ${address}.`, { address });
-  if (state === 'pending') return working('management', 'management.waiting', `${address} waits for somebody to accept.`, { address, name: 'rec-01.example' });
+  if (state === 'pending') return working('management', 'management.waiting', `${address} waits for somebody to accept.`, { address, name: 'REC-01' });
   return state === 'accepted' ? ok('management') : failed('management', reason);
 }
 

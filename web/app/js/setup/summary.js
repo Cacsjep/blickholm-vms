@@ -2,7 +2,7 @@
 import { fill, h } from '../../../js/dom.js';
 import { errorText, language, t } from '../../../js/lang.js';
 import { ask } from '../ask.js';
-import { banner, group, pill, run, say, value } from '../parts.js';
+import { banner, group, pill, run, say, value } from '../../../js/ui.js';
 
 const OF_THE_USER = ['user.name_invalid', 'user.password_weak'];
 

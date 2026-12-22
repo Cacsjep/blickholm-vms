@@ -1,18 +1,10 @@
-// A recording server as a strip: what it is, its fingerprint, its state, and what can be decided.
+// A recording server as a strip: what it is, its state, and what can be decided.
 import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
 import { decide } from '../decide.js';
-import { badge, pill } from '../parts.js';
-import { stateBadge } from '../servers.js';
+import { badge, pill, sign } from '../../../js/ui.js';
+import { ROLE_ICONS, stateBadge } from '../servers.js';
 import { keyOf } from '../nodes/registry.js';
-
-/** The fingerprint in groups of four bytes. */
-function print(text) {
-  const bytes = text.replaceAll(':', '').match(/../g) ?? [];
-  const groups = [];
-  for (let at = 0; at < bytes.length; at += 4) groups.push(h('span', {}, bytes.slice(at, at + 4).join(':')));
-  return groups;
-}
 
 /** What an entry of the decisions says to the reader, or an empty text. */
 export function decisionText(entry) {
@@ -24,14 +16,14 @@ export function decisionText(entry) {
 export function serverRow(app, id, { onpick } = {}) {
   let server = null;
   let drawn = null;
-  const name = h('a', { class: 'title', href: `#/system/${keyOf({ kind: 'server', id })}` });
+  const name = h('a', { class: 'title', href: `#/${keyOf({ kind: 'server', id })}` });
   const about = h('span', { class: 'sub' });
-  const mark = h('span', { class: 'sub mono prints' });
   const said = h('span', { class: 'sub', 'aria-live': 'polite' });
   const end = h('span', { class: 'pocket' });
   const tick = onpick && h('ak-check', { onchange: (e) => onpick(e.detail) });
-  const el = h('div', { class: 'row server', role: 'listitem' }, tick && h('span', { class: 'cut start' }, tick),
-    h('span', { class: 'grow' }, name, about, mark, said), end);
+  const kind = h('span', { class: 'go' });
+  const el = h('div', { class: 'row server', role: 'listitem' }, h('span', { class: 'cut start' }, tick, kind),
+    h('span', { class: 'grow' }, name, about, said), end);
 
   function paintEnd(entry) {
     const busy = ['queued', 'doing'].includes(entry?.stage);
@@ -52,11 +44,9 @@ export function serverRow(app, id, { onpick } = {}) {
       server = now;
       const entry = app.decisions.of(id);
       setText(name, server.name);
+      if (kind.dataset.role !== server.role) fill(kind, sign(ROLE_ICONS[server.role]));
+      kind.dataset.role = server.role;
       setText(about, `${t(`server.role.${server.role}`)}, ${t('server.version', { version: server.version })}, ${server.address}`);
-      if (mark.dataset.of !== server.fingerprint) {
-        mark.dataset.of = server.fingerprint;
-        fill(mark, print(server.fingerprint));
-      }
       setText(said, decisionText(entry));
       said.hidden = !said.textContent;
       said.classList.toggle('bad', entry?.stage === 'failed');

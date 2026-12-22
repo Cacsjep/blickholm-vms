@@ -1,15 +1,17 @@
-// The shell: navigation and tree at the side, the view of the chosen node beside them. What is
-// chosen stands in the address as `#/<area>/<key of the node>`, or `#/<area>` for the top.
+// The shell: the tree at the side is the navigation, the view of the chosen node beside them. What is
+// chosen stands in the address as `#/<key of the node>`; without one it is the top.
 import { fill, h, setText } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
-import { AREAS } from './areas.js';
 import { keyOf, kindOf, pathTo } from './nodes/registry.js';
-import { banner, failure, loading, pill } from './parts.js';
+import { banner, failure, loading, pill, sign } from '../../js/ui.js';
 import { Tree } from './tree.js';
 import { userMenu } from './user-menu.js';
 
 /** Below this width the side is a drawer. The same number stands in shell.css. */
 const NARROW = '(max-width: 900px)';
+
+/** The node at the top of the tree. A further area of the product becomes a node under it. */
+const ROOT = { kind: 'system' };
 
 export class Shell {
   #app;
@@ -23,11 +25,10 @@ export class Shell {
   #isOpen = false;
   #tree = new Tree((key) => this.go(key));
   #user;
-  #rail = h('nav', { class: 'rail', 'aria-label': t('nav.areas') });
   #side;
   #shade = h('div', { class: 'shade', hidden: true, onclick: () => this.#drawer(false) });
   #burger = h('button', { class: 'pill icon burger', type: 'button', 'aria-label': t('nav.open'), 'aria-expanded': 'false', onclick: () => this.#drawer(!this.#isOpen) }, h('ak-icon', { name: 'more' }));
-  #icon = h('ak-icon', { name: 'home' });
+  #icon = h('span', { class: 'kind' });
   #title = h('h1');
   #note = h('div', { class: 'notes' });
   #place = h('div');
@@ -42,7 +43,7 @@ export class Shell {
     this.#user = userMenu(app);
     this.#side = h('div', { class: 'pane side' }, h('div', { class: 'surface' }, h('div', { class: 'side-in' },
       h('div', { class: 'product' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), h('span', { class: 'label' }, t('product.name'))),
-      h('div', { class: 'areas' }, this.#rail, this.#tree.el))));
+      this.#tree.el)));
     this.#scroll = h('div', { class: 'scroll pad' }, h('main', {}, this.#note, this.#place));
     this.el = h('div', { class: 'screen shell' }, this.#side, this.#shade,
       h('div', { class: 'pane' },
@@ -69,22 +70,19 @@ export class Shell {
     this.#narrow.removeEventListener('change', this.#fold);
   }
 
-  /** Opens the view of a node of the area that is open. */
+  /** Opens the view of a node. */
   go(key) {
-    location.hash = `#/${this.#where().area.name}/${key}`;
+    location.hash = `#/${key}`;
     this.#drawer(false);
   }
 
   #where() {
-    const [, name, ...rest] = location.hash.split('/');
-    const area = AREAS.find((one) => one.name === name) ?? AREAS[0];
-    return { area, key: rest.join('/') || keyOf(area.root) };
+    return location.hash.replace(/^#\/?/, '') || keyOf(ROOT);
   }
 
   #update = () => {
     const { state } = this.#store;
-    const { area, key } = this.#where();
-    this.#paintRail(area);
+    const key = this.#where();
     this.#paintStale(state);
     if (!state.system) {
       this.#tree.el.hidden = true;
@@ -92,8 +90,8 @@ export class Shell {
       return;
     }
     this.#tree.el.hidden = false;
-    this.#tree.update(state, area.root, key);
-    const node = pathTo(state, area.root, key)?.at(-1);
+    this.#tree.update(state, ROOT, key);
+    const node = pathTo(state, ROOT, key)?.at(-1);
     if (!node) {
       this.#showMissing(state);
       return;
@@ -105,7 +103,7 @@ export class Shell {
   };
 
   #showNothing(problem) {
-    this.#name(t('nav.system'), 'home');
+    this.#name(t('nav.system'), 'system');
     if (problem) this.#show(`failed ${problem.code} ${JSON.stringify(problem.values)}`, () => ({ el: failure(problem, () => this.#store.refresh()) }));
     else this.#show('loading', () => ({ el: loading() }));
   }
@@ -115,7 +113,7 @@ export class Shell {
     const why = system.servers_error;
     this.#name(t('tree.missing'), 'info');
     if (why) this.#show(`unread ${why.code}`, () => ({ el: failure(why, () => this.#store.refresh()) }));
-    else this.#show('missing', () => ({ el: h('ak-empty', { heading: t('tree.missing'), text: t('tree.missing.why') }, pill(t('tree.to_top'), () => this.go(keyOf(this.#where().area.root)))) }));
+    else this.#show('missing', () => ({ el: h('ak-empty', { heading: t('tree.missing'), text: t('tree.missing.why') }, pill(t('tree.to_top'), () => this.go(keyOf(ROOT)))) }));
   }
 
   #show(what, make) {
@@ -139,7 +137,8 @@ export class Shell {
   #name(text, icon) {
     setText(this.#title, text);
     this.#title.title = text;
-    if (this.#icon.getAttribute('name') !== icon) this.#icon.setAttribute('name', icon);
+    if (this.#icon.dataset.name !== icon) fill(this.#icon, sign(icon));
+    this.#icon.dataset.name = icon;
     document.title = t('app.window', { view: text });
   }
 
@@ -149,14 +148,6 @@ export class Shell {
     if (text === this.#stale) return;
     this.#stale = text;
     fill(this.#note, text && banner('bad', text));
-  }
-
-  #paintRail(area) {
-    if (this.#rail.dataset.area === area.name) return;
-    this.#rail.dataset.area = area.name;
-    fill(this.#rail, AREAS.map((one) => h('button', {
-      class: 'area', type: 'button', 'aria-current': one === area && 'page', onclick: () => { location.hash = `#/${one.name}`; },
-    }, h('ak-icon', { name: one.icon }), h('span', { class: 'label' }, t(`nav.${one.name}`)))));
   }
 
   #drawer(on) {

@@ -1,8 +1,8 @@
-// The recording servers or the failover servers: finding, comparing, accepting, one or many.
+// The recording servers or the failover servers: finding and accepting, one or many.
 import { fill, h, setText } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
-import { copyButton, failure, pill, run } from '../parts.js';
-import { addressForOthers, ofRole, select, SORTS, STATES, waiting } from '../servers.js';
+import { failure, pill, run } from '../../../js/ui.js';
+import { addressForOthers, ofRole, pagePort, select, SORTS, STATES, waiting } from '../servers.js';
 import { rowList, serverRow } from './server-row.js';
 
 /** So many strips are drawn at first, and with every press on "Show more". */
@@ -36,7 +36,6 @@ export function serversView(app, role) {
   const actions = h('div', {}, accept);
   const other = h('div');
   const well = h('div', {},
-    h('p', { class: 'about' }, t('servers.compare')),
     h('div', { class: 'bar' }, search, states, sorts),
     h('div', { class: 'caprow' }, shown, all), list, none, h('div', { class: 'acts' }, more));
 
@@ -94,7 +93,7 @@ export function serversView(app, role) {
   function nothing({ system }) {
     if (system.servers_error) return { key: JSON.stringify(system.servers_error), make: () => failure(system.servers_error, () => store.refresh()) };
     if (ofRole(system.servers, role).length) return null;
-    return { key: 'empty', make: () => empty(role, addressForOthers({ system })) };
+    return { key: 'empty', make: () => empty(role) };
   }
 
   return {
@@ -120,7 +119,8 @@ function pick(label, value, options, onchoose) {
   return el;
 }
 
-function empty(role, address) {
-  return h('ak-empty', { icon: role === 'failover' ? 'refresh' : 'camera', heading: t(`servers.empty.${role}`), text: t(`servers.empty.${role}.do`, { address }) },
-    h('span', { class: 'val' }, address), copyButton(address, 'servers.copy_address', 'servers.copied_address'));
+function empty(role) {
+  const address = addressForOthers();
+  const text = address ? t(`servers.empty.${role}.do`, { address }) : t(`servers.empty.${role}.do_port`, { port: pagePort() });
+  return h('ak-empty', { heading: t(`servers.empty.${role}`), text });
 }

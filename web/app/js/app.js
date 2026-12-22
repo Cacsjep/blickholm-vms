@@ -5,7 +5,7 @@ import { t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
 import { ask, isSignedOut, onSignedOut } from './ask.js';
 import { Decisions } from './decisions.js';
-import { loading } from './parts.js';
+import { loading } from '../../js/ui.js';
 import { wizard } from './setup/wizard.js';
 import { Shell } from './shell.js';
 import { signIn } from './signin.js';

@@ -9,10 +9,11 @@ import * as log from './log.js';
 import * as management from './management.js';
 import * as port from './port.js';
 import { Fold } from './fold.js';
-import { isNotSet, partBadge, partText } from './health.js';
+import { isNotSet, partBadge, partText } from '../../js/health.js';
 import { askRestart } from './restart.js';
 import { setupStrip } from './setup.js';
-import { caption, failure, group, pill, pocket, rightsNote, webPageButton } from './ui.js';
+import { caption, failure, group, pill, pocket } from '../../js/ui.js';
+import { rightsNote, webPageButton } from './program.js';
 
 /** What a part unfolds to, in the order of the view. A part that is not here has only its state. */
 const DETAILS = { management, database, listener: port, certificate };

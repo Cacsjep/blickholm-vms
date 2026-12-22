@@ -1,11 +1,11 @@
 // A service and a tray program that exist only in this page, for `?fake=<scene>`. It answers like
 // the routes do and changes what it is told to change, so a whole way can be walked through.
-// Try: the word "wrong" as a password, "off.example" as a host, port 8080.
+// Try: the word "wrong" as a password, "192.0.2.99" as a host, port 8080.
 import { colons, failure, link, logLines, parts, print, working } from './data.js';
 import { portInUse, SCENES } from './scenes.js';
 
 const STOPPING = 1200;
-const OFF = 'off.example';
+const OFF = '192.0.2.99';
 
 const pause = (time) => new Promise((done) => { setTimeout(done, time); });
 const good = (doc = null) => ({ status: doc === null ? 204 : 200, doc });
@@ -41,7 +41,7 @@ async function tray(service, path) {
   if (path === '/tray/context') return good({ service: service.kind, administrator: service.administrator, version: '0.1.0', lang: 'en', system_theme: 'dark' });
   if (path === '/tray/choose-file') {
     await pause(600);
-    return good({ path: 'C:\\Certificates\\vms.example.pfx' });
+    return good({ path: 'C:\\Certificates\\VMS-01.pfx' });
   }
   if (path === '/tray/open-log' || path === '/tray/language') return good({});
   if (path === '/tray/elevate') return bad(409, 'tray.elevation_declined', 'The question of Windows was answered with no.');
@@ -127,7 +127,7 @@ async function database(service, wanted) {
 }
 
 async function management(service, { address, replace }) {
-  if (!/^[a-z0-9.-]+:\d+$/i.test(address)) {
+  if (!/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(address)) {
     return bad(400, 'settings.bad_management_address', `The address of the management server is wrong. ${address} is not an address.`, { given: address, cause: 'address.invalid' });
   }
   const now = service.link;
@@ -135,7 +135,7 @@ async function management(service, { address, replace }) {
     return bad(409, 'management.other_address', `This recording server belongs to ${now.address} already.`, { address: now.address, wanted: address });
   }
   await pause(1500);
-  if (address.startsWith(OFF)) return bad(502, 'client.unreachable', `No connection to ${address}.`, { address, reason: 'connection refused' });
+  if (address.startsWith(`${OFF}:`)) return bad(502, 'client.unreachable', `No connection to ${address}.`, { address, reason: 'connection refused' });
   if (!replace && now.state === 'other_certificate') {
     return bad(409, 'management.other_certificate', `${address} shows another certificate.`, { address, expected: colons(print(3)), shown: colons(print(9)) });
   }

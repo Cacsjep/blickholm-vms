@@ -1,8 +1,8 @@
 // The system or a site at a glance: how many servers in which state, and what needs somebody.
 import { h, setText } from '../../../js/dom.js';
-import { count, errorText, language, t } from '../../../js/lang.js';
-import { badge, banner, caption, pill, pocket } from '../parts.js';
-import { byNeed, ofRole, waiting } from '../servers.js';
+import { count, errorText, number, t } from '../../../js/lang.js';
+import { badge, banner, caption, pill, pocket, sign } from '../../../js/ui.js';
+import { byNeed, ofRole, ROLE_ICONS, waiting } from '../servers.js';
 import { partsList } from './parts-list.js';
 import { rowList, serverRow } from './server-row.js';
 
@@ -16,35 +16,38 @@ export function overview(app) {
   const parts = partsList();
   const calm = h('div', { class: 'row' }, h('span', { class: 'grow' }, t('overview.calm')), badge({ text: t('part.state.ok'), tone: 'on' }));
   const queues = Object.keys(GROUPS).map((role) => queue(app, role));
-  const why = h('p', { class: 'hint' }, t('servers.compare'));
   let figures = null;
   let failed = null;
 
   return {
     el: h('div', {}, unread, caption(t('overview.servers')), tiles, caption(t('overview.needs')),
-      h('div', { class: 'group' }, calm, parts.el), queues.map((one) => one.el), why),
+      h('div', { class: 'group' }, calm, parts.el), queues.map((one) => one.el)),
     update({ system }) {
       const { servers, servers_error: problem } = system;
       const text = problem ? errorText(problem) : '';
       if (text !== failed) unread.replaceChildren(...(text ? [banner('bad', text)] : []));
       failed = text;
       const next = JSON.stringify(numbers(servers, problem));
-      if (next !== figures) tiles.items = numbers(servers, problem);
+      if (next !== figures) {
+        tiles.items = numbers(servers, problem);
+        // The kit's tiles have no place for an icon, so it is put before their label.
+        const labels = tiles.querySelectorAll('.ak-tl');
+        Object.values(ROLE_ICONS).forEach((name, at) => labels[at]?.prepend(sign(name)));
+      }
       figures = next;
       // A failed database is the reason above already, so the part is named only once.
       const bad = system.management.parts.filter((part) => part.state !== 'ok' && part.why?.code !== problem?.code);
       parts.update(bad);
       parts.el.hidden = !bad.length;
       for (const one of queues) one.update(servers);
-      why.hidden = queues.every((one) => one.el.hidden);
-      calm.hidden = bad.length > 0 || !!problem || !why.hidden;
+      calm.hidden = bad.length > 0 || !!problem || queues.some((one) => !one.el.hidden);
     },
     stop: () => app.decisions?.settle(),
   };
 }
 
 function numbers(servers, problem) {
-  const shown = (list) => (problem ? '?' : new Intl.NumberFormat(language()).format(list.length));
+  const shown = (list) => (problem ? '?' : number(list.length));
   const inState = (state) => servers.filter((server) => server.state === state);
   const pending = inState('pending');
   return [

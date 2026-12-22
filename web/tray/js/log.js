@@ -2,7 +2,7 @@
 import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
-import { panel, pill, run, sayFailure } from './ui.js';
+import { panel, pill, run, sayFailure } from '../../js/ui.js';
 
 const LINES = 200;
 const LEVEL = /^\S+ (ERROR|WARN|INFO|DEBUG)\b/;

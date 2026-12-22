@@ -2,10 +2,10 @@
 import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
-import { findPart } from './health.js';
+import { findPart } from '../../js/health.js';
 import { openLog } from './log.js';
 import { stepList } from './steps.js';
-import { ask, outcome, pill, run } from './ui.js';
+import { ask, outcome, pill, run } from '../../js/ui.js';
 
 const PATIENCE = 60_000;
 const PAUSE = 700;

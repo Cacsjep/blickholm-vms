@@ -4,9 +4,9 @@ import { fill, h } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
 import { languageSwitch, themeSwitch } from '../../js/switches.js';
-import { overall } from './health.js';
+import { overall } from '../../js/health.js';
 import { askRestart } from './restart.js';
-import { badge, say } from './ui.js';
+import { badge, say } from '../../js/ui.js';
 import { openView } from './view.js';
 
 const place = (id) => document.getElementById(id);

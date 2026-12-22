@@ -1,4 +1,4 @@
-// Fake documents in the shapes of the management server. Names and addresses are those kept for
+// Fake documents in the shapes of the management server. The addresses are those kept for
 // documentation.
 import { print } from '../../tray/fake/data.js';
 
@@ -8,14 +8,19 @@ const two = (number) => String(number).padStart(2, '0');
 
 export const idOf = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 
+/** Each server has its own, also when there are hundreds. */
+function addressOf(number, role) {
+  if (role === 'failover') return `203.0.113.${number}`;
+  return number <= 230 ? `192.0.2.${number + 20}` : `198.51.100.${number - 230}`;
+}
+
 /** `role`: active or failover. `state`: pending, accepted or rejected. */
 export function server(number, state, role = 'active') {
-  const name = `${role === 'failover' ? 'spare' : 'rec'}-${two(number)}.example`;
   return {
     id: idOf(role === 'failover' ? number + 5000 : number),
-    name,
+    name: `${role === 'failover' ? 'SPARE' : 'REC'}-${two(number)}`,
     role,
-    address: number % 3 ? `${name}:7444` : `192.0.2.${number % 250}:7444`,
+    address: `${addressOf(number, role)}:7444`,
     version: number % 7 ? '0.1.0' : '0.0.9',
     fingerprint: print(number + (role === 'failover' ? 50 : 4)),
     state,
@@ -36,7 +41,7 @@ export function world() {
     failsOnce: new Set(),
     system: {
       management: {
-        info: { kind: 'management', role: null, name: 'vms.example', version: '0.1.0' },
+        info: { kind: 'management', role: null, name: 'VMS-01', version: '0.1.0' },
         running_since: now() - 86_400 * 3,
         parts: ['certificate', 'database', 'listener'].map(well),
       },

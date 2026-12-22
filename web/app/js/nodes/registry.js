@@ -6,16 +6,17 @@
  *
  * A kind declares, each a function of `(state, node)` with the `state` of the store:
  * - `label`: its name in the tree and as the title of its view
- * - `icon`: a name of the kit's icons
+ * - `icon`: a name of `web/js/icons.js` or of the kit's icons
  * - `children`: the nodes under it, optional
- * - `badge`: `{ text, tone }` or null, optional
+ * - `state`: how it is, `{ text, tone }` or null, optional. The icon takes the colour of `tone` (on,
+ *   warn, bad), the tooltip says `text`, a short sentence with the cause when there is one
  * - `detail(app, node)`: its view: `{ el, actions, update(state), stop() }`. `actions` (optional)
  *   lies in the notch at the foot; `update` and `stop` are optional too.
  */
 const kinds = new Map();
 
 export function defineNode(kind, declared) {
-  kinds.set(kind, { children: () => [], badge: () => null, ...declared });
+  kinds.set(kind, { children: () => [], state: () => null, ...declared });
 }
 
 export const kindOf = (node) => kinds.get(node.kind);

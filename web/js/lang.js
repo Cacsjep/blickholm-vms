@@ -131,10 +131,12 @@ function because(name, values) {
 }
 
 function shown(value) {
-  if (typeof value === 'number') return new Intl.NumberFormat(locale()).format(value);
+  if (typeof value === 'number') return number(value);
   const text = String(value);
   return MOMENT.test(text) ? dateTime(text) : text;
 }
+
+export const number = (value) => new Intl.NumberFormat(locale()).format(value);
 
 const moment = (given) => new Date(typeof given === 'number' ? given * 1000 : given);
 

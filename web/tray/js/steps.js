@@ -1,7 +1,7 @@
 // Work that goes through steps, shown as strips: what is done, what runs now, what is still to come.
 import { fill, h, setText } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
-import { badge } from './ui.js';
+import { badge } from '../../js/ui.js';
 
 const TONES = { done: 'on', person: 'warn', bad: 'bad', wait: '' };
 

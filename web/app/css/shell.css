@@ -1,4 +1,4 @@
-/* The shell: the side with navigation and tree, the place of the view, the user menu. */
+/* The shell: the side with the tree, the place of the view, the user menu. */
 #app { height: 100%; }
 #app .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -9,25 +9,19 @@
 /* The side */
 .side-in { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); }
 .product { flex: none; display: flex; align-items: center; gap: var(--gap); padding-inline: var(--inset); font-weight: 650; }
-.areas { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
-.rail { flex: none; width: calc(var(--row) * 1.6); display: flex; flex-direction: column; gap: var(--inset); overflow-y: auto; }
-.area { display: flex; flex-direction: column; align-items: center; gap: var(--inset); padding: var(--inset); border-radius: var(--r); color: var(--sec); font-size: 11px; transition: background var(--t1) var(--ease), color var(--t1) var(--ease); }
-.area .label { max-width: 100%; }
-.area ak-icon svg { width: 20px; height: 20px; }
-.area:hover { background: var(--strip-hover); color: var(--text); }
-.area[aria-current] { background: var(--surface); color: var(--text); font-weight: 600; }
 
 /* The tree */
-.tree { flex: 1; min-width: 0; overflow-y: auto; user-select: none; }
+.tree { flex: 1; min-height: 0; overflow-y: auto; user-select: none; }
 .node { display: flex; align-items: center; gap: var(--inset); min-height: calc(var(--ctl-xs) + var(--inset)); box-sizing: border-box; padding-inline: calc(var(--level) * var(--gap) + var(--inset)) var(--inset); border-radius: var(--r); cursor: pointer; transition: background var(--t1) var(--ease); }
 .node:hover { background: var(--strip-hover); }
 .node[aria-selected='true'] { background: var(--surface); font-weight: 600; }
-.node[aria-selected='true'] .badge { --surface: var(--surface-hover); }
 .node:focus-visible { outline-offset: -2px; }
 .node .label { flex: 1; }
-.node .badge { flex: none; }
-.node ak-icon { flex: none; display: grid; color: var(--sec); }
-.node ak-icon svg { width: 16px; height: 16px; }
+.node :is(.sign, ak-icon) { flex: none; display: grid; color: var(--sec); }
+/* The state is the colour of the icon; the tooltip says it in words. */
+.node .sign.warn { color: var(--orange); }
+.node .sign.bad { color: var(--red); }
+.node svg { width: 16px; height: 16px; }
 .twist { flex: none; width: 16px; height: 100%; display: grid; place-items: center; }
 .twist ak-icon { transition: transform var(--t2) var(--ease-out); }
 .node[aria-expanded='true'] .twist ak-icon { transform: rotate(90deg); }
@@ -35,8 +29,8 @@
 /* The notches of the view. The title ends before the menu of the user. */
 .shell .notch.tl { max-width: 62%; box-sizing: border-box; min-height: var(--ctl); padding-inline-end: var(--gap); }
 .shell .notch.tl h1 { margin: 0; font-size: 17px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell .notch.tl > ak-icon { flex: none; display: grid; padding-inline-start: var(--inset); color: var(--sec); }
-.shell .notch.tl > ak-icon svg { width: 20px; height: 20px; }
+.shell .notch.tl > .kind { flex: none; padding-inline-start: var(--inset); color: var(--sec); }
+.shell .notch.tl > .kind svg { width: 20px; height: 20px; }
 .shell .notch.tr { max-width: 34%; box-sizing: border-box; }
 .user-menu, .pill.user { min-width: 0; max-width: 100%; }
 .pill.user { flex-shrink: 1; }

@@ -1,5 +1,5 @@
 // What the health of the service means for the reader: plain functions over the status.
-import { activityText, errorText, t } from '../../js/lang.js';
+import { activityText, errorText, t } from './lang.js';
 
 /** Nothing broke: somebody has to enter something first. */
 const NOT_SET = ['database.not_set', 'management.not_set'];

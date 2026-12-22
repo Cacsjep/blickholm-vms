@@ -7,14 +7,14 @@ const LOCAL = 'local';
 
 defineNode('system', {
   label: () => t('nav.system'),
-  icon: () => 'home',
+  icon: () => 'system',
   children: () => [{ kind: 'site', id: LOCAL }],
   detail: overview,
 });
 
 defineNode('site', {
   label: ({ system }) => system.management.info.name,
-  icon: () => 'pin',
+  icon: () => 'site',
   children: () => ['management', 'recording', 'failover'].map((kind) => ({ kind, id: LOCAL })),
   detail: overview,
 });

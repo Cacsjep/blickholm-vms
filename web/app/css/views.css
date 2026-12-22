@@ -9,10 +9,10 @@
 .server a.title { width: fit-content; max-width: 100%; text-decoration: none; }
 .server a.title:hover { text-decoration: underline; }
 .server .sub.bad { color: var(--red); }
-/* The fingerprint: groups that never break inside, as many beside each other as there is room for. */
-.prints { display: flex; flex-wrap: wrap; column-gap: var(--gap); user-select: all; }
 .server .grow { padding-bottom: calc(var(--inset) * 2); }
 .pocket ak-menu .pill { background: var(--field); }
+ak-tiles .ak-tl:has(.sign) { display: flex; align-items: center; gap: var(--inset); }
+ak-tiles .sign svg { width: 16px; height: 16px; }
 .queue { margin-top: var(--gap); }
 .queue > .group + .group { margin-top: var(--inset); }
 

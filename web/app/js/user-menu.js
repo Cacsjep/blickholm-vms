@@ -3,7 +3,7 @@ import { h } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { languageSwitch, themeSwitch } from '../../js/switches.js';
 import { openPopup } from '../../kit/core/popup.js';
-import { pill, run, say } from './parts.js';
+import { pill, run, say } from '../../js/ui.js';
 
 const strip = (text, control) => h('div', { class: 'row' }, h('span', { class: 'grow' }, text), control);
 

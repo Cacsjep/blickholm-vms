@@ -2,7 +2,8 @@
 import { call } from '../../js/api.js';
 import { fill, h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
-import { group, webPageButton } from './ui.js';
+import { group } from '../../js/ui.js';
+import { webPageButton } from './program.js';
 
 /** With every so many a status it is asked whether it is still needed. */
 const EVERY = 3;

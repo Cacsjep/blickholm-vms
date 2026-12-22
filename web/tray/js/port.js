@@ -3,7 +3,7 @@ import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { askRestart } from './restart.js';
-import { fieldStrip, group, outcome, panel, pill, run } from './ui.js';
+import { fieldStrip, group, outcome, panel, pill, run } from '../../js/ui.js';
 
 const FIELD_CODES = ['settings.port_out_of_range', 'settings.port_zero', 'node.port_in_use', 'node.port_not_allowed', 'node.port_unusable'];
 

@@ -1,7 +1,7 @@
 // The management server: what it is, since when it runs, and how its parts are.
 import { h, setText } from '../../../js/dom.js';
 import { dateTime, t } from '../../../js/lang.js';
-import { caption, group, value } from '../parts.js';
+import { caption, group, value } from '../../../js/ui.js';
 import { partsList } from './parts-list.js';
 
 export function managementView() {

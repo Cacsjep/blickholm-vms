@@ -41,23 +41,23 @@ export const SCENES = {
   'signin-too-many': signedOut({ name: 'admin', problem: failure('session.too_many_attempts', 'Too many attempts.', { seconds: '30' }) }),
   'signin-database-down': signedOut({}, (it) => { it.down = unreachable(); }),
   'system-empty': scene(),
-  'servers-empty': scene(() => {}, { hash: '#/system/recording/local' }),
+  'servers-empty': scene(() => {}, { hash: '#/recording/local' }),
   'system-waiting': scene(several),
-  'servers-waiting': scene(several, { hash: '#/system/recording/local' }),
+  'servers-waiting': scene(several, { hash: '#/recording/local' }),
   'system-many': scene((it) => {
     const numbers = Array.from({ length: 300 }, (_, at) => at + 1);
     it.system.servers = [...numbers.map((number) => server(number, stateOf(number))), server(1, 'accepted', 'failover'), server(2, 'pending', 'failover')];
-  }, { hash: '#/system/recording/local' }),
-  'server-detail': scene(several, { hash: `#/system/server/${idOf(2)}` }),
-  'server-missing': scene(several, { hash: `#/system/server/${idOf(999)}` }),
-  management: scene(several, { hash: '#/system/management/local' }),
+  }, { hash: '#/recording/local' }),
+  'server-detail': scene(several, { hash: `#/server/${idOf(2)}` }),
+  'server-missing': scene(several, { hash: `#/server/${idOf(999)}` }),
+  management: scene(several, { hash: '#/management/local' }),
   'management-problem': scene((it) => {
     const why = unreachable();
     it.system.management.parts = it.system.management.parts.map((part) => (part.name === 'database' ? failed('database', why) : part));
     it.system.servers_error = why;
-  }, { hash: '#/system/management/local' }),
+  }, { hash: '#/management/local' }),
   'session-expired': scene((it) => {
     several(it);
     it.expires = true;
-  }, { hash: '#/system/recording/local' }),
+  }, { hash: '#/recording/local' }),
 };

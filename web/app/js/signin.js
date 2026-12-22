@@ -3,7 +3,7 @@ import { fill, h, setText } from '../../js/dom.js';
 import { errorText, t } from '../../js/lang.js';
 import { ask } from './ask.js';
 import { entry, nameField } from './entry.js';
-import { banner, run } from './parts.js';
+import { banner, run } from '../../js/ui.js';
 
 /** While the server is not ready it is asked again so often. */
 const EVERY = 5_000;

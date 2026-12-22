@@ -1,7 +1,8 @@
 // The parts of a service as strips: how each is, since when, and why it is not well.
 import { fill, h, setText } from '../../../js/dom.js';
 import { dateTime, partName, t } from '../../../js/lang.js';
-import { badge, partBadge, partText } from '../parts.js';
+import { partBadge, partText } from '../../../js/health.js';
+import { badge } from '../../../js/ui.js';
 
 /** `{ el, update(parts) }`. */
 export function partsList() {

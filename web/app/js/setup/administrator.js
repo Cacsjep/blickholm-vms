@@ -2,7 +2,7 @@
 import { h, setText } from '../../../js/dom.js';
 import { count, errorText, t } from '../../../js/lang.js';
 import { nameField } from '../entry.js';
-import { banner } from '../parts.js';
+import { banner } from '../../../js/ui.js';
 import { isAllowed, isName, LONGEST_NAME, SHORTEST, strength } from './strength.js';
 
 export function administrator(wizard, entered) {

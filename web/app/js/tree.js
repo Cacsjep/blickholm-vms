@@ -1,8 +1,8 @@
 // The tree beside a view. It draws what the registry says and knows no kind of node by name.
 import { fill, h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
+import { sign } from '../../js/ui.js';
 import { kindOf, keyOf, pathTo } from './nodes/registry.js';
-import { badge } from './parts.js';
 
 /** A node with more children than this is closed until somebody opens it. */
 const SHORT = 30;
@@ -63,13 +63,13 @@ export class Tree {
     const isOpen = children.length > 0 && (this.#open.get(key) ?? children.length <= SHORT);
     this.#rows.push({
       key, level, parent, label: kind.label(this.#state, node), icon: kind.icon(this.#state, node),
-      badge: kind.badge(this.#state, node), open: children.length ? isOpen : null,
+      state: kind.state(this.#state, node), open: children.length ? isOpen : null,
     });
     if (!isOpen) return;
     const shown = children.filter((child, i) => i < MOST || keyOf(child) === this.#current);
     for (const child of shown) this.#collect(child, level + 1, key);
     const left = children.length - shown.length;
-    if (left) this.#rows.push({ key: `${key}#more`, level: level + 1, parent: key, label: t('tree.more', { n: left }), icon: 'more', badge: null, open: null, more: true });
+    if (left) this.#rows.push({ key: `${key}#more`, level: level + 1, parent: key, label: t('tree.more', { n: left }), icon: 'more', state: null, open: null, more: true });
   }
 
   #paint(row, reachable) {
@@ -77,11 +77,11 @@ export class Tree {
     const el = h('div', {
       class: 'node', role: 'treeitem', 'data-key': row.key, tabindex: reachable ? '0' : '-1',
       'aria-level': row.level, 'aria-selected': String(chosen), 'aria-expanded': row.open === null ? null : String(row.open),
+      'aria-label': row.state && t('tree.name', { name: row.label, state: row.state.text }), 'data-tip': row.state?.text, 'data-tip-side': 'right',
     },
     h('span', { class: 'twist' }, row.open !== null && h('ak-icon', { name: 'next' })),
-    h('ak-icon', { name: row.icon }),
-    h('span', { class: 'label', title: row.label }, row.label),
-    row.badge && badge(row.badge));
+    sign(row.icon, row.state?.tone),
+    h('span', { class: 'label', title: row.state ? null : row.label }, row.label));
     el.style.setProperty('--level', row.level - 1);
     return el;
   }

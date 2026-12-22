@@ -1,11 +1,11 @@
-// The pieces the pages of the tray window share, built from the kit's classes and tags.
-import { confirmDialog, toast } from '../../js/kit.js';
-import { call } from '../../js/api.js';
-import { fill, h, setText } from '../../js/dom.js';
-import { errorText, t } from '../../js/lang.js';
+// The pieces every surface shares, built from the kit's classes and tags.
+import { confirmDialog, toast } from './kit.js';
+import { fill, h, setText } from './dom.js';
+import { icon as drawn, isOwn } from './icons.js';
+import { errorText, t } from './lang.js';
 
-/** For a call that waits until a person answered a window of the system. */
-export const PERSON_LIMIT = 600_000;
+/** An icon by its name, one of the product's own or one of the kit's. */
+export const sign = (name, kind = '') => (isOwn(name) ? h('span', { class: `sign ${kind}` }, drawn(name)) : h('ak-icon', { class: `sign ${kind}`, name }));
 
 export const badge = ({ text, tone }) => h('span', { class: `badge ${tone}` }, text);
 
@@ -32,19 +32,6 @@ export function failure(problem, again) {
   const denied = problem.code === 'http.administrator_needed';
   const heading = t(denied ? 'page.not_allowed' : 'page.failed');
   return h('ak-empty', { kind: 'error', heading, text: errorText(problem) }, again && pill(t('action.again'), again));
-}
-
-/** Says why the buttons below it are off and offers the way out, or nothing for an administrator. */
-export function rightsNote(app) {
-  if (app.mayChange) return null;
-  const elevate = pill(t('rights.elevate'), () => run(elevate, t('rights.elevating'), async () => {
-    try {
-      await call('POST', '/tray/elevate', undefined, { limit: PERSON_LIMIT }); // this window then closes
-    } catch (problem) {
-      sayFailure(problem);
-    }
-  }));
-  return h('div', { class: 'notes' }, banner('info', t('rights.needed'), elevate));
 }
 
 /** The place below an action where it says that it runs and how it ended. */
@@ -87,19 +74,6 @@ export function ask({ title, text, ok }) {
 export const say = (text, kind = 'ok') => toast(text, { kind });
 export const sayFailure = (problem) => toast(errorText(problem), { kind: 'bad' });
 
-/** Opens the web page of the product in the browser. */
-export function webPageButton(kind) {
-  const button = pill(t('web.open'), () => run(button, t('web.opening'), async () => {
-    try {
-      await call('POST', '/tray/open-page');
-    } catch (problem) {
-      if (problem.status === 404) say(t('web.later'), 'warn');
-      else sayFailure(problem);
-    }
-  }), { kind });
-  return button;
-}
-
 /**
  * A strip with a field, and below it the sentence that says what is wrong with its text.
  * `onenter` runs when Enter is pressed in it.
@@ -117,48 +91,6 @@ export function fieldStrip({ label, value: text = '', type, placeholder, disable
     if (e.key === 'Enter' && e.target.matches('input')) onenter?.();
   });
   return { el: h('div', {}, h('div', { class: 'row' }, h('span', { class: 'grow' }, label), field), note), field, setError };
-}
-
-/** `print` as the service gives it: 64 hex digits, with or without colons. */
-export function fingerprint(title, print) {
-  const bytes = print.replaceAll(':', '').match(/../g) ?? [];
-  const whole = bytes.join(':');
-  const groups = [];
-  for (let at = 0; at < bytes.length; at += 4) groups.push(h('span', {}, bytes.slice(at, at + 4).join(':')));
-  return h('div', { class: 'row' },
-    h('span', { class: 'grow' }, h('span', { class: 'title' }, title), h('span', { class: 'sub mono print' }, groups)),
-    pocket(copyButton(whole, 'fingerprint.copy', 'fingerprint.copied')));
-}
-
-/** `label` and `done` are the keys of its name and of what it says afterwards. */
-export function copyButton(text, label, done) {
-  const name = t(label);
-  return h('button', {
-    class: 'pill icon',
-    type: 'button',
-    'aria-label': name,
-    'data-tip': name,
-    async onclick() {
-      if (await copy(text)) say(t(done));
-      else say(t('copy.failed'), 'warn');
-    },
-  }, h('ak-icon', { name: 'copy' }));
-}
-
-/** The clipboard of the browser needs a secure page, which the page of a tray window may not be. */
-async function copy(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = h('textarea', { readonly: true });
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    const copied = document.execCommand('copy');
-    area.remove();
-    return copied;
-  }
 }
 
 /**

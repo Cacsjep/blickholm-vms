@@ -9,7 +9,7 @@ import { fill } from '../../js/dom.js';
 import { App } from './app.js';
 import { Store } from './store.js';
 import { runRestart } from './restart.js';
-import { loading } from './ui.js';
+import { loading } from '../../js/ui.js';
 
 const query = new URLSearchParams(location.search);
 let fake = null;

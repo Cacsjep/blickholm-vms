@@ -3,7 +3,7 @@
 import { fill, h } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
 import { entry } from '../entry.js';
-import { pill } from '../parts.js';
+import { pill } from '../../../js/ui.js';
 import { administrator } from './administrator.js';
 import { language } from './language.js';
 import { summary } from './summary.js';
