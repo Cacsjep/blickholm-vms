@@ -9,8 +9,9 @@ pub trait Settings: Send + Sync {
     /// `part` is a key of the description; `None` is the device itself.
     fn read<'a>(&'a self, call: Call<'a>, part: Option<&'a str>) -> Answer<'a, Vec<Setting>>;
 
-    /// One result for each change, in the same order. The call fails as a whole only when the
-    /// device could not be asked at all.
+    /// One result for each change, in the same order, whatever order the driver needs. Each value
+    /// is compared with what the device offers before it is sent. The call fails as a whole only
+    /// when the device could not be asked at all.
     fn change<'a>(
         &'a self,
         call: Call<'a>,
@@ -60,14 +61,21 @@ pub enum Allowed {
     OneOf(Vec<SettingValue>),
 }
 
+/// `restarts`: what runs from this part has to be started anew. `false` also when the value was
+/// the same before, because then nothing was sent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Changed {
-    Done,
+    Done {
+        restarts: bool,
+    },
     /// The device took another value than it was asked to.
     DoneOther {
         asked: SettingValue,
         got: SettingValue,
+        restarts: bool,
     },
+    /// `Fault::SettingOutOfRange` names what the device offers, and nothing was sent.
+    /// `Fault::SettingRefused` has the reason, of the device or ours.
     Failed(DriverError),
 }
 

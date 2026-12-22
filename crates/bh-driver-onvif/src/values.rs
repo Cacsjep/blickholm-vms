@@ -26,6 +26,26 @@ pub(crate) fn shown(value: &SettingValue) -> String {
     }
 }
 
+/// A fault shows only so many letters of a value.
+const MAX_LIST: usize = 160;
+
+/// As many as fit, each whole, and how many are left out.
+fn list(values: &[SettingValue]) -> String {
+    let mut text = String::new();
+    for (place, value) in values.iter().enumerate() {
+        let value = shown(value);
+        if text.len().saturating_add(value.len()) > MAX_LIST {
+            let left = values.len().saturating_sub(place);
+            return format!("{text} and {left} more");
+        }
+        if place > 0 {
+            text.push_str(", ");
+        }
+        text.push_str(&value);
+    }
+    text
+}
+
 /// Cameras round what they are told, so two decimals count as one when they are close.
 pub(crate) fn is_same(one: &SettingValue, other: &SettingValue) -> bool {
     match (one, other) {
@@ -57,7 +77,7 @@ pub(crate) fn check(setting: &Setting, value: &SettingValue) -> Result<(), Fault
         value: shown(value),
         allowed: match (&setting.allowed, &setting.value) {
             (Allowed::Range { min, max, .. }, _) => format!("{min} to {max}"),
-            (Allowed::OneOf(values), _) => values.iter().map(shown).collect::<Vec<_>>().join(", "),
+            (Allowed::OneOf(values), _) => list(values),
             (Allowed::Any, SettingValue::Switch(_)) => "on, off".to_owned(),
             (Allowed::Any, SettingValue::Text(_)) => "a text".to_owned(),
             (Allowed::Any, _) => "a number".to_owned(),
@@ -98,6 +118,10 @@ mod tests {
                 allowed: "12.5, 25".to_owned(),
             })
         );
+        let many = (100..150).map(|side| SettingValue::Text(format!("{side}x{side}")));
+        let said = list(&many.collect::<Vec<_>>());
+        assert!(said.starts_with("100x100, 101x101, ") && said.ends_with(" more"));
+        assert!(said.len() < 200);
         let free = setting("x", SettingValue::Decimal(1.0), Allowed::Any);
         assert!(check(&free, &SettingValue::Decimal(f64::NAN)).is_err());
     }

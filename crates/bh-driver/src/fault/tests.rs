@@ -168,6 +168,17 @@ fn a_sentence_reads_as_the_design_says() {
 }
 
 #[test]
+fn a_lost_encryption_waits_like_another_certificate() {
+    let again = |code: &str| {
+        let every = Fault::every();
+        let fault = every.iter().find(|fault| fault.code() == code);
+        fault.unwrap().again()
+    };
+    assert_eq!(again("driver.tls.changed"), Again::Slow);
+    assert_eq!(again("driver.tls.lost"), Again::Slow);
+}
+
+#[test]
 fn the_detail_is_for_the_log_only() {
     let raw = format!("401\nAuthorization: Digest abc\n{}", "x".repeat(10_000));
     let error = DriverError::new(Fault::AuthMissing, Step::SignIn, &at()).with_detail(&raw);

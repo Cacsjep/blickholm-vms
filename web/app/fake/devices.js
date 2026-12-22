@@ -22,6 +22,9 @@ const unreachable = (address) => failure('driver.net.unreachable', `Nothing answ
 /** What a device tells although it works: one the page has a text for, and one of a newer service that it does not know. */
 export const notices = () => [
   failure('driver.stream.profile_not_created', 'No stream of our own could be made: the device has no free profile. In use: Profile_1 as large and Profile_2 as small stream.', { reason: 'the device has no free profile', large: 'Profile_1', small: 'Profile_2', address: '198.51.100.9', device: 'Entrance' }),
+  failure('camera.took_other', 'The camera took 12 instead of 13 for stream.rate of the stream Large.', { name: 'Large', setting: 'stream.rate', asked: '13', got: '12' }),
+  failure('driver.setting.out_of_range', 'stream.size cannot be 960x540. Allowed: 1920x1080, 1280x720.', { setting: 'stream.size', value: '960x540', allowed: '1920x1080, 1280x720' }),
+  failure('driver.setting.refused', 'The device refused stream.gop = 200.', { setting: 'stream.gop', value: '200', reason: 'invalid argument' }),
   failure('driver.not_known_here', 'The page has no text for this one, so it shows the sentence of the service.'),
 ];
 

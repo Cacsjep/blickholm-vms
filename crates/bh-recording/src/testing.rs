@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bh_driver::{
-    About, Answer, Call, Changed, Connected, Description, Device, Driver, DriverError, Fault,
-    Found, Health, KeyFrameWay, Known, Probe, ProfileMade, ProfilesMade, Running, Search, Sensor,
-    Session, Setting, SettingValue, Settings, SignIn, Sink, StartFacts, StartWay, Step,
+    About, Allowed, Answer, Call, Changed, Connected, Description, Device, Driver, DriverError,
+    Fault, Found, Health, KeyFrameWay, Known, Probe, ProfileMade, ProfilesMade, Running, Search,
+    Sensor, Session, Setting, SettingValue, Settings, SignIn, Sink, StartFacts, StartWay, Step,
     StreamFacts, Target, Transport, WantedProfiles, Way,
 };
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
@@ -92,6 +92,9 @@ pub(crate) fn handed(revision: u64, full: bool, put: Vec<Put>) -> Handed {
     }
 }
 
+/// The changes of each call to the driver.
+type Told = Arc<Mutex<Vec<Vec<(String, SettingValue)>>>>;
+
 /// Cameras whose devices are played by [`Fake`].
 pub(crate) struct Rig {
     pub(crate) cameras: Cameras,
@@ -101,6 +104,7 @@ pub(crate) struct Rig {
     pub(crate) asked: Arc<AtomicU32>,
     /// The certificate the devices show.
     pub(crate) shown: Arc<Mutex<Option<Fingerprint>>>,
+    pub(crate) told: Told,
 }
 
 impl Rig {
@@ -108,6 +112,7 @@ impl Rig {
         let (node, folder) = node(ServiceKind::Recording);
         let played = Fake::default();
         let (asked, shown) = (played.asked.clone(), played.shown.clone());
+        let told = played.told.clone();
         let driver = move |_: &bh_model::device::Device| -> Result<Box<dyn Driver>, ApiError> {
             Ok(Box::new(played.clone()))
         };
@@ -117,6 +122,7 @@ impl Rig {
             folder,
             asked,
             shown,
+            told,
         }
     }
 
@@ -153,6 +159,7 @@ pub(crate) fn frame_at(arrival: i64, number: u32) -> Arc<Frame> {
 pub(crate) struct Fake {
     asked: Arc<AtomicU32>,
     shown: Arc<Mutex<Option<Fingerprint>>>,
+    pub(crate) told: Told,
     is_full: bool,
 }
 
@@ -231,6 +238,11 @@ impl Device for Fake {
             gop: None,
         };
         let mut streams = vec![stream("large"), stream("small")];
+        let h265 = SettingValue::Text("H.265".to_owned());
+        let mut told = self.told.lock().unwrap().clone().into_iter().flatten();
+        if told.any(|(_, value)| value == h265) {
+            streams[0].codec = Some(Codec::H265);
+        }
         if self.asked.load(Ordering::Relaxed) > 0 && !self.is_full {
             streams.push(stream("Blickholm 1 large"));
             streams.push(stream("Blickholm 1 small"));
@@ -273,16 +285,49 @@ impl Device for Fake {
 
 impl Settings for Fake {
     fn read<'a>(&'a self, _: Call<'a>, _: Option<&'a str>) -> Answer<'a, Vec<Setting>> {
-        Box::pin(async { Ok(Vec::new()) })
+        let rate = Setting {
+            key: "stream.rate".to_owned(),
+            value: SettingValue::Decimal(25.0),
+            allowed: Allowed::Any,
+            unit: None,
+            restarts: true,
+        };
+        Box::pin(async move { Ok(vec![rate]) })
     }
 
+    /// It has no other size, never sends 15 pictures a second, and takes a lower bit rate than
+    /// is asked for, and 10 pictures instead of 11.
     fn change<'a>(
         &'a self,
-        _: Call<'a>,
+        call: Call<'a>,
         _: Option<&'a str>,
-        _: &'a [(String, SettingValue)],
+        changes: &'a [(String, SettingValue)],
     ) -> Answer<'a, Vec<Changed>> {
-        Box::pin(async { Ok(Vec::new()) })
+        self.told.lock().unwrap().push(changes.to_vec());
+        let is = |value: &SettingValue, rate| *value == SettingValue::Decimal(rate);
+        let answer = |(key, value): &(String, SettingValue)| match key.as_str() {
+            "stream.rate" if is(value, 11.0) => Changed::DoneOther {
+                asked: value.clone(),
+                got: SettingValue::Decimal(10.0),
+                restarts: true,
+            },
+            "stream.rate" | "stream.size" if key == "stream.size" || is(value, 15.0) => {
+                let fault = Fault::SettingOutOfRange {
+                    setting: key.clone(),
+                    value: "9x9".to_owned(),
+                    allowed: "1920x1080".to_owned(),
+                };
+                Changed::Failed(DriverError::new(fault, Step::InUse, call.at))
+            }
+            "stream.bitrate" => Changed::DoneOther {
+                asked: value.clone(),
+                got: SettingValue::Whole(1_000),
+                restarts: false,
+            },
+            _ => Changed::Done { restarts: true },
+        };
+        let answers = changes.iter().map(answer).collect();
+        Box::pin(async move { Ok(answers) })
     }
 
     fn create_profiles<'a>(

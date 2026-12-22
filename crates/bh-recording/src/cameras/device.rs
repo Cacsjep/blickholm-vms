@@ -1,5 +1,6 @@
 //! Signing in to one device, again and again until it works, and saying what it is. After that
-//! the pipeline holds its streams and brings them back when they are lost.
+//! the pipeline holds its streams and brings them back when they are lost, and the device is
+//! only told what a person wishes of our streams (`wishes`).
 
 use std::net::Ipv4Addr;
 use std::num::NonZeroU16;
@@ -7,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bh_driver::{
-    Again, At, Call, DriverError, Fault, Known, Login, Report, Step, StepState, Target,
+    Again, At, Call, Connected, DriverError, Fault, Known, Login, Report, Step, StepState, Target,
 };
 use bh_model::action::Value;
 use bh_model::device::Device;
@@ -18,12 +19,13 @@ use bh_session::now;
 use tokio::sync::Notify;
 use tokio::time::sleep;
 
+use super::sessions::Sessions;
 use super::setup::{is_through_http, is_through_tls};
-use super::{Cameras, Connection, LineState, driver, lock, profiles, seen};
+use super::{Cameras, Connection, LineState, driver, lock, profiles, seen, wishes};
 use crate::config::Seen;
 
 /// For signing in, and again for reading what the device is.
-const LIMIT: Duration = Duration::from_secs(30);
+pub(super) const LIMIT: Duration = Duration::from_secs(30);
 const SLOW: Duration = Duration::from_secs(5 * 60);
 const LOCKED: Duration = Duration::from_secs(30 * 60);
 
@@ -55,6 +57,18 @@ impl Access {
             is_on: device.is_on,
         }
     }
+}
+
+/// A device that is signed in to.
+pub(super) struct Reached {
+    pub(super) connected: Connected,
+    /// The device of `connected`.
+    pub(super) sessions: Arc<Sessions>,
+    pub(super) at: At,
+    /// As they were reported last.
+    pub(super) notices: Vec<ApiError>,
+    /// Something changed that the management server has not heard.
+    pub(super) is_untold: bool,
 }
 
 /// Why there is no connection.
@@ -102,9 +116,16 @@ pub(super) async fn keep(cameras: Cameras, id: DeviceId, nudge: Arc<Notify>) {
     let mut failures = 0;
     loop {
         let trouble = match connect(&cameras, &id, &nudge).await {
-            Ok(Some(connection)) => {
+            Ok(Some(mut reached)) => {
+                let connection = Connection {
+                    device: reached.sessions.clone(),
+                    at: reached.at.clone(),
+                };
                 cameras.line(id.as_str(), &nudge, LineState::Connected(connection));
-                return;
+                loop {
+                    let is_done = wishes::settle(&cameras, &id, &mut reached).await;
+                    wait((!is_done).then_some(SLOW), &nudge).await;
+                }
             }
             // It was removed, and this task ends with it.
             Ok(None) => return,
@@ -123,16 +144,21 @@ pub(super) async fn keep(cameras: Cameras, id: DeviceId, nudge: Arc<Notify>) {
             again_at,
         };
         cameras.line(id.as_str(), &nudge, state);
-        let waiting = async {
-            match pause {
-                Some(pause) => sleep(pause).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            () = waiting => {}
-            () = nudge.notified() => {}
+        wait(pause, &nudge).await;
+    }
+}
+
+/// `None`: until something changes.
+async fn wait(pause: Option<Duration>, nudge: &Notify) {
+    let waiting = async {
+        match pause {
+            Some(pause) => sleep(pause).await,
+            None => std::future::pending().await,
         }
+    };
+    tokio::select! {
+        () = waiting => {}
+        () = nudge.notified() => {}
     }
 }
 
@@ -165,7 +191,7 @@ async fn connect(
     cameras: &Cameras,
     id: &DeviceId,
     nudge: &Arc<Notify>,
-) -> Result<Option<Connection>, Trouble> {
+) -> Result<Option<Reached>, Trouble> {
     let known = {
         let world = lock(&cameras.0.world);
         let password = world.passwords.get(id.as_str()).cloned();
@@ -206,10 +232,12 @@ async fn connect(
         certificate: cameras.expected(&device),
         ..seen::known(&device.seen)
     };
-    let connected = driver.connect(call, &target, &known).await?;
+    let mut connected = driver.connect(call, &target, &known).await?;
     if let Some(shown) = &connected.certificate {
         cameras.remember(&device, shown);
     }
+    let sessions = Arc::new(Sessions::new(connected.device));
+    connected.device = sessions.clone();
     let mut description = connected.device.describe(call).await?;
     // A report replaces the notices of the one before, and our profiles are not tried again.
     let mut notices = device.seen.notices.clone();
@@ -218,13 +246,16 @@ async fn connect(
         description = connected.device.describe(call).await?;
     }
     let found = Seen {
-        notices,
+        notices: notices.clone(),
         ..seen::seen(id, &connected, description)
     };
     cameras.outbox().seen(found);
-    Ok(Some(Connection {
-        device: connected.device,
+    Ok(Some(Reached {
+        connected,
+        sessions,
         at,
+        notices,
+        is_untold: false,
     }))
 }
 

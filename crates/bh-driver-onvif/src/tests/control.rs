@@ -77,6 +77,7 @@ async fn a_changed_setting_is_read_back() {
         Changed::DoneOther {
             asked: SettingValue::Decimal(12.0),
             got: SettingValue::Decimal(10.0),
+            restarts: true,
         }
     );
     // What is refused here never reaches the camera.

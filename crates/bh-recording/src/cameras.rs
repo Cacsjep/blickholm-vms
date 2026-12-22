@@ -7,8 +7,10 @@ mod device;
 mod driver;
 mod profiles;
 mod seen;
+mod sessions;
 mod setup;
 mod storages;
+mod wishes;
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
@@ -21,7 +23,7 @@ use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{Kind, SensorId};
 use bh_model::rule::Rule;
-use bh_model::stream::Stream;
+use bh_model::stream::{Stream, StreamWish};
 use bh_model::text::Word;
 use bh_node::{Node, Service};
 use bh_pipeline::Pipeline;
@@ -62,17 +64,21 @@ struct Lines {
     /// What a device at this address showed first, by the id of the device, until the
     /// configuration names a certificate for it. Not kept on the disk.
     certificates: BTreeMap<String, (Ipv4Addr, Fingerprint)>,
+    /// What each stream of ours was told last, by its id, so that a wish is brought once.
+    wishes: BTreeMap<String, StreamWish>,
     /// The service stops: nothing begins any more.
     is_ended: bool,
 }
 
 struct Line {
     access: Access,
-    /// Ends the pause between two tries, because the device was changed.
+    /// Ends the pause between two tries, because the device was changed, and has a connected one
+    /// told what is new.
     nudge: Arc<Notify>,
     revision: u64,
     state: LineState,
-    /// Signs in; `None` for a device that is switched off. Dropping it ends it.
+    /// Signs in and brings the wishes; `None` for a device that is switched off. Dropping it
+    /// ends it.
     _task: Option<Task>,
 }
 
@@ -183,12 +189,16 @@ impl Cameras {
             let device = world.devices.get(id);
             device.is_some_and(|one| one.address == *address && one.seen.certificate.is_none())
         });
+        lines.wishes.retain(|id, _| world.streams.contains_key(id));
         for (id, device) in &world.devices {
             let access = Access::of(device, world.passwords.get(id));
             let revision = world.since(Kind::Device, id).0;
             if let Some(line) = lines.devices.get_mut(id)
                 && line.access == access
             {
+                if matches!(line.state, LineState::Connected(_)) {
+                    line.nudge.notify_one();
+                }
                 if line.revision != revision {
                     line.revision = revision;
                     if matches!(line.state, LineState::Failed { .. }) {

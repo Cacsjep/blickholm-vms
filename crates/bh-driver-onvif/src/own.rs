@@ -242,7 +242,7 @@ fn is_refusal(failure: &Failure) -> bool {
 
 /// Whether setting it changes nobody else's stream: no other profile has it, and the camera counts
 /// no user we do not know.
-fn is_free(encoder: &Encoder, own: &str, profiles: &[Profile]) -> bool {
+pub(crate) fn is_free(encoder: &Encoder, own: &str, profiles: &[Profile]) -> bool {
     let mut users = profiles.iter().filter(|profile| {
         let used = profile.encoder.as_ref();
         used.is_some_and(|used| used.token == encoder.token)

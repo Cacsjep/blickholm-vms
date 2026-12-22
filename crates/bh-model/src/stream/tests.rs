@@ -64,38 +64,99 @@ fn without_a_small_one_the_largest_serves_and_without_sizes_the_first() {
     }
 }
 
-fn profile(number: u8, whose: Profile, codec: Codec, offers: (i64, i64)) -> Stream {
+fn camera(number: u8, codec: Codec, offers: (i64, i64)) -> Stream {
     let mut stream = stream(number, Some(offers));
-    stream.profile = whose;
+    stream.profile = Profile::Camera;
     stream.offer.codec = Some(codec);
     stream
 }
 
+const LARGE: &str = "Blickholm 1 large";
+const SMALL: &str = "Blickholm 1 small";
+
+fn ours(number: u8, name: &str, codec: Codec, offers: (i64, i64)) -> Stream {
+    Stream {
+        name: DisplayName::parse(name).unwrap(),
+        profile: Profile::Ours,
+        ..camera(number, codec, offers)
+    }
+}
+
+/// What the camera of the tests had before: 1 is large and 2 is small.
+fn theirs() -> [Stream; 2] {
+    [
+        camera(1, Codec::H264, (1920, 1080)),
+        camera(2, Codec::H264, (640, 360)),
+    ]
+}
+
+/// Recording and live take `large`, live small and analysis take `small`.
+fn assert_served(streams: &[Stream], large: &str, small: &str) {
+    for (wanted, name) in [
+        (StreamUse::Recording, large),
+        (StreamUse::Live, large),
+        (StreamUse::LiveSmall, small),
+        (StreamUse::Analysis, small),
+    ] {
+        assert_eq!(automatic(wanted, streams), Some(name), "{wanted:?}");
+    }
+}
+
 #[test]
-fn among_equal_ones_ours_comes_first_then_h264_and_jpeg_never() {
+fn both_of_ours_serve_whatever_their_sizes() {
+    let [one, two] = theirs();
+    let large = ours(3, LARGE, Codec::H265, (1280, 720));
+    let small = ours(4, SMALL, Codec::H264, (1280, 720));
+    assert_served(&[one, two, small, large], LARGE, SMALL);
+}
+
+#[test]
+fn only_our_large_one_leaves_the_small_uses_to_the_camera() {
+    let [one, two] = theirs();
+    let large = ours(3, LARGE, Codec::H265, (1280, 720));
+    assert_served(&[one.clone(), two, large.clone()], LARGE, "Stream 2");
+    // The smallest that is enough can be our large one.
+    assert_served(&[one, large], LARGE, LARGE);
+}
+
+#[test]
+fn only_our_small_one_leaves_recording_and_live_to_the_camera() {
+    let [one, two] = theirs();
+    let small = ours(3, SMALL, Codec::H264, (320, 180));
+    assert_served(&[one, two, small.clone()], "Stream 1", SMALL);
+    assert_served(&[small], SMALL, SMALL);
+}
+
+#[test]
+fn ours_that_we_cannot_handle_do_not_count() {
+    let [one, two] = theirs();
+    let large = ours(3, LARGE, Codec::Mjpeg, (1280, 720));
+    let small = ours(4, SMALL, Codec::Mjpeg, (640, 360));
+    assert_served(&[one, two, large, small], "Stream 1", "Stream 2");
+}
+
+#[test]
+fn a_profile_of_the_camera_named_like_ours_is_not_ours() {
+    let [one, two] = theirs();
+    let mut named = ours(3, LARGE, Codec::H264, (1280, 720));
+    named.profile = Profile::Camera;
+    assert_served(&[one, two, named], "Stream 1", "Stream 2");
+}
+
+#[test]
+fn without_ours_h264_comes_first_and_jpeg_never() {
     let full = (1920, 1080);
     let mut streams = vec![
-        profile(1, Profile::Camera, Codec::Mjpeg, full),
-        profile(2, Profile::Camera, Codec::H265, full),
-        profile(3, Profile::Camera, Codec::H264, full),
-        profile(4, Profile::Ours, Codec::H264, full),
-        profile(5, Profile::Ours, Codec::H264, (640, 360)),
+        camera(1, Codec::Mjpeg, full),
+        camera(2, Codec::H265, full),
+        camera(3, Codec::H264, full),
     ];
-    for (wanted, name) in [
-        (StreamUse::Recording, "Stream 4"),
-        (StreamUse::Live, "Stream 4"),
-        (StreamUse::LiveSmall, "Stream 5"),
-        (StreamUse::Analysis, "Stream 5"),
-    ] {
-        assert_eq!(automatic(wanted, &streams), Some(name), "{wanted:?}");
-    }
-    // Without ours, for every use: H.264, then H.265, and nothing when only JPEG is left.
-    for left in [Some("Stream 3"), Some("Stream 2"), None] {
-        streams.truncate(streams.len().min(3));
-        for wanted in [StreamUse::Recording, StreamUse::Analysis] {
-            assert_eq!(automatic(wanted, &streams), left, "{wanted:?}");
-        }
+    for left in ["Stream 3", "Stream 2"] {
+        assert_served(&streams, left, left);
         streams.pop();
+    }
+    for wanted in [StreamUse::Recording, StreamUse::Analysis] {
+        assert_eq!(automatic(wanted, &streams), None, "{wanted:?}");
     }
 }
 

@@ -238,3 +238,103 @@ async fn what_the_camera_makes_of_the_rate_decides_the_key_frames() {
     let removed = asked(&fake, "DeleteProfile");
     assert!(removed.len() == 1 && removed[0].contains("<q:Token>odd<"));
 }
+
+async fn wish(fake: &Fake, wishes: &[(&str, SettingValue)]) -> Vec<Changed> {
+    let at = at();
+    let device = connected(fake, &at).await.device;
+    let wishes = wishes.iter().cloned();
+    let wishes: Vec<(String, SettingValue)> =
+        wishes.map(|(key, value)| (key.to_owned(), value)).collect();
+    let settings = device.settings().unwrap();
+    let changed = settings.change(call(&at), Some("profile0"), &wishes).await;
+    changed.unwrap()
+}
+
+fn text(text: impl ToString) -> SettingValue {
+    SettingValue::Text(text.to_string())
+}
+
+#[tokio::test]
+async fn a_wish_is_compared_with_what_the_camera_offers() {
+    let ours = configuration("VideoEncoder", OURS);
+    let fake = Fake::new(|port| camera(port, &ours, &FREE)).await;
+    let changed = wish(
+        &fake,
+        &[
+            ("stream.size", text("800x600")),
+            ("stream.rate", SettingValue::Decimal(60.0)),
+            ("stream.codec", text("MPEG4")),
+            ("stream.gop", SettingValue::Whole(40_000)),
+            ("stream.gop", SettingValue::Whole(25)),
+            ("stream.bitrate", SettingValue::Whole(2000)),
+        ],
+    )
+    .await;
+    let codecs = [Codec::Mjpeg, Codec::H264, Codec::H265].map(|codec| codec.to_string());
+    let offers = [
+        "1920x1080, 640x360".to_owned(),
+        "50, 25, 12.5".to_owned(),
+        codecs.join(", "),
+        "1 to 32767".to_owned(),
+    ];
+    for (changed, offer) in changed.iter().zip(&offers) {
+        let Changed::Failed(error) = changed else {
+            panic!("{changed:?}");
+        };
+        assert_eq!(error.fault().code(), "driver.setting.out_of_range");
+        assert_eq!(&error.api_error().values["allowed"], offer);
+    }
+    // It was so before, so nothing is sent and nothing starts anew.
+    assert_eq!(changed[4], Changed::Done { restarts: false });
+    // This camera takes it and goes on as before.
+    assert_eq!(
+        changed[5],
+        Changed::DoneOther {
+            asked: SettingValue::Whole(2000),
+            got: SettingValue::Whole(4000),
+            restarts: true,
+        }
+    );
+    let set = asked(&fake, SET);
+    assert_eq!(set.len(), 1);
+    assert!(set[0].contains("<q:Configuration token=\"0\""));
+    assert!(set[0].contains("<tt:BitrateLimit>2000<"));
+}
+
+#[tokio::test]
+async fn the_codec_goes_first_and_the_answers_keep_their_order() {
+    let ours = configuration("VideoEncoder", OURS);
+    let fake = Fake::new(|port| camera(port, &ours, &FREE)).await;
+    let wishes = [
+        ("stream.size", text("640x360")),
+        ("stream.codec", text(Codec::H264)),
+    ];
+    let changed = wish(&fake, &wishes).await;
+    let set = asked(&fake, SET);
+    assert_eq!(set.len(), 2);
+    assert!(set[0].contains("<tt:Encoding>H264<"), "{}", set[0]);
+    assert!(set[1].contains("<tt:Width>640<"), "{}", set[1]);
+    for (changed, (_, wished)) in changed.iter().zip(&wishes) {
+        assert!(matches!(changed, Changed::DoneOther { asked, .. } if asked == wished));
+    }
+}
+
+#[tokio::test]
+async fn an_encoder_both_of_ours_have_is_not_changed() {
+    let ours = configuration("VideoEncoder", OURS);
+    let fake = Fake::new(|port| {
+        let mut answers = camera(port, &ours, &FREE);
+        for (_, _, inside) in answers.iter_mut().filter(|one| one.0 == "GetProfiles") {
+            *inside += &carrying("profile1", "Blickholm 1 small", &ours);
+        }
+        answers
+    })
+    .await;
+    let changed = wish(&fake, &[("stream.gop", SettingValue::Whole(50))]).await;
+    let [Changed::Failed(error)] = changed.as_slice() else {
+        panic!("{changed:?}");
+    };
+    assert_eq!(error.fault().code(), "driver.setting.refused");
+    assert!(error.to_string().contains("shares its encoder"));
+    assert!(asked(&fake, SET).is_empty());
+}

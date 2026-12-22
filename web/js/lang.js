@@ -7,7 +7,7 @@ const STORE = 'bh.lang';
 const HOLE = /\{(\w+)\}/g;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 /** Values that are a word of the service and not a name, so they have texts of their own. */
-const WORDS = ['which', 'kind', 'wanted', 'right'];
+const WORDS = ['which', 'kind', 'wanted', 'right', 'setting'];
 
 let current = 'en';
 let texts = {};

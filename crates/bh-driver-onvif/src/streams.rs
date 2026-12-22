@@ -8,7 +8,7 @@ use bh_onvif::{Encoder, Options};
 use crate::choose::area;
 use crate::values::{range, setting};
 
-const CODEC: &str = "stream.codec";
+pub(crate) const CODEC: &str = "stream.codec";
 const SIZE: &str = "stream.size";
 const RATE: &str = "stream.rate";
 const GOP: &str = "stream.gop";

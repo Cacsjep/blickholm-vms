@@ -9,12 +9,12 @@ use bh_onvif::{Encoder, Failure, Options, Profile, VideoSource};
 use crate::device::OnvifDevice;
 use crate::errors::{error, within};
 use crate::image::{self, Image};
-use crate::own::{OURS, Own, own_profiles};
+use crate::own::{OURS, Own, is_free, own_profiles};
 use crate::values::{check, is_same, shown};
 use crate::{keys, parts, streams};
 
-const BORROWED: &str = "this stream shares its encoder configuration with a profile of the camera, \
-                        which would change too";
+const SHARED: &str = "this stream shares its encoder configuration with another profile, which \
+                      would change too";
 
 /// What the settings of a part are made of.
 enum Source {
@@ -54,21 +54,25 @@ impl OnvifDevice {
         Ok(Source::Stream(Box::new(encoder), options))
     }
 
-    /// Whether a stream of ours has the encoder of a profile that is not ours. Then a value set on
-    /// ours would change the other one behind the back of whoever made it.
-    async fn is_borrowed(&self, part: Option<&str>, source: &Source) -> Result<bool, Failure> {
-        let Source::Stream(encoder, _) = source else {
-            return Ok(false);
+    /// The same for a change. Who has which encoder is read anew first: a profile may have got
+    /// another one since.
+    async fn fresh(&self, part: Option<&str>) -> Result<Source, Failure> {
+        if part.is_some_and(|part| !part.starts_with(keys::SENSOR)) {
+            let profiles = self.camera.profiles().await?;
+            self.learn(|layout| layout.profiles = profiles);
+        }
+        self.source(part).await
+    }
+
+    /// Whether anybody else uses the encoder of a stream of ours, also the other one of ours.
+    /// Then a value set here would change that one behind the back of whoever made it.
+    fn is_shared(&self, part: Option<&str>, source: &Source) -> bool {
+        let (Source::Stream(encoder, _), Some(part)) = (source, part) else {
+            return false;
         };
-        let profiles = self.camera.profiles().await?;
+        let layout = self.layout();
         let is_ours = |profile: &Profile| profile.name.starts_with(OURS);
-        let asked = |profile: &&Profile| Some(profile.token.as_str()) == part;
-        let has = |profile: &Profile| {
-            let used = profile.encoder.as_ref();
-            used.is_some_and(|used| used.token == encoder.token)
-        };
-        Ok(profiles.iter().find(asked).is_some_and(is_ours)
-            && profiles.iter().any(|one| !is_ours(one) && has(one)))
+        layout.profile(part).is_some_and(is_ours) && !is_free(encoder, part, &layout.profiles)
     }
 
     /// `source` is how things stand before, and after it how they stand then.
@@ -92,6 +96,10 @@ impl OnvifDevice {
         if let Err(fault) = check(&now, value) {
             return failed(fault);
         }
+        if is_same(&now.value, value) {
+            return Changed::Done { restarts: false };
+        }
+        let restarts = now.restarts;
         let sent = match source {
             Source::Nothing => None,
             Source::Stream(encoder, options) => {
@@ -118,8 +126,9 @@ impl OnvifDevice {
             Some(got) if !is_same(&got.value, value) => Changed::DoneOther {
                 asked: value.clone(),
                 got: got.value,
+                restarts,
             },
-            _ => Changed::Done,
+            _ => Changed::Done { restarts },
         }
     }
 
@@ -233,26 +242,29 @@ impl Settings for OnvifDevice {
         changes: &'a [(String, SettingValue)],
     ) -> Answer<'a, Vec<Changed>> {
         let work = async move {
-            let source = self.source(part).await;
+            let source = self.fresh(part).await;
             let mut source = source.map_err(|failure| error(failure, Step::InUse, call.at))?;
-            let is_borrowed = self.is_borrowed(part, &source).await;
-            let is_borrowed =
-                is_borrowed.map_err(|failure| error(failure, Step::InUse, call.at))?;
+            let is_shared = self.is_shared(part, &source);
+            // What fits the other values depends on the codec, so that one goes first.
+            let mut order: Vec<_> = changes.iter().enumerate().collect();
+            order.sort_by_key(|(_, (key, _))| key != streams::CODEC);
             let mut changed = Vec::new();
-            for change in changes {
-                if is_borrowed {
+            for (place, change) in order {
+                if is_shared {
                     let fault = Fault::SettingRefused {
                         setting: change.0.clone(),
                         value: shown(&change.1),
-                        reason: Some(BORROWED.to_owned()),
+                        reason: Some(SHARED.to_owned()),
                     };
                     let error = DriverError::new(fault, Step::InUse, call.at);
-                    changed.push(Changed::Failed(error));
+                    changed.push((place, Changed::Failed(error)));
                     continue;
                 }
-                changed.push(self.change_one(call, part, &mut source, change).await);
+                let done = self.change_one(call, part, &mut source, change).await;
+                changed.push((place, done));
             }
-            Ok(changed)
+            changed.sort_by_key(|(place, _)| *place);
+            Ok(changed.into_iter().map(|(_, changed)| changed).collect())
         };
         Box::pin(within(call, "to change its settings", Step::InUse, work))
     }

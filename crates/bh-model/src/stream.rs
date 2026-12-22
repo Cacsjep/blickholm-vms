@@ -110,51 +110,83 @@ pub fn serving<'a>(
         return streams.iter().find(|stream| stream.id == *id);
     }
     match wanted {
-        StreamUse::Recording | StreamUse::Live => largest(streams),
-        StreamUse::LiveSmall | StreamUse::Analysis => smallest_enough(streams),
+        StreamUse::Recording | StreamUse::Live => large(streams),
+        StreamUse::LiveSmall | StreamUse::Analysis => small(streams),
     }
+}
+
+/// Which of the two profiles we make for a sensor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Large,
+    Small,
+}
+
+impl Stream {
+    /// The driver names our profiles `Blickholm <number> large` and `small`, and finds them again
+    /// by that name. The size says nothing: a person may make our large one small.
+    fn role(&self) -> Option<Role> {
+        let name = self.name.as_str();
+        match self.profile {
+            Profile::Ours if name.ends_with(" large") => Some(Role::Large),
+            Profile::Ours if name.ends_with(" small") => Some(Role::Small),
+            Profile::Ours | Profile::Camera => None,
+        }
+    }
+}
+
+/// Our large one, also when the camera has a larger one. Our small one only when there is
+/// nothing else.
+fn large(streams: &[Stream]) -> Option<&Stream> {
+    let is_small = |stream: &&Stream| stream.role() == Some(Role::Small);
+    largest(ours(streams, Role::Large))
+        .or_else(|| largest(usable(streams).filter(|stream| !is_small(stream))))
+        .or_else(|| largest(usable(streams)))
+}
+
+/// Our small one, else the smallest that is large enough. When none is known to be, the largest
+/// is the best there is.
+fn small(streams: &[Stream]) -> Option<&Stream> {
+    let smallest_enough = || {
+        usable(streams)
+            .filter_map(|stream| Some((stream, stream.offer.size?)))
+            .filter(|(_, size)| size.is_large_enough())
+            .min_by_key(|(stream, size)| (size.area(), preference(stream)))
+            .map(|(stream, _)| stream)
+    };
+    largest(ours(streams, Role::Small))
+        .or_else(smallest_enough)
+        .or_else(|| largest(usable(streams)))
 }
 
 /// Among equally large ones the preferred one. A stream of unknown size counts as smaller than
 /// any other.
-fn largest(streams: &[Stream]) -> Option<&Stream> {
-    usable(streams).min_by_key(|stream| {
+fn largest<'a>(streams: impl Iterator<Item = &'a Stream>) -> Option<&'a Stream> {
+    streams.min_by_key(|stream| {
         let area = stream.offer.size.map_or(0, PictureSize::area);
         (Reverse(area), preference(stream))
     })
 }
 
-/// When none is known to be large enough, the largest is the best there is.
-fn smallest_enough(streams: &[Stream]) -> Option<&Stream> {
-    usable(streams)
-        .filter_map(|stream| Some((stream, stream.offer.size?)))
-        .filter(|(_, size)| size.is_large_enough())
-        .min_by_key(|(stream, size)| (size.area(), preference(stream)))
-        .map(|(stream, _)| stream)
-        .or_else(|| largest(streams))
+fn ours(streams: &[Stream], role: Role) -> impl Iterator<Item = &Stream> {
+    usable(streams).filter(move |stream| stream.role() == Some(role))
 }
 
 /// What may be chosen automatically: not JPEG, which we do not handle. A codec the device does
 /// not name gets its chance.
 fn usable(streams: &[Stream]) -> impl Iterator<Item = &Stream> {
-    streams
-        .iter()
-        .filter(|stream| stream.offer.codec != Some(Codec::Mjpeg))
+    let is_handled = |stream: &&Stream| stream.offer.codec != Some(Codec::Mjpeg);
+    streams.iter().filter(is_handled)
 }
 
 /// The lower one is taken among streams of the same size, and the first of several equal ones:
-/// ours before the camera's, because we may change it, then H.264, which every browser plays.
-fn preference(stream: &Stream) -> (u8, u8) {
-    let profile = match stream.profile {
-        Profile::Ours => 0,
-        Profile::Camera => 1,
-    };
-    let codec = match stream.offer.codec {
+/// every browser plays H.264.
+fn preference(stream: &Stream) -> u8 {
+    match stream.offer.codec {
         Some(Codec::H264) => 0,
         Some(Codec::H265) => 1,
         Some(Codec::Av1 | Codec::Mjpeg) | None => 2,
-    };
-    (profile, codec)
+    }
 }
 
 #[cfg(test)]

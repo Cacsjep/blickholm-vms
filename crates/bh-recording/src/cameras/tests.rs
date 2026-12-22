@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use bh_model::change::Put;
 use bh_model::id::DeviceId;
-use bh_model::stream::Profile;
+use bh_model::number::Pixels;
+use bh_model::stream::{Codec, PictureSize, Profile};
 use bh_model::text::DeviceText;
 use bh_node::testing::soon;
 use tokio::time::sleep;
 
 use super::*;
 use crate::config::Report;
-use crate::testing::{DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, handed};
+use crate::testing::{DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, SMALL, handed};
 
 const OTHER: &str = "00000000-0000-4000-8000-0000000000a3";
 const OTHER_SENSOR: &str = "00000000-0000-4000-8000-0000000000a4";
@@ -220,6 +221,93 @@ async fn a_device_has_to_show_the_certificate_that_is_remembered() {
     rig.cameras.apply(world(5, 4, None)).await;
     let report = reported(&rig.cameras, is_seen).await;
     assert_eq!(report.seen[0].facts.certificate, None);
+    rig.cameras.end().await;
+}
+
+#[tokio::test]
+async fn a_wish_is_brought_once_and_what_is_refused_is_a_notice() {
+    let rig = Rig::new();
+    // The large stream is ours, and the small one was there before.
+    let world = |revision: u64, port: u16, large: StreamWish| {
+        let mut world = World::default();
+        world.take(handed(revision, true, rig.puts()));
+        world.devices.get_mut(DEVICE).unwrap().port = NonZeroU16::new(port);
+        let stream = world.streams.get_mut(LARGE).unwrap();
+        (stream.profile, stream.wish) = (Profile::Ours, large);
+        world.streams.get_mut(SMALL).unwrap().wish.gop = Some(10);
+        world
+    };
+    let told = || rig.told.lock().unwrap().len();
+    let is_seen = |report: &Report| !report.seen.is_empty();
+    let codes = |report: &Report| -> Vec<String> {
+        let notices = report.seen.last().unwrap().notices.iter();
+        notices.map(|one| one.code.clone()).collect()
+    };
+    let sensor = SensorId::parse(SENSOR).unwrap();
+    let ended = |id: &str| {
+        let state = rig.cameras.pipeline().state(&sensor).ok()?;
+        let stream = state.streams.iter().find(|one| one.stream.as_str() == id)?;
+        let is_ready = stream.start.is_some();
+        is_ready.then_some(stream.counts.ended)
+    };
+
+    rig.cameras.apply(world(1, 1, StreamWish::default())).await;
+    reported(&rig.cameras, is_seen).await;
+    soon(async {
+        while ended(LARGE).is_none() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_eq!(told(), 0);
+
+    let h265 = StreamWish {
+        codec: Some(Codec::H265),
+        ..StreamWish::default()
+    };
+    rig.cameras.apply(world(2, 1, h265)).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!((told(), codes(&report)), (1, Vec::new()));
+    let sent = &report.seen[0].sensors[0].streams[0];
+    assert_eq!(sent.offer.codec, Some(Codec::H265));
+    // Only the session of this stream begins anew.
+    soon(async {
+        while ended(LARGE) != Some(1) {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert_ne!(ended(SMALL), Some(1));
+
+    // Neither the same configuration nor a new connection brings it again.
+    rig.cameras.apply(world(3, 1, h265)).await;
+    rig.cameras.apply(world(4, 2, h265)).await;
+    reported(&rig.cameras, is_seen).await;
+
+    let side = Pixels::new(640).unwrap();
+    let refused = StreamWish {
+        size: Some(PictureSize {
+            width: side,
+            height: side,
+        }),
+        kilobits: Some(4_000),
+        ..h265
+    };
+    rig.cameras.apply(world(5, 2, refused)).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!(told(), 2);
+    assert_eq!(
+        codes(&report),
+        ["driver.setting.out_of_range", "camera.took_other"]
+    );
+    let notice = &report.seen[0].notices[0];
+    assert_eq!(notice.values["stream_id"], LARGE);
+    assert_eq!(notice.values["name"], "large");
+
+    // Automatic again: nothing is sent, and the notices are over.
+    rig.cameras.apply(world(6, 2, StreamWish::default())).await;
+    let report = reported(&rig.cameras, is_seen).await;
+    assert_eq!((told(), codes(&report)), (2, Vec::new()));
     rig.cameras.end().await;
 }
 

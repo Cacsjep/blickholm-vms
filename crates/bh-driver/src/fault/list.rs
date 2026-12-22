@@ -44,9 +44,9 @@ faults! {
     /// Nothing was sent to the device.
     TlsChanged { expected: Fingerprint, shown: Fingerprint } => "driver.tls.changed", Slow,
         "The device shows the certificate {shown}, but {expected} is remembered. Confirm the new one if the device was reset or exchanged; else this may be another one.";
-    /// It was encrypted the last time. Nothing was sent over an open connection. A device that
-    /// starts looks the same for a moment, so it is tried again soon.
-    TlsLost { reason: Option<String> } => "driver.tls.lost", Quick,
+    /// It was encrypted the last time. Nothing was sent over an open connection, and nothing is.
+    /// As for `TlsChanged` a person has to look, so it is not tried often.
+    TlsLost { reason: Option<String> } => "driver.tls.lost", Slow,
         "The device was reached over an encrypted connection before, and now is not: {reason}. The login was not sent. Switch encryption on again there, or confirm it if somebody switched it off.";
     /// Any other handshake failure.
     TlsRefused { reason: Option<String> } => "driver.tls.refused", Slow,
