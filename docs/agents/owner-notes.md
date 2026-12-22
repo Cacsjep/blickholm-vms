@@ -194,4 +194,8 @@ A device is reached through a **driver**, and the heart of the product never kno
 - A driver's work is visible (point 2): which step it is in while adding a device, and what it asked the device, in the log.
 - Before designing it: study Milestone's driver framework (its driver SDK) for what it does well and where it falls short, above all its errors, and OpenXClient's device code, then propose the contract in `docs\architecture.md`. It runs with thousands of devices (point 12).
 
+## 25. The licence: the source is public, commercial use is not allowed
+
+The repository is public under the PolyForm Noncommercial License 1.0.0 (`LICENSE.md`): anybody may read, try and change the code for noncommercial purposes; nobody may use it in or as a commercial product. Commercial use is by a written licence from Blickholm only, which is how the product is sold. Code taken from elsewhere must allow this (`docs\agents\dependencies.md`), and a contribution from outside needs the contributor's agreement that Blickholm may license it commercially, before it is merged.
+
 End of the guide.
