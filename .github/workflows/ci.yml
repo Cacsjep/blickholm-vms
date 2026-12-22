@@ -1,10 +1,16 @@
 name: ci
 
 # Checks every pull request and every push to main, on Windows and on Linux, because the product ships on both:
-#   check       format, the rules of "cargo xtask check", clippy without a warning, the tests and a build
-#   ci-success  one stable check that says whether all of the above passed: the one to require in branch
-#               protection, as its name does not change with the matrix.
-# No path filter: the whole workspace is checked for every change.
+#   check              format, the rules of "cargo xtask check", clippy without a warning, the tests and a build
+#   database           the tests that need Postgres
+#   packages           the Debian packages: built, then installed, updated and purged in containers
+#   end-to-end         the page in Chrome against the real services, with pictures
+#   windows-installer  the Windows installer; not yet required, see there
+#   ci-success         one stable check that says whether all of the above passed: the one to require in branch
+#                      protection, as its name does not change with the matrix.
+# "check" runs for every change, as it also checks the guide. The others are left out when only texts changed
+# (job "changes"). That is no "paths" filter of the workflow: with one, ci-success would never report and a pull
+# request that needs it would wait for ever.
 # The dependencies (cargo audit, what Cargo.lock gains and loses) are checked by dependencies.yml.
 on:
   pull_request:
@@ -22,6 +28,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      product: ${{ steps.files.outputs.product }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the commit to compare with must be there
+      # Whatever is not known to be only text counts as product, and so does a change that cannot be compared.
+      # LICENSE.md is packed into the installers, so it is not in the list.
+      - name: Only texts, or the product
+        id: files
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          product=true
+          if [ -n "$BASE" ] && base="$(git merge-base "$BASE" HEAD 2>/dev/null)"; then
+            files="$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD)"
+            echo "$files"
+            product=false
+            while IFS= read -r file; do
+              case "$file" in
+                '' | docs/* | .claude/* | AGENTS.md | CLAUDE.md | README.md | installer/*/README.md | tools/*/README.md) ;;
+                *) product=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "product: $product"
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+
   check:
     name: check (${{ matrix.os }})
     strategy:
@@ -95,21 +138,269 @@ jobs:
           set -euo pipefail
           cargo build --workspace --locked
 
+  database:
+    name: database tests
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      # A throwaway password for a container that lives as long as this job.
+      BH_TEST_DB: postgres://postgres:test@127.0.0.1:5432/postgres
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only read: "check" fills this cache with the same debug build.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Tests that need Postgres
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask test-db
+
+  packages:
+    name: Debian packages
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true'
+    # The oldest system the programs shall run on: built on a newer one they need its C library and do not start on
+    # Debian 12. When GitHub takes this image away, build in a container of ubuntu:22.04 instead.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-release-ubuntu-22.04-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-release-ubuntu-22.04-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Linux libraries (bh-tray)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev pkg-config
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Release programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --workspace --locked
+      - name: Packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Cargo.toml alone says the version.
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          sh installer/debian/build.sh --version "$version" --binaries target/release --output dist
+      - name: Install, update and purge in containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh installer/debian/test.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debian-packages
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0 # the files are compressed already
+
+  end-to-end:
+    name: end-to-end
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only read: "check" fills this cache with the same debug build.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      # Debug, not release: the test relies on BH_TEST_LOCAL_ADMIN, which exists only in debug builds.
+      - name: Debug programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked -p bh-management -p bh-recording -p bh-ctl
+      # The runner image has Docker, Chrome and Node.js (22 or newer is needed); the test says which one is missing.
+      - name: The page against the real services
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          sudo install -d -o "$(id -un)" /run/blickholm-vms
+          node tools/e2e/run.mjs --shots "$RUNNER_TEMP/shots"
+      # Also after a failure: the last picture shows it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: end-to-end-pictures
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+          retention-days: 5
+
+  # NOT YET REQUIRED: build.ps1 stops while a SHA-256 value at its top is empty; the log of this job then shows the
+  # hashes it found. When this job has passed once: take "continue-on-error" and the words
+  # "not yet required" away, and add the job to "needs" and to the list of ci-success.
+  windows-installer:
+    name: installer build, not yet required
+    needs: [changes]
+    if: needs.changes.outputs.product == 'true'
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-release-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      # Postgres, WebView2 and the C++ runtime. build.ps1 checks the hash of each on every run, also from here.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/installer-downloads
+          key: installer-downloads-${{ hashFiles('installer/windows/build.ps1') }}
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Release programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --workspace --locked
+      # The version is the one build.ps1 asks for, so that it is written down once.
+      - name: WiX
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n "s/^\$wixVersion = '\([0-9.]*\)'.*/\1/p" installer/windows/build.ps1)"
+          dotnet tool install --global wix --version "$version"
+          printf '%s\\.dotnet\\tools\n' "$USERPROFILE" >> "$GITHUB_PATH"
+      # Windows PowerShell 5.1, for which the script is written.
+      - name: Installer
+        shell: powershell
+        run: .\installer\windows\build.ps1 -Binaries target\release -Output dist -Cache "$HOME\installer-downloads"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: dist/BlickholmVMS-*
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0 # the files are compressed already
+
   ci-success:
     name: ci-success
     if: always()
-    needs: [check]
+    needs: [changes, check, database, packages, end-to-end]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      # A required check that is skipped counts as passed, so this job always runs and asks for "success":
-      # a failure, a cancel and a skip all fail it.
+      # A required check that is skipped counts as passed, so this job always runs and asks for "success": a failure,
+      # a cancel and a skip all fail it. The one skip that is right: only texts changed, and "changes" said so.
       - name: Every part passed
         shell: bash
         env:
+          PRODUCT: ${{ needs.changes.outputs.product }}
+          CHANGES: ${{ needs.changes.result }}
           CHECK: ${{ needs.check.result }}
+          DATABASE: ${{ needs.database.result }}
+          PACKAGES: ${{ needs.packages.result }}
+          END_TO_END: ${{ needs.end-to-end.result }}
         run: |
           set -euo pipefail
-          if [ "$CHECK" != success ]; then echo "::error::check: $CHECK"; exit 1; fi
-          echo "check: passed"
+          failed=0
+          part() { # name, result, the result that is right
+            echo "$1: $2"
+            if [ "$2" != "$3" ]; then echo "::error::$1: $2"; failed=1; fi
+          }
+          product=success
+          if [ "$PRODUCT" = false ]; then product=skipped; fi
+          part changes "$CHANGES" success
+          part check "$CHECK" success
+          part database "$DATABASE" "$product"
+          part packages "$PACKAGES" "$product"
+          part end-to-end "$END_TO_END" "$product"
+          exit "$failed"

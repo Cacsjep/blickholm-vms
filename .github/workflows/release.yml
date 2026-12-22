@@ -1,0 +1,229 @@
+name: release
+
+# From a tag "v1.2.3" to a draft release: docs/agents/release.md says how a release is made.
+#   version   the tag must be the version of the workspace in Cargo.toml
+#   windows   the installer (.exe and .msi)
+#   debian    the packages, tried in containers
+#   sums      all files in one place, with SHA256SUMS
+#   publish   a DRAFT release: a person looks at it and publishes it
+# Started by hand it is a dry run: everything but "publish", and the files stay with the run for some days.
+# No cache of builds: what is released is built from the sources alone.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the version of the workspace
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          # Windows Installer compares three numbers and takes nothing else.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Cargo.toml has the version '$version'. A release needs three numbers, such as 1.2.3."
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has the version $version. Delete the tag, set the version, tag again."
+            exit 1
+          fi
+          echo "version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows installer
+    needs: [version]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Postgres, WebView2 and the C++ runtime. build.ps1 checks the hash of each on every run, also from here.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/installer-downloads
+          key: installer-downloads-${{ hashFiles('installer/windows/build.ps1') }}
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Release programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --workspace --locked
+      # The version is the one build.ps1 asks for, so that it is written down once.
+      - name: WiX
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n "s/^\$wixVersion = '\([0-9.]*\)'.*/\1/p" installer/windows/build.ps1)"
+          dotnet tool install --global wix --version "$version"
+          printf '%s\\.dotnet\\tools\n' "$USERPROFILE" >> "$GITHUB_PATH"
+      # ---- SIGNING GOES HERE (Windows) ----
+      # Make the certificate ready here. The signing itself is Invoke-Signing in build.ps1, because the programs are
+      # signed before they are packed.
+      - name: Signing (not done yet)
+        shell: bash
+        run: |
+          echo "::warning::Nothing is signed: there is no code signing certificate yet. SmartScreen will warn."
+      # Windows PowerShell 5.1, for which the script is written.
+      - name: Installer
+        shell: powershell
+        run: .\installer\windows\build.ps1 -Binaries target\release -Output dist -Cache "$HOME\installer-downloads"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: dist/BlickholmVMS-*
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0 # the files are compressed already
+
+  debian:
+    name: Debian packages
+    needs: [version]
+    # As in ci.yml: the oldest system the programs shall run on.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux libraries (bh-tray)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev pkg-config
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+      - name: Release programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --workspace --locked
+      - name: Packages
+        shell: bash
+        env:
+          # A variable of the repository. Without it build.sh writes a placeholder.
+          BH_MAINTAINER: ${{ vars.BH_MAINTAINER }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BH_MAINTAINER" ]; then
+            echo "::warning::The repository variable BH_MAINTAINER is not set: the packages name a placeholder as maintainer."
+          fi
+          # Cargo.toml alone says the version.
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          sh installer/debian/build.sh --version "$version" --binaries target/release --output dist
+      - name: Install, update and purge in containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh installer/debian/test.sh dist
+      # ---- SIGNING GOES HERE (Debian) ----
+      # apt checks the signature of a repository, not of a single .deb: this comes with an apt repository.
+      - name: Signing (not done yet)
+        shell: bash
+        run: |
+          echo "::warning::Nothing is signed: there is no signed apt repository yet."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-debian
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0 # the files are compressed already
+
+  sums:
+    name: SHA256SUMS
+    needs: [windows, debian]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+      - name: Sums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd files
+          sha256sum -- *.exe *.msi *.deb > SHA256SUMS
+          cat SHA256SUMS
+          # The .exe, the .msi and four packages.
+          if [ "$(wc -l < SHA256SUMS)" -ne 6 ]; then echo "::error::Six files were expected."; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: all-files
+          path: files/*
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0 # the files are compressed already
+
+  publish:
+    name: draft release
+    if: github.event_name == 'push'
+    needs: [version, sums]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the only job that may write: it creates the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: all-files
+          path: files
+      # gh is part of the runner image.
+      - name: Create the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd files && sha256sum --check SHA256SUMS)
+          gh release create "v$VERSION" files/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Blickholm VMS $VERSION" --generate-notes
