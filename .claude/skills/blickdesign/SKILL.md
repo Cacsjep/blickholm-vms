@@ -301,3 +301,15 @@ The cut out border shapes are the look, so a reviewer checks each one enlarged, 
 - It has a smallest and a largest size from tokens, so no panel can be made useless, and the size is remembered per user and per page (in the browser at first, with the user's settings later).
 - On a narrow window, where the panel becomes a drawer, there is no resizer.
 - One resizer component for all of these; if the kit has none, it is proposed to acapkit and built once in the product's shared files until then.
+
+## A toast for work that takes time (owner's rule)
+
+Something that runs longer than a moment (moving a device to another recording server, updating servers, a bulk change over many cameras: seconds to minutes) shows in the toast at the top right that it **is still running**.
+
+- The toast carries a **progress ring** in place of its icon: a turning ring while the length is unknown, a ring that fills when the service reports how far it is (3 of 20, or a share). Beside it one line that says what runs, on what ("Moving Entrance camera to REC-02"), and the step it is in when the service names one.
+- It stays as long as the work runs, never goes away by itself in that time, and can be put aside without stopping the work. When the work ends, the same toast turns into the result: done (then it leaves like any toast), or failed with the cause and what to do (then it stays until closed).
+- Several running things stack, each with its ring; more than a few fold into one line with a count that opens the list.
+- A work that can be stopped has its stop in the toast; stopping is never one stray click when it would leave things half done.
+- The ring is drawn with tokens (`--accent` on a faint track), respects reduced motion (no turning: the share as a number), and has a text for screen readers that is not announced on every step.
+- The page learns the progress from the service (owner's notes 2: the user always sees what the system does), so a long action on the service side reports its steps; a reload of the page finds the running work again.
+- If the kit's toast cannot carry a ring, it is proposed to acapkit and built once in the product's shared files until then.
