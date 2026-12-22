@@ -1,0 +1,25 @@
+[package]
+name = "bh-db"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 1
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+# rt: the task that drives a connection; sync: the lock around the current connection;
+# time: the limits.
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# runtime: opens the TCP connection itself, without it a caller has to bring the socket.
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

@@ -74,6 +74,15 @@ fn a_crate_names_only_lower_layers() {
 }
 
 #[test]
+fn layers_2_and_3_name_any_lower_layer() {
+    let mut crates = base();
+    crates.push(member("bh-http", Some(2), &["bh-model", "bh-db"]));
+    let lower = &["bh-model", "bh-db", "bh-http"];
+    crates.push(member("bh-tray", Some(3), lower));
+    assert_eq!(layers(&crates), Vec::<Finding>::new());
+}
+
+#[test]
 fn layer_1_names_only_the_model_and_the_log() {
     let crate_ = member("bh-http", Some(1), &["bh-model", "bh-log", "bh-db"]);
     let found = layers_with(crate_);

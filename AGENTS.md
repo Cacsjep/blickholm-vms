@@ -14,7 +14,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 ## 1. What this is
 
-**Blickholm VMS** is a video-native enterprise video management system: vision layers, one event layer, IoT connectors and an AI agent are part of the core, not plug-ins. High availability is in the first design. It is not a PSIM and not building management.
+**Blickholm VMS** is a video-native enterprise video management system: vision layers, one event layer, IoT connectors and an AI agent are part of the core, not plug-ins. High availability is in the first design. Not a PSIM, not building management.
 
 **V1 is only the base**: management server, recording server (also in the failover role, the same program) and a tray app per service install, run, update and uninstall cleanly on Windows and on Debian/Ubuntu. Every connection is encrypted from the start. The web UI has no function in V1. The acceptance list and the order of work are in the concept ("Erster Meilenstein").
 
@@ -22,7 +22,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 - Service to service: HTTPS, both sides show their certificate. Tray app to service: the same API over a named pipe (Windows) or a Unix socket (Linux), no open port.
 - A recording server joins in two steps: type the management server's address in its tray app, accept the registration once on the management server, which then remembers the certificate.
 - Names: `Blickholm VMS` (what a person reads), `blickholm-vms` (repository), `bh-` (prefix of every crate), `BH_` (environment variables).
-- **Maker and mark.** The product is made by Blickholm (`https://blickholm.com/`, "Software for AXIS & Milestone"). The main logo is four hexagons set as a diamond (one on top, two in the middle, one below), white on black. Its master file belongs in `web\brand\` as an SVG from the owner and is **not in the tree yet**: until it is, nothing draws a stand-in. Tray icon, installer, page and favicon are made from that one file; an agent never redraws, recolours or reshapes it.
+- **Maker and mark.** The product is made by Blickholm (`https://blickholm.com/`, "Software for AXIS & Milestone"). The main logo is four hexagons set as a diamond (one on top, two in the middle, one below), white on black. Its master file belongs in `web\brand\` as an SVG from the owner and is **not in the tree yet**: until it is, nothing draws a stand-in. Tray icon, installer, page and favicon are made from that one file; an agent never redraws or recolours it.
 
 ---
 
@@ -55,7 +55,7 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 
 ### 2.3 What is not used, because it costs build time
 
-- **No query checked against a live database at build time** (the `query!` family). A build never needs a running database. SQL is checked by the tests of `bh-db`.
+- **No query checked against a live database at build time** (the `query!` family). A build never needs a running database. SQL is checked by the tests of `bh-db`. A released migration is never changed, and a statement there is safe to run twice.
 - **Procedural macros**: `serde`'s derive, and those of the async runtime. Another one is a new dependency (5.4) and says what it adds to `cargo check`.
 - **Generic code across crate borders** only where needed: a public function of an adapter crate takes concrete types, so it is compiled once, in its own crate.
 - **Default features off** for every dependency; the features used are listed, with the reason.
@@ -64,10 +64,10 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 
 - **Who builds.** The lead (the product owner, skill `blickleader` in `.claude\skills\`) cuts the work into sprints and gives each programmer agent files of its own. **A programmer agent never runs cargo, tests, npm or an installer build**: it writes and reads. The lead reads every change, then builds **once** for all of them, in one build folder, and sends each finding back to the programmer who owns the file. The lead writes no code.
 - Run **what the change touches**: `cargo check -p <crate>`, `cargo test -p <crate> <words of the test names>`. Clippy and the whole workspace run **once**, on the final state.
-- **The page needs no build.** `web\` is plain ES modules; a debug build reads it from disk, so an edit is a reload. A page's states are built against fake data without any service running (the model is acapkit's gallery). UI work compiles no Rust.
+- **The page needs no build.** `web\` is plain ES modules; a debug build reads it from disk, so an edit is a reload. A page's states are built against fake data without any service running.
 - Tests that need Postgres or the network are apart (`tests\` of the adapter crate) and run with `cargo xtask test-db`, not with every `cargo test -p`.
 - One tree, one build folder. Do not run cargo while a programmer agent still writes.
-- When a limit of 2.1 is passed: `cargo build --timings` and `cargo tree -p <crate>` say what grew. Say it in the pull request; do not just wait longer.
+- When a limit of 2.1 is passed: `cargo build --timings` and `cargo tree -p <crate>` say what grew. Say it in the pull request.
 - [U] To try and record in `timing.md`: a faster linker on Windows and Linux.
 
 ### 2.5 For the agent's own reading
@@ -85,8 +85,8 @@ crates\bh-log\          layer 1  log lines and files (standard library only); te
 crates\bh-tls\          layer 1  the service's certificate as files, made when missing, exchanged while running;
                                  connections in which each side is recognised by its fingerprint
 crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand; stop and restart
-crates\bh-config\       layer 1  (planned) the settings a service reads before it can reach the database
-crates\bh-db\           layer 1  (planned) Postgres: connection, migrations, the queries
+crates\bh-config\       layer 1  the settings a service reads before it reaches the database, and where its files are
+crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
 crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local channel (named pipe, Unix socket),
                                  routes with who may call them, the two clients
 crates\bh-management\   layer 3  (planned) management server (library and program)
@@ -103,7 +103,7 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 - `cargo xtask map` prints what each crate is for, from its head comment; this list only says where things are.
 - A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layer 2 and 3 use any lower layer.
 - Outside crates that more than one of our crates may name are listed in the root `Cargo.toml` (`[workspace.metadata.bh] shared`); every other outside crate has one home (2.2).
-- The concept's `core` is `bh-model` (Rust has a `core` already), and its `service-kit` is the crates of layer 1 and 2.
+- The concept's `core` is `bh-model`, its `service-kit` the crates of layer 1 and 2.
 - What comes after V1 (video pipeline, vision layers, event layer, connectors, agent, MCP) arrives as new crates in the same layers.
 
 ---
@@ -111,7 +111,7 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 ## 4. The page and the tray app
 
 - **acapkit is the UI**: its design tokens, elements and components, the way OpenXClient carries them in `web\kit\`. The look to follow is OpenXClient for pages and XP Remote (the owner's tray app, a product of its own) for the tray window. All of it is written down in the skill `blickdesign` (`.claude\skills\`): load it for every task with UI, and before judging one.
-- acapkit's rules hold here: nothing loaded from another host, system fonts, inline SVG icons; no UI framework, no helper library, no build step; no inline scripts, event attributes or styles; sizes and colours from tokens, never typed numbers; every component shows every state (loading, empty, error, not allowed) with fake data; a state is a `.badge` with a tone; a destructive action never happens on one click; texts are plain sentences that say what happened and what to do; no em dashes anywhere.
+- acapkit's rules hold here: nothing loaded from another host, system fonts, inline SVG icons; no UI framework, no helper library, no build step; no inline scripts, event attributes or styles; sizes and colours from tokens, never typed numbers; every component shows every state (loading, empty, error, not allowed) with fake data; a state is a `.badge` with a tone; a destructive action never happens on one click; a text says what happened, **why**, and what to do; every action shows that it runs and how it ended (`docs\agents\owner-notes.md`: the owner's notes, read them); every text a person reads has a key in a language file (English and German from the start), and an error from a service carries a code and its values beside the English sentence; no em dashes anywhere.
 - **When the kit lacks something or is wrong, fix it in acapkit**, not here, and never copy and change kit code in this repository.
 - Text reaches the page as text, never through `innerHTML`. What the page hides the service refuses too.
 
@@ -119,7 +119,7 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 
 ## 5. Rules for whoever works here
 
-They hold for people and coding agents alike. An agent that cannot keep one stops and says so.
+For people and agents alike. An agent that cannot keep one stops and says so.
 
 ### 5.1 Permissions
 
@@ -137,12 +137,8 @@ Never in the repository, a commit message, an issue, a screenshot or a prompt: p
 
 ### 5.4 Dependencies
 
-- **A new dependency is the last resort**: first the standard library, then a crate already in `Cargo.lock`, then a few lines of our own (not for cryptography, TLS or parsers of hostile input). It comes in a change of its own: what for, why not without it, licence, maintainer, what it brings (`cargo tree -p <crate>`), what it adds to the build time, whether it has a `build.rs` or is a procedural macro. The owner decides.
-- Check that the package is real and the right one: follow the link from the project's repository to the registry, not a search.
-- Lock files are committed and never edited by hand; cargo runs with `--locked`. Only crates.io and registry.npmjs.org. A version is taken when it has been out for 7 days (`.cargo\config.toml`).
-- npm: `ignore-scripts` on, `npm ci --ignore-scripts`, exact versions. The page itself takes no npm package.
-- Licences of what ships: MIT, BSD, ISC, Apache-2.0, Zlib, Unicode. Anything else: ask. No GPL.
-- CI reports known holes (`cargo audit`) and every dependency a change adds.
+- **A new dependency is the last resort** and comes in a change of its own; the owner decides. What to try first, what the change must say, lock files, registries, npm and licences: `docs\agents\dependencies.md`. Read it before adding or updating one.
+- Lock files are committed and never edited by hand; cargo runs with `--locked`.
 
 ### 5.5 Code
 
@@ -161,6 +157,7 @@ Never in the repository, a commit message, an issue, a screenshot or a prompt: p
 
 - One thing per change, readable in one sitting. Moving code and changing it are two commits.
 - **Stop and ask** when the change would: touch a decision (section 8), add a dependency, pass a budget of section 2, weaken a check, delete data, or grow past what was asked. Ask one question with the options and your recommendation.
+- **Clean up what you made.** Temporary files, test folders, downloads, containers, images, volumes and extra build folders are removed before the work is reported, or the report names what is left and why. Nothing is written outside the repository except in the system's temporary folder.
 - Git: no force push, no rewriting of what was pushed, no `--no-verify`.
 
 ---
@@ -173,7 +170,7 @@ cargo test  -p <crate> --locked <words>         # while working
 cargo xtask check                               # budgets of 2.1, layers of 3, the guide, files that never belong in the tree
 cargo xtask map                                 # every crate and what it is for
 cargo xtask timing [--write]                    # the two time limits of 2.1, for every crate; --write: docs\agents\timing.md
-cargo xtask test-db                             # the tests that need Postgres; BH_TEST_DB names a database made for tests
+cargo xtask test-db                             # the tests that need Postgres; BH_TEST_DB=postgres://user:password@host:port/database, the user may create databases
 
 cargo fmt --all --check                         # once, at the end
 cargo clippy --workspace --all-targets --locked -- -D warnings

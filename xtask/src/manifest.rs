@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::toml::{Document, Value};
 
-pub const HIGHEST_LAYER: u8 = 2;
+pub const HIGHEST_LAYER: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -182,8 +182,13 @@ mod tests {
     }
 
     #[test]
+    fn the_highest_layer_is_3() {
+        assert_eq!(of("[package.metadata.bh]\nlayer = 3\n").layer, Some(3));
+    }
+
+    #[test]
     fn a_layer_there_is_not_is_none() {
-        for layer in ["3", "-1", "\"1\"", "1.0"] {
+        for layer in ["4", "-1", "\"1\"", "1.0"] {
             let text = format!("[package.metadata.bh]\nlayer = {layer}\n");
             assert_eq!(of(&text).layer, None, "{layer}");
         }
