@@ -90,6 +90,14 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 - "Removed" takes all data of ours, also that of a role this computer had before.
 - Deleted data does not come back when a later step of the removal fails.
 
+## Test without a person
+
+```powershell
+.\installer\windows\test.ps1 -Bundle installer\out\BlickholmVMS-0.1.0-x64.exe -Logs logs
+```
+
+As administrator, on a computer for tests: it installs management and recording server, looks at everything put in place, registers the recording server, restarts, installs again, repairs, uninstalls with the data kept, installs over it, and uninstalls with the data removed. **It deletes the data**, so it refuses to start where anything of the product is there already. It does not see the windows, German, an update to a higher version or a change of role: those are below.
+
 ## Try it by hand
 
 On a fresh virtual machine, with a snapshot, once in English and once in German:

@@ -5,22 +5,24 @@ The workflow is `.github\workflows\release.yml`. It builds with the same scripts
 ## Make a release
 
 1. Set `version` in `[workspace.package]` of `Cargo.toml`: three numbers, `1.2.3`, because Windows Installer takes nothing else. Run `cargo check` once without `--locked`, so that `Cargo.lock` follows, and commit both.
-2. Wait until `ci-success` and the installer build are green for that commit on `main`. The release workflow does not repeat format, clippy and the tests.
+2. Wait until `ci-success` is green for that commit on `main`. The release workflow does not repeat format, clippy and the tests.
 3. Dry run, when wanted: start `release` by hand (*Actions*, *release*, *Run workflow*). It does everything except the release; the files are the artifact `all-files`, kept for 5 days.
 4. Tag that commit and push the tag: `git tag v1.2.3`, `git push origin v1.2.3`. An agent does this only when asked for exactly that.
-5. The workflow checks that the tag is the version, builds on both systems with `--locked` and without a cache of builds, installs, updates and purges the packages in containers, writes `SHA256SUMS`, and makes a **draft** release with generated notes.
+5. The workflow checks that the tag is the version, builds on both systems with `--locked` and without a cache, installs and uninstalls the Windows installer on its runner, installs, updates and purges the packages in containers, writes `SHA256SUMS`, and makes a **draft** release with generated notes.
 6. A person downloads the files **from the draft**, goes through the acceptance run below, corrects the notes, and publishes.
 
 The draft holds seven files: `BlickholmVMS-<v>-x64.exe` and `.msi`, four `blickholm-vms-*_<v>_amd64.deb`, and `SHA256SUMS` (`sha256sum --check SHA256SUMS`; on Windows compare with `Get-FileHash`).
 
 When something is wrong, delete the draft and the tag, and tag again. Delete the draft also before a run is repeated, or there are two. After publishing, a fix is a new version.
 
-## Not signed yet
+## Signing
 
-| System | What it means now | What signing needs | Where it goes |
+Set aside by the owner; the files are not signed. Each system has a marked place, so it can be added without a new design.
+
+| System | What it means | What signing takes | Place |
 | --- | --- | --- | --- |
-| Windows | SmartScreen warns, and the publisher is unknown | a code signing certificate; its key stays in a hardware token or a signing service, never in the repository | `Invoke-Signing` in `build.ps1`, made ready in the marked step of the job `windows` |
-| Debian, Ubuntu | a downloaded `.deb` is installed without a check of its origin | a signed apt repository and its key: apt checks the repository, not a single file | the marked step of the job `debian`, and the marked place in `build.sh` |
+| Windows | SmartScreen warns, and the publisher is unknown | a code signing certificate; its key stays in a hardware token or a signing service, never in the repository | `Invoke-Signing` in `build.ps1`, made ready at the mark in the job `windows` |
+| Debian, Ubuntu | a downloaded `.deb` is installed without a check of its origin | a signed apt repository and its key: apt checks the repository, not a single file | the mark in the job `debian` and in `build.sh` |
 
 `SHA256SUMS` finds a broken download. It does not prove who made the files, as it lies beside them.
 
