@@ -2,7 +2,7 @@
 .SYNOPSIS
 Builds the Windows installer: BlickholmVMS-<version>-x64.exe and the MSI inside it.
 .DESCRIPTION
-Takes finished release programs, fetches what Microsoft and Postgres give (each checked against a pinned SHA-256),
+Takes finished release programs, fetches what Microsoft and Postgres give (checked by signature and by hash),
 and runs WiX 5. Works with Windows PowerShell 5.1. README.md beside this file says what is needed.
 .EXAMPLE
 .\build.ps1 -Binaries ..\..\target\release
@@ -28,32 +28,29 @@ $repository = (Resolve-Path (Join-Path $here '..\..')).Path
 . (Join-Path $here 'language.ps1')
 
 # ---------------------------------------------------------------------------------------------------------------
-# What is fetched. FILL IN Sha256 after the first download: the script stops while one is empty and prints the hash
-# it found. Look at the file before you believe the hash: for Postgres, EDB publishes one at the address plus
-# ".sha256"; the files of Microsoft must carry a valid signature of Microsoft, which the script checks and prints.
-# WebView2 and the C++ runtime have addresses that always give the newest file: when Microsoft publishes a new one
-# and the cache is empty, the hash no longer fits and is looked at and filled in again.
+# What is fetched, and why it is trusted.
+# Postgres is a fixed version, so its hash is pinned. The value was computed by our CI from the file at EDB's address
+# below. A new version of Postgres needs a new address and a new value: leave it empty once, and the script prints the
+# hash it found and stops. Compare that with the one EDB publishes at the address plus ".sha256".
+# The two addresses of Microsoft always give the newest file, for which no hash can be pinned: they must carry a valid
+# signature of Microsoft instead. The log of the build says which version and hash it carried.
 # ---------------------------------------------------------------------------------------------------------------
 $downloads = @{
     Postgres  = @{
         File   = 'postgresql-16.16-4-windows-x64-binaries.zip'
         Url    = 'https://get.enterprisedb.com/postgresql/postgresql-16.16-4-windows-x64-binaries.zip'
-        Sha256 = ''   # <-- FILL IN
-        Signer = $null
+        Sha256 = '0E826C1A89861D42EBD2CBBB39A98A6EE500E5A4777851B28649351813A9DD96'
     }
     WebView2  = @{
         File   = 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
         Url    = 'https://go.microsoft.com/fwlink/?linkid=2124701'
-        Sha256 = ''   # <-- FILL IN
-        Signer = 'O=Microsoft Corporation'
     }
     VcRuntime = @{
         File   = 'vc_redist.x64.exe'
         Url    = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
-        Sha256 = ''   # <-- FILL IN
-        Signer = 'O=Microsoft Corporation'
     }
 }
+$microsoftSigner = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
 $wixVersion = '5.0.2'
 $programs = 'bh-management.exe', 'bh-recording.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe'
 
@@ -82,23 +79,47 @@ function Get-Download([hashtable] $Item) {
         Invoke-WebRequest -Uri $Item.Url -OutFile $part -UseBasicParsing
         Move-Item -LiteralPath $part -Destination $path -Force
     }
-    $found = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-    if ($Item.Signer) {
-        $signature = Get-AuthenticodeSignature -LiteralPath $path
-        $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'nobody' }
-        Write-Host "$($Item.File): signature $($signature.Status), by $subject"
-        if ($signature.Status -ne 'Valid' -or $subject -notlike "*$($Item.Signer)*") {
-            throw "$path is not signed by Microsoft. Delete it and look at where it came from: $($Item.Url)"
-        }
-    }
-    if (-not $Item.Sha256) {
-        Write-Warning "$($Item.File) has no pinned SHA-256 in build.ps1. The file in the cache has:`n  $found"
-        return $null
-    }
-    if ($found -ne $Item.Sha256) {
-        throw "$path has the SHA-256 $found, but build.ps1 expects $($Item.Sha256). Nothing was built. If the maker published a new file, check it and change the value; otherwise delete the file."
-    }
     return $path
+}
+
+function Assert-Hash([string] $Path, [string] $Expected) {
+    $found = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if (-not $Expected) { throw "$Path has no pinned SHA-256 in build.ps1. It has $found. Compare it with the one its maker publishes, fill it in, and start again." }
+    if ($found -ne $Expected) { throw "$Path has the SHA-256 $found, but build.ps1 expects $Expected. Nothing was built. Delete the file and start again; if it stays so, the maker has exchanged it: find out why before you change the value." }
+    Write-Host "$(Split-Path -Leaf $Path): SHA-256 $found, as pinned"
+}
+
+# The last certificate of the chain, or nothing when the chain does not reach a root. Whether the signature is good
+# is said by Get-AuthenticodeSignature; here time does not count, as a signature outlives its certificate.
+function Get-RootSubject([Security.Cryptography.X509Certificates.X509Certificate2] $Certificate) {
+    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+    try {
+        $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+        $chain.ChainPolicy.VerificationFlags = [Security.Cryptography.X509Certificates.X509VerificationFlags]::IgnoreNotTimeValid
+        [void]$chain.Build($Certificate)
+        if ($chain.ChainElements.Count -eq 0) { return $null }
+        $last = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+        if ($last.Subject -ne $last.Issuer) { return $null }
+        return $last.Subject
+    } finally { $chain.Reset() }
+}
+
+function Assert-Microsoft([string] $Path) {
+    $name = Split-Path -Leaf $Path
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if (-not $signature.SignerCertificate) { throw "$name carries no signature (status $($signature.Status)), but must be signed by Microsoft. Nothing was built. Delete $Path and start again." }
+    $signer = $signature.SignerCertificate.Subject
+    $root = Get-RootSubject $signature.SignerCertificate
+    $isGood = $signature.Status -eq [Management.Automation.SignatureStatus]::Valid -and
+        $signer -ceq $microsoftSigner -and
+        $root -cmatch '^CN=Microsoft Root Certificate Authority( \d{4})?, O=Microsoft Corporation, '
+    if (-not $isGood) {
+        $rootFound = if ($root) { "'$root'" } else { 'no root' }
+        throw "$name must be signed by Microsoft. Found: status $($signature.Status), signer '$signer', chain up to $rootFound. Nothing was built. Delete $Path and start again."
+    }
+    $version = (Get-Item -LiteralPath $Path).VersionInfo.FileVersion
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    Write-Host "${name}: version $version, SHA-256 $hash, signed by Microsoft Corporation"
 }
 
 # Of the zip only what a server needs: programs, libraries, the files initdb reads, and the licence texts.
@@ -131,6 +152,10 @@ function Expand-Postgres([string] $Zip, [string] $Target) {
     foreach ($needed in 'initdb.exe', 'pg_ctl.exe', 'postgres.exe', 'psql.exe') {
         if (-not (Test-Path (Join-Path $Target "bin\$needed"))) { throw "$needed is not in $Zip. Its layout has changed: look at Expand-Postgres." }
     }
+    # The archive as a whole is not signed; its hash is the check. This is only told.
+    $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $Target 'bin\postgres.exe')
+    if ($signature.SignerCertificate) { Write-Host "postgres.exe: signature $($signature.Status), by $($signature.SignerCertificate.Subject)" }
+    else { Write-Host 'postgres.exe: not signed. The pinned SHA-256 of the archive is what was checked.' }
     Write-Host ('Postgres: {0:N0} MB of {1:N0} MB are left.' -f ($kept / 1MB), ($all / 1MB))
 }
 
@@ -180,7 +205,9 @@ if ($installed -notlike "$wixVersion*") { throw "WiX $wixVersion is needed, $ins
 [void][IO.Directory]::CreateDirectory($Cache)
 $fetched = @{}
 foreach ($name in 'Postgres', 'WebView2', 'VcRuntime') { $fetched[$name] = Get-Download $downloads[$name] }
-if (@($fetched.Values) -contains $null) { throw 'A pinned SHA-256 is empty. Check the files named above, fill the values in at the top of build.ps1, and start again.' }
+Assert-Hash $fetched.Postgres $downloads.Postgres.Sha256
+Assert-Microsoft $fetched.WebView2
+Assert-Microsoft $fetched.VcRuntime
 $have = & wix extension list --global | Out-String
 $extensions = 'WixToolset.UI.wixext', 'WixToolset.Util.wixext', 'WixToolset.Firewall.wixext', 'WixToolset.BootstrapperApplications.wixext'
 foreach ($extension in $extensions) {

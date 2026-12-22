@@ -28,7 +28,7 @@ cargo build --release --workspace --locked
 ```
 
 - `-Version` (else from `Cargo.toml`; three numbers), `-Output`, `-Cache` (downloads, else in the temporary folder; it is kept).
-- **First run:** three SHA-256 values at the top of `build.ps1` are empty. The script downloads, prints the hashes and stops. Check the files as the comment there says, fill the values in, start again.
+- **What is fetched is checked:** Postgres against the SHA-256 pinned in `build.ps1` (a new version needs a new value), the two files of Microsoft by their signature, because their addresses always give the newest file. The output of the build names version and SHA-256 of what it carried. Delete the cache to get newer ones.
 - **`assets\blickholm.ico`** (inside: 16, 20, 24, 32, 40, 48, 64 and 256 pixels, 32 bit) and **`assets\blickholm.png`** (64 x 64 pixels) are made from `web\brand\favicon.svg`, never redrawn. Without them the script stops.
 - **Signing** is not done yet. Its one place is `Invoke-Signing` in `build.ps1`.
 
