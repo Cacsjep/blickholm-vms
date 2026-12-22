@@ -12,7 +12,12 @@
 .server a.title:hover { text-decoration: underline; }
 .server .sub.bad { color: var(--red); }
 .server .grow { padding-bottom: calc(var(--inset) * 2); }
-.pocket ak-menu .pill { background: var(--field); }
+/* The strip has two lines, and the kit's pockets are one line high: in the light theme, where they
+   have another colour than the strip, it would look like two layers. So nothing is cut into it, and
+   what lies on it has a tone of its own. */
+.server > :is(.pocket, .cut) { align-self: center; background: none; }
+.server .go, .server .pocket .pill { background: color-mix(in srgb, var(--text) 7%, var(--label)); }
+.server .pocket .pill:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, var(--label)); }
 ak-tiles .ak-tl:has(.sign) { display: flex; align-items: center; gap: var(--inset); }
 ak-tiles .sign svg { width: 16px; height: 16px; }
 .queue { margin-top: var(--gap); }

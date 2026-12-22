@@ -2,7 +2,7 @@
 import { failed, failure } from '../../tray/fake/data.js';
 import { idOf, server, world } from './data.js';
 
-const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: 'localhost', port: '5432', reason: 'connection refused' });
+const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
 
 /** `change(world)` says how the server stands; `start` is what the page begins with. */
 const scene = (change = () => {}, start = {}) => ({

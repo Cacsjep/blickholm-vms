@@ -13,6 +13,8 @@ const FIELD_OF = {
   'settings.port_out_of_range': 'port',
   'settings.port_zero': 'port',
 };
+/** The database is on the same computer in V1. */
+const HERE = '127.0.0.1';
 const FIELD_OF_WHICH = { 'database host': 'host', 'database name': 'name', 'database user': 'user' };
 
 export function open(app) {
@@ -28,12 +30,12 @@ export function open(app) {
 function entry(app, database, form) {
   const disabled = !app.mayChange;
   const result = outcome();
-  const start = { host: database?.host ?? 'localhost', port: String(database?.port ?? 5432), name: database?.name, user: database?.user };
+  const start = { host: database?.host ?? HERE, port: String(database?.port ?? 5432), name: database?.name, user: database?.user };
   const strips = Object.fromEntries(FIELDS.map((name) => [name, fieldStrip({
     label: t(`database.${name}`),
     value: start[name],
     type: name === 'password' ? 'password' : 'text',
-    placeholder: name === 'password' && database?.password_set ? t('database.password.again') : undefined,
+    placeholder: { host: HERE, password: database?.password_set && t('database.password.again') }[name],
     disabled,
     onenter: () => save.click(),
   })]));

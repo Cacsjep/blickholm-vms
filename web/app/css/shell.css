@@ -35,12 +35,13 @@
 
 /* The notches of the view. A cut runs round a button at the same distance everywhere, so its corner is
    that of the button plus the gap; the kit's corner is made for its larger buttons.
-   The two at the top share a line: the user menu takes what it needs, the title ends before it. */
-.shell .notch { --corner: calc(var(--ctl) / 2 + var(--inset)); }
+   The two at the top share a line: the user menu takes what it needs, and the title ends early enough
+   for the edge between them to be wider than its two round ends. */
+.shell { --corner: calc(var(--ctl) / 2 + var(--inset)); }
 .shell .notch.tl { border-bottom-right-radius: var(--corner); }
 .shell .notch.tr { border-bottom-left-radius: var(--corner); }
 .shell .notch.bc { max-width: calc(100% - var(--row) * 2); box-sizing: border-box; border-radius: var(--corner) var(--corner) 0 0; }
-.heads { position: absolute; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; gap: calc(var(--gap) * 3); pointer-events: none; }
+.heads { position: absolute; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; gap: calc(var(--corner) * 3); pointer-events: none; }
 .heads > .notch { position: relative; height: calc(var(--ctl) + var(--inset)); min-width: 0; box-sizing: border-box; pointer-events: auto; }
 .heads > .notch.tl { flex: 0 1 auto; padding-inline-end: var(--gap); }
 .heads > .notch.tr { flex: none; max-width: 40%; }
