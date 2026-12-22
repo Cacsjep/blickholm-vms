@@ -3,10 +3,13 @@
 use bh_media::UtcMicros;
 
 use crate::address::{self, Place};
-use crate::read::{Node, Read, attribute, child, child_text, children, text, truth, value};
+use crate::read::{Node, Read, attribute, child, child_text, children, truth, value};
 use crate::soap::{DEVICE, EVENTS, MEDIA1, MEDIA2, Question, Service, TT};
 use crate::time::from_parts;
 use crate::write::element;
+
+const PTZ: &str = "http://www.onvif.org/ver20/ptz/wsdl";
+const IMAGING: &str = "http://www.onvif.org/ver20/imaging/wsdl";
 
 /// Every device has its first service here.
 pub(crate) const DEVICE_PATH: &str = "/onvif/device_service";
@@ -37,6 +40,8 @@ pub(crate) struct Services {
     pub media1: Option<String>,
     pub media2: Option<String>,
     pub events: Option<String>,
+    /// Namespace and address of the rest.
+    pub others: Vec<(String, String)>,
     /// How many event receivers the device takes.
     pub max_pull_points: Option<u32>,
 }
@@ -47,6 +52,7 @@ pub(crate) struct Places {
     pub media1: Option<Place>,
     pub media2: Option<Place>,
     pub events: Option<Place>,
+    pub others: Vec<(String, Place)>,
     pub max_pull_points: Option<u32>,
     /// The port the device names for itself.
     pub own_port: Option<u16>,
@@ -60,6 +66,13 @@ impl Services {
             media1: place(&self.media1),
             media2: place(&self.media2),
             events: place(&self.events),
+            others: self
+                .others
+                .iter()
+                .filter_map(|(name, address)| {
+                    Some((name.clone(), address::place(address, port, own_port)?))
+                })
+                .collect(),
             max_pull_points: self.max_pull_points,
             own_port,
         }
@@ -125,7 +138,9 @@ pub(crate) fn read_services(answer: Node<'_, '_>) -> Read<Services> {
                     .and_then(|inside| child(inside, EVENTS, "Capabilities"))
                     .and_then(|own| attribute(own, "MaxPullPoints"));
             }
-            _ => {}
+            other => services
+                .others
+                .extend(address.map(|address| (other.to_owned(), address))),
         }
     }
     if services.media1.is_none() && services.media2.is_none() && services.events.is_none() {
@@ -147,6 +162,10 @@ pub(crate) fn read_capabilities(answer: Node<'_, '_>) -> Read<Services> {
         media1: address("Media"),
         media2: None,
         events: address("Events"),
+        others: [("PTZ", PTZ), ("Imaging", IMAGING)]
+            .into_iter()
+            .filter_map(|(part, name)| Some((name.to_owned(), address(part)?)))
+            .collect(),
         max_pull_points: None,
     })
 }
@@ -170,24 +189,32 @@ pub(crate) fn scopes() -> Question {
 
 pub(crate) fn read_scopes(answer: Node<'_, '_>) -> Read<Scopes> {
     let mut scopes = Scopes::default();
-    for scope in children(answer, DEVICE, "Scopes") {
-        let Some(item) = child(scope, TT, "ScopeItem").and_then(text) else {
-            continue;
-        };
-        let Some((kind, named)) = item
-            .strip_prefix("onvif://www.onvif.org/")
-            .and_then(|path| path.split_once('/'))
-        else {
-            continue;
+    children(answer, DEVICE, "Scopes")
+        .filter_map(|scope| child_text(scope, TT, "ScopeItem"))
+        .for_each(|item| scopes.add(&item));
+    Ok(scopes)
+}
+
+impl Scopes {
+    /// From a list with spaces in between, as the answer to a search holds it.
+    pub fn from_list(text: &str) -> Self {
+        let mut scopes = Self::default();
+        text.split_whitespace().for_each(|item| scopes.add(item));
+        scopes
+    }
+
+    fn add(&mut self, item: &str) {
+        let path = item.strip_prefix("onvif://www.onvif.org/");
+        let Some((kind, named)) = path.and_then(|path| path.split_once('/')) else {
+            return;
         };
         match kind.to_ascii_lowercase().as_str() {
-            "name" => scopes.name = Some(decoded(named)),
-            "hardware" => scopes.hardware = Some(decoded(named)),
-            "profile" => scopes.profiles.push(decoded(named)),
+            "name" => self.name = Some(decoded(named)),
+            "hardware" => self.hardware = Some(decoded(named)),
+            "profile" => self.profiles.push(decoded(named)),
             _ => {}
         }
     }
-    Ok(scopes)
 }
 
 /// `%20` and the like. What is no such code stays as it is.

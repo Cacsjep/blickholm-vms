@@ -1,0 +1,38 @@
+/* The views of devices, cameras, rules and storages, and adding a camera. */
+
+/* An icon in the tree that is paler than the others: somebody switched it off. */
+.node .sign.off { opacity: 0.45; }
+
+.apart { margin-top: var(--inset); }
+.apart:empty { display: none; }
+.why { margin: 0 0 var(--gap); color: var(--sec); }
+.wide-field { padding: var(--inset) 0 var(--gap); }
+.row.says .grow { color: var(--text); padding-block: var(--inset); }
+.row.two .grow { padding-block: var(--inset); }
+
+/* Two lines or more: as with the strip of a server (views.css), nothing is cut into it. */
+.row:is(.two, .says) > .pocket { align-self: center; background: none; }
+.row:is(.two, .says) .pocket .pill { background: color-mix(in srgb, var(--text) 7%, var(--label)); }
+.row:is(.two, .says) .pocket .pill:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, var(--label)); }
+.row.two .pocket .sign svg { width: 16px; height: 16px; }
+
+/* Dialogs with a form or with steps need more room than a question. */
+.roomy > dialog.ak-dialog { width: min(calc(var(--row) * 19), calc(100vw - var(--gap) * 2)); }
+
+/* The live picture. What lies over it is light on dark in both themes (viewing.css). */
+.camera-live { --over: rgba(0, 0, 0, 0.6); --on-over: #fff; position: relative; width: min(calc(var(--row) * 14), 100%); aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r); }
+.camera-live + * { margin-top: var(--gap); }
+/* The name stands above the view already. */
+.camera-live .live-name { display: none; }
+
+/* What moves now, on the scale of the slider above it: motion begins where the bar reaches the line. */
+.moves { position: relative; flex: 1; min-width: calc(var(--row) * 3); height: var(--inset); border-radius: var(--inset); background: color-mix(in srgb, var(--text) 20%, transparent); }
+.moves-bar { position: absolute; inset: 0 auto 0 0; width: var(--moves, 0%); border-radius: inherit; background: var(--sec); transition: width var(--t2) linear; }
+.moves.on .moves-bar { background: var(--green); }
+.moves-line { position: absolute; left: var(--line, 50%); top: calc(var(--inset) * -1); bottom: calc(var(--inset) * -1); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+.row.moving > .grow { flex: 0 0 auto; }
+.row.moving > .val { min-width: 4ch; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Choosing cameras. */
+.picker { display: flex; flex-direction: column; gap: var(--inset); max-height: calc(var(--row) * 6); overflow-y: auto; padding: var(--inset); }
+.picker .hint { margin: 0; }

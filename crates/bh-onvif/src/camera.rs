@@ -146,7 +146,8 @@ impl Camera {
         }
     }
 
-    pub(crate) fn host(&self) -> &str {
+    /// As it was typed.
+    pub fn host(&self) -> &str {
         &self.0.target.host
     }
 
@@ -158,7 +159,8 @@ impl Camera {
         self.0.places.get()
     }
 
-    pub(crate) fn uses_media1(&self) -> bool {
+    /// It is asked through the older media service, `Service::Media1`.
+    pub fn uses_media1(&self) -> bool {
         self.0.media1.load(Ordering::Relaxed)
     }
 
@@ -317,7 +319,7 @@ impl Camera {
         })
     }
 
-    fn place(&self, question: &Question) -> Result<Place, Failure> {
+    pub(crate) fn place(&self, question: &Question) -> Result<Place, Failure> {
         if let Some(reference) = &question.reference {
             return Ok(reference.place.clone());
         }
@@ -330,6 +332,10 @@ impl Camera {
             Service::Media1 => places.and_then(|places| places.media1.clone()),
             Service::Media2 => places.and_then(|places| places.media2.clone()),
             Service::Events => places.and_then(|places| places.events.clone()),
+            Service::Other { namespace, .. } => places.and_then(|places| {
+                let mut others = places.others.iter();
+                Some(others.find(|(name, _)| name == namespace)?.1.clone())
+            }),
         };
         named.ok_or_else(|| {
             Failure::new(match question.service.function() {

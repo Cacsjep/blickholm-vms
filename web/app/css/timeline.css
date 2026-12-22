@@ -1,0 +1,62 @@
+/* The foot of the archive: the timeline, and the controls below it. The timeline is drawn on a canvas,
+   which takes its colours from here. */
+.vw-bar { flex: none; display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap) var(--gap) var(--inset); }
+.vw-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--inset) var(--gap); }
+.vw-ctl { display: flex; align-items: center; gap: var(--inset); min-width: 0; }
+.vw-ctl.left { justify-content: flex-end; }
+.vw-ctl .pill { flex: none; }
+.vw-ctl .pill[aria-pressed='true'] { background: var(--fill); color: var(--on-fill); }
+@media (max-width: 700px) {
+  .vw-row { grid-template-columns: 1fr 1fr; }
+  .vw-ctl.mid { grid-area: 1 / 1 / auto / -1; justify-content: center; }
+}
+
+/* Play, with the speed as an arc round it */
+.vw-dial { position: relative; flex: none; width: 56px; height: 56px; margin-inline: var(--inset); }
+.vw-play { position: absolute; inset: 10px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--bg); cursor: pointer; }
+.vw-play svg { width: 20px; height: 20px; }
+.vw-arc { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.vw-arc svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; }
+.vw-arc .arc { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 2.5; }
+.vw-arc .on .arc { stroke: var(--sec); }
+.vw-dial.other .on .arc { stroke: var(--accent); }
+.vw-arc .at .arc { stroke: var(--text); stroke-width: 4; }
+.vw-arc .hit { stroke: transparent; stroke-width: 15; stroke-linecap: butt; pointer-events: stroke; cursor: pointer; touch-action: none; }
+.vw-dial-n { position: absolute; left: 50%; bottom: -5px; min-width: 30px; padding: 0; border: 0; border-radius: var(--inset); background: none; color: var(--text); font: inherit; font-size: 11px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; transform: translateX(-50%); cursor: pointer; }
+.vw-dial.other .vw-dial-n { color: var(--accent); }
+.vw-dial :focus-visible, .tl-now:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The timeline */
+.tline {
+  --tl-lane: color-mix(in srgb, var(--text) 8%, transparent);
+  --tl-lane-on: color-mix(in srgb, var(--text) 18%, transparent);
+  --tl-rec: color-mix(in srgb, var(--blue) 50%, var(--panel));
+  --tl-motion: var(--red);
+  --tl-tick: color-mix(in srgb, var(--text) 22%, transparent);
+  --tl-text: var(--text);
+  --tl-sec: var(--sec);
+  --tl-cursor: var(--text);
+  --tl-tip: var(--panel);
+  --tl-names: 160px;
+  position: relative; user-select: none;
+}
+.tl-band { position: absolute; inset: 0; }
+/* As much is left free at the right, so the middle of the timeline is that of Play. */
+.tline:has(> .tl-names:not([hidden])) > .tl-band { inset-inline: var(--tl-names); }
+.tl-names { position: absolute; inset: 0 auto 0 0; width: var(--tl-names); box-sizing: border-box; padding-right: var(--gap); font-size: 11px; color: var(--sec); text-align: right; }
+.tl-names[hidden] { display: none; }
+.tl-names > div { height: var(--pitch); line-height: var(--pitch); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-names > .on { color: var(--text); }
+.tl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.tline.panning .tl-canvas { cursor: grabbing; }
+/* In the scale at the right end, where no row is. */
+.tl-warning { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; height: 22px; color: var(--orange); }
+.tl-warning[hidden] { display: none; }
+.tl-warning svg { width: 16px; height: 16px; }
+.tl-now { position: absolute; left: 50%; bottom: 0; height: 22px; padding: 0 var(--gap); border: 0; border-radius: 7px; background: var(--tl-cursor); color: var(--bg); font: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; transform: translateX(-50%); cursor: pointer; }
+.tl-now:hover { background: var(--fill); color: var(--on-fill); }
+/* The kit's field for a time, of which only the panel is wanted: the time in the middle is its button. */
+.tl-pick { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); pointer-events: none; }
+.tl-pick > .ak-fb { visibility: hidden; }
+.tl-pick > .ak-list { pointer-events: auto; }
+.tl-pick > .ak-fl { display: none; }

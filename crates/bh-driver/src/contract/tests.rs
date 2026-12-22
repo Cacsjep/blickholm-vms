@@ -99,6 +99,7 @@ impl Session for FakeSession {
         Box::pin(async move {
             Ok(Running {
                 transport: Transport::Tcp,
+                changed: None,
                 config,
             })
         })

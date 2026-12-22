@@ -14,6 +14,7 @@ use bh_mp4::{
 
 use crate::disk;
 use crate::error::ArchiveError;
+use crate::motion::motion_of;
 use crate::place::{Place, StreamKey};
 use crate::segment::{Live, Segment, index_hash, sha256};
 use crate::storage::{Storage, note};
@@ -215,7 +216,7 @@ impl OpenFile {
         let _ = self.live.closed.set(segment.clone());
         let _held = self.storage.hold_folders();
         if let Some(folder) = self.path.parent() {
-            note(folder, &segment);
+            note(folder, &segment, &motion_of(&entries));
         }
         self.storage.catalogue.close(&self.stream, &segment);
         Ok(())

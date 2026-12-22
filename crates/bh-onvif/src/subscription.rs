@@ -32,6 +32,7 @@ pub struct Subscription {
     /// did not list its topics.
     motion: Option<String>,
     missing: Vec<EventKind>,
+    offered: Vec<String>,
     wait: Duration,
     /// When it ends, by the clock of the camera.
     until: Option<UtcMicros>,
@@ -53,7 +54,7 @@ impl Camera {
         };
         let motion = listed
             .as_ref()
-            .and_then(|listed| best_motion(|path| listed.iter().any(|one| one == path)));
+            .and_then(|listed| best_motion(|path| listed.onvif.iter().any(|one| one == path)));
         let wants = |kind: &EventKind| kinds.is_empty() || kinds.contains(kind);
         let mut topics = Vec::new();
         let mut missing = Vec::new();
@@ -62,7 +63,7 @@ impl Camera {
                 KNOWN
                     .iter()
                     .filter(|known| {
-                        wants(&known.kind) && listed.iter().any(|one| one == known.path)
+                        wants(&known.kind) && listed.onvif.iter().any(|one| one == known.path)
                     })
                     .filter(|known| known.kind != EventKind::Motion || motion == Some(known.path)),
             );
@@ -93,6 +94,7 @@ impl Camera {
             kinds: kinds.to_vec(),
             motion: motion.map(str::to_owned),
             missing,
+            offered: listed.map(|listed| listed.all).unwrap_or_default(),
             wait: WAIT,
             until: created.until,
             last_answer: now()?,
@@ -123,6 +125,11 @@ impl Subscription {
     /// what it has.
     pub fn missing(&self) -> &[EventKind] {
         &self.missing
+    }
+
+    /// Everything the camera says it can report, in its own words.
+    pub fn offered(&self) -> &[String] {
+        &self.offered
     }
 
     /// Waits for the next events, up to about 20 seconds; none in that time is an empty list.

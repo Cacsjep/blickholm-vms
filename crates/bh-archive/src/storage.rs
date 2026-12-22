@@ -12,9 +12,11 @@ use crate::catalogue::{Catalogue, MAX_SEGMENTS};
 use crate::day;
 use crate::disk::{self, Space};
 use crate::error::ArchiveError;
+use crate::motion::{Motion, motion};
 use crate::place::{StreamKey, is_date};
 use crate::reader::Reader;
 use crate::repair::{Repaired, repair};
+use crate::segment::Segment;
 use crate::timeline::{Span, timeline};
 use crate::writer::Writer;
 
@@ -122,9 +124,9 @@ impl Storage {
         for name in unknown {
             let path = day.folder.join(&name);
             match repair(&path, &name, &day.date) {
-                Ok(Repaired::Segment(segment)) => {
+                Ok(Repaired::Segment(segment, motion)) => {
                     let _held = self.hold_folders();
-                    note(&day.folder, &segment);
+                    note(&day.folder, &segment, &motion);
                     self.catalogue.add(&day.stream, Arc::new(segment));
                     loaded.repaired = loaded.repaired.saturating_add(1);
                 }
@@ -165,6 +167,17 @@ impl Storage {
         timeline(&self.catalogue, stream, from, to)
     }
 
+    /// When there was motion in what was recorded between two moments, from the marks of the
+    /// writer; at most [`crate::MAX_SPANS`]. It reads one small file for each day.
+    pub fn motion(
+        &self,
+        stream: &StreamKey,
+        from: UtcMicros,
+        to: UtcMicros,
+    ) -> Result<Vec<Motion>, ArchiveError> {
+        motion(self, stream, from, to)
+    }
+
     /// Bytes of all recordings the catalogue knows.
     pub fn bytes(&self) -> u64 {
         self.catalogue.bytes()
@@ -176,8 +189,8 @@ impl Storage {
 }
 
 /// Adds a segment to `day.idx`. Without it the file is only looked at again at the next start.
-pub(crate) fn note(folder: &Path, segment: &crate::segment::Segment) {
-    if let Err(error) = day::append(folder, segment) {
+pub(crate) fn note(folder: &Path, segment: &Segment, motion: &[Motion]) {
+    if let Err(error) = day::append(folder, segment, motion) {
         bh_log::warn!("{}", ArchiveError::disk(&folder.join(day::FILE))(error));
     }
 }

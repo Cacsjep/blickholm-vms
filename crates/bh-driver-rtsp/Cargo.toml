@@ -1,0 +1,26 @@
+[package]
+name = "bh-driver-rtsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-driver = { workspace = true }
+bh-media = { workspace = true }
+bh-rtsp = { workspace = true }
+# time: the time limit of a call.
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+# The camera of its tests.
+bh-rtsp = { workspace = true, features = ["testing"] }
+# The tests run on it.
+tokio = { workspace = true, features = ["macros", "rt"] }

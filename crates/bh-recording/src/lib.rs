@@ -1,11 +1,22 @@
-//! The recording server, also in the failover role, which is the same program. In V1 it records
-//! nothing: its one feature is that it belongs to a management server. It may use `bh-node` and
-//! the crates below it except `bh-db`, `serde` and `tokio`; it never reaches the database itself.
+//! The recording server, also in the failover role, which is the same program: it belongs to a
+//! management server, takes its cameras from there, records them and gives live video and
+//! recordings. It may use every crate below it except `bh-db`, and `serde`, `serde_json` and
+//! `tokio`; it never reaches the database itself.
 //!
 //! Start, settings, certificate, role, log and the common routes come from `bh-node`. Each feature
-//! is a module with its routes, its background work and its tests, named once in [`features`].
+//! is a module with its routes, its background work and its tests, named once in [`features`]:
+//! `management` is the link, `config` what the management server wants of this one, `cameras`
+//! does it, and `viewing` lets `bh-session` show the result.
 
+mod cameras;
+mod config;
+mod hex;
 mod management;
+#[cfg(test)]
+mod testing;
+mod viewing;
+
+use std::sync::Arc;
 
 use bh_node::{Node, Service};
 
@@ -14,6 +25,15 @@ pub use management::{LinkState, LinkView, ManagementChange};
 /// The routes and the background work of a recording server.
 pub fn features(node: &Node) -> Service {
     let mut service = Service::new();
-    management::add(node, &mut service);
+    let belonging = management::add(node, &mut service);
+    let cameras = cameras::Cameras::new(node, Arc::new(cameras::driver));
+    cameras.add(&mut service);
+    config::add(node, &belonging, &cameras, &mut service);
+    bh_session::add(
+        service.routes(),
+        node.stop(),
+        Arc::new(belonging),
+        Arc::new(cameras),
+    );
     service
 }

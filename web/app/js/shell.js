@@ -2,11 +2,13 @@
 // chosen stands in the address as `#/<key of the node>`; without one it is the top.
 import { fill, h, setText } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
-import { keyOf, kindOf, pathTo } from './nodes/registry.js';
+import { keyOf, kindOf, nodeOf, pathTo } from './nodes/registry.js';
 import { banner, comeIn, failure, loading, pill, sign } from '../../js/ui.js';
 import { resizable } from '../../js/resizer.js';
+import { hasDevices } from './servers.js';
 import { Tree } from './tree.js';
 import { userMenu } from './user-menu.js';
+import { cameraOf } from './viewing/cameras.js';
 
 /** Below this width the side is a drawer. The same number stands in shell.css. */
 const NARROW = '(max-width: 900px)';
@@ -16,6 +18,10 @@ const WIDTHS = { least: 6, usual: 11, most: 16, rest: 12 };
 
 /** The node at the top of the tree. A further area of the product becomes a node under it. */
 const ROOT = { kind: 'system' };
+/** The node that cameras of the tree are put into. */
+const VIEWING = keyOf({ kind: 'viewing' });
+/** The kinds that are read only when they are needed, so an address may name one that nobody has read yet. */
+const SOUGHT = ['device', 'sensor'];
 
 export class Shell {
   #app;
@@ -35,7 +41,7 @@ export class Shell {
   #icon = h('span', { class: 'kind' });
   #title = h('h1');
   #note = h('div', { class: 'notes' });
-  #place = h('div');
+  #place = h('div', { class: 'place' });
   #actions = h('div', { class: 'notch bc actions', hidden: true });
   #scroll;
   el;
@@ -43,7 +49,7 @@ export class Shell {
   /** `search`: what the tree is searched for at the start. `side`: see `start` of `resizable`. */
   constructor(app, { search, side } = {}) {
     this.#app = app;
-    this.#tree = new Tree((key) => this.go(key), search);
+    this.#tree = new Tree((row, how) => this.#choose(row, how), search, (node) => cameraOf(this.#store.state, node)?.id);
     this.#store = app.store;
     this.#acts = app.acts;
     this.#user = userMenu(app);
@@ -84,6 +90,19 @@ export class Shell {
     this.#drawer(false);
   }
 
+  /**
+   * A node of the tree was chosen. A camera goes into the viewing area with a double click, and while that is open
+   * also with the keyboard; a single click then opens nothing, because the pictures would be gone.
+   */
+  #choose({ key, carries }, how) {
+    const isViewing = this.#where() === VIEWING;
+    if (carries && (how === 'double' || (isViewing && how === 'key'))) {
+      if (isViewing) this.#view?.put?.([carries]);
+      else this.#app.viewing.put([carries]);
+      this.go(VIEWING);
+    } else if (!carries || !isViewing) this.go(key);
+  }
+
   #where() {
     return location.hash.replace(/^#\/?/, '') || keyOf(ROOT);
   }
@@ -101,7 +120,7 @@ export class Shell {
     this.#tree.update(state, ROOT, key);
     const node = pathTo(state, ROOT, key)?.at(-1);
     if (!node) {
-      this.#showMissing(state);
+      this.#showMissing(state, key);
       return;
     }
     const kind = kindOf(node);
@@ -117,7 +136,15 @@ export class Shell {
   }
 
   /** The address names a node that is not there: removed, or the list could not be read. */
-  #showMissing({ system }) {
+  #showMissing({ system, things }, key) {
+    const node = nodeOf(key);
+    const sought = !system.servers_error && SOUGHT.includes(node.kind) && things.seek(node, system.servers.filter(hasDevices));
+    if (sought) {
+      this.#name(t('page.reading'), 'info');
+      if (sought.problem) this.#show(`unfound ${key} ${sought.problem.code}`, () => ({ el: failure(sought.problem, () => things.seekAgain(node)) }));
+      else this.#show(`looking ${key}`, () => ({ el: loading() }));
+      return;
+    }
     const why = system.servers_error;
     this.#name(t('tree.missing'), 'info');
     if (why) this.#show(`unread ${why.code}`, () => ({ el: failure(why, () => this.#store.refresh()) }));
@@ -129,6 +156,9 @@ export class Shell {
     this.#leaveView();
     this.#shown = what;
     this.#view = make();
+    const isFull = this.#view.full === true;
+    this.#scroll.classList.toggle('full', isFull);
+    this.#scroll.classList.toggle('pad', !isFull);
     fill(this.#place, comeIn(h('div', {}, this.#view.el)));
     fill(this.#actions, this.#view.actions);
     this.#actions.hidden = !this.#view.actions;

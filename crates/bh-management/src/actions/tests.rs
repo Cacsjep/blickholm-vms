@@ -52,9 +52,12 @@ impl Host for Fake {
 
 fn actions(folder: &Folder, catalogue: Catalogue) -> Actions {
     let node = open(ServiceKind::Management, folder);
+    let mut service = Service::new();
+    let database = crate::database::add(&node, &mut service);
+    let (_, config) = crate::devices(&node, &database, &mut service);
     Actions {
         catalogue: Arc::new(catalogue),
-        database: crate::database::add(&node, &mut Service::new()),
+        config,
         running: Arc::new(Semaphore::new(1)),
     }
 }
@@ -161,8 +164,9 @@ fn all() -> Vec<Action> {
     let node = open(ServiceKind::Management, &folder);
     let mut service = Service::new();
     let database = crate::database::add(&node, &mut service);
-    let registrations = crate::registration::add(&node, &database, &mut service);
-    let catalogue = crate::catalogue(&node, &database, &registrations);
+    let (changes, config) = crate::devices(&node, &database, &mut service);
+    let registrations = crate::registration::add(&database, &changes, &mut service);
+    let catalogue = crate::catalogue(&node, &config, &registrations);
     let catalogue = catalogue.unwrap_or_else(|mistake| panic!("{mistake}"));
     catalogue.all().copied().collect()
 }
@@ -171,9 +175,25 @@ fn all() -> Vec<Action> {
 fn every_action_can_be_added_and_has_its_right() {
     let found = all().into_iter().map(|one| (one.name, one.right));
     let expected = [
+        ("archive.timeline", Right::See),
+        ("device.add", Right::Configure),
+        ("device.children", Right::See),
+        ("device.remove", Right::Configure),
+        ("device.set", Right::Configure),
+        ("motion.set", Right::Configure),
+        ("rule.add", Right::Configure),
+        ("rule.list", Right::See),
+        ("rule.remove", Right::Configure),
+        ("rule.set", Right::Configure),
+        ("sensor.show", Right::See),
         ("server.accept", Right::Operate),
+        ("server.children", Right::See),
         ("server.refuse", Right::Operate),
         ("server.remove", Right::Configure),
+        ("storage.list", Right::See),
+        ("storage.set", Right::Configure),
+        ("stream.set", Right::Configure),
+        ("stream.state", Right::See),
         ("system.show", Right::See),
     ];
     assert_eq!(found.collect::<Vec<_>>(), expected);

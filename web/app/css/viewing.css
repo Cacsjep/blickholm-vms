@@ -1,0 +1,91 @@
+/* The viewing area: the grid between the notches at the top and at the foot, its cells and what a cell shows instead of a picture. What lies over a
+   picture is light on dark in both themes, because the picture is not of the theme. */
+.scroll.full { display: flex; flex-direction: column; overflow: hidden; }
+.full > main { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; display: flex; flex-direction: column; }
+.full .notes:not(:empty) { flex: none; padding: calc(var(--ctl) + var(--gap) * 2) var(--gap) 0; }
+.full .place { flex: 1; min-height: 0; position: relative; }
+.full .place > div { position: absolute; inset: 0; }
+
+.vw { --over: rgba(0, 0, 0, 0.6); --on-over: #fff; position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; padding-block: calc(var(--ctl) + var(--inset) * 2); }
+.vw-room { position: relative; flex: 1; min-height: 0; }
+.vw-grid { position: absolute; inset: 0; display: grid; gap: 2px; }
+.vw-room > ak-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; }
+.vw-room > ak-empty[hidden] { display: none; }
+
+.vw-cell { position: relative; min-width: 0; min-height: 0; outline: 0; touch-action: none; }
+.vw-cell.empty { background: var(--group); }
+/* As soon as there is a picture, everything round the pictures is as black as their free bands. */
+.vw-grid:has(.live:is([data-shows='pic'], [data-behind])) { background: #000; }
+.vw-grid:has(.live:is([data-shows='pic'], [data-behind])) > .vw-cell.empty { background: none; }
+.vw-cell::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.vw[data-mode='archive'] .vw-cell.selected::after, .vw-cell:focus-visible::after { box-shadow: inset 0 0 0 2px var(--accent); }
+.vw-cell.drop::after { box-shadow: inset 0 0 0 2px var(--green); }
+.vw-grid.one > .vw-cell:not(.big) { visibility: hidden; pointer-events: none; }
+.vw-grid.one > .vw-cell.big { position: absolute; inset: 0; z-index: 2; grid-area: auto !important; }
+.vw-grid.one > .vw-cell.big::after { box-shadow: none; }
+
+/* The picture */
+.live { position: absolute; inset: 0; overflow: hidden; isolation: isolate; container-type: size; background: var(--group); }
+.live:is([data-shows='pic'], [data-behind]) { background: #000; }
+.live-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--t3) var(--ease), filter var(--t2) var(--ease); }
+.live:is([data-shows='pic'], [data-behind]) .live-pic { opacity: 1; }
+.live:is([data-dim], [data-behind]) .live-pic { filter: brightness(0.35) saturate(0.6); }
+.vw-cell.zoomed .live { cursor: grab; user-select: none; }
+.vw-cell.panning .live { cursor: grabbing; }
+.vw-cell.framing .live { cursor: crosshair; user-select: none; }
+
+/* Waiting, and the cards */
+.live-inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--inset); padding: var(--gap); text-align: center; color: var(--sec); }
+.live-inside:empty { display: none; }
+.live-inside > * { animation: ak-in var(--t2) var(--ease-out) backwards; }
+.live-inside strong { font-weight: 600; color: var(--text); }
+.live-inside p { margin: 0; max-width: 44ch; font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.live-inside .pill { flex: none; }
+.live[data-behind] .live-inside, .live[data-behind] .live-inside strong { color: var(--on-over); }
+.live-icon { flex: none; display: grid; }
+.live-icon svg { width: 20px; height: 20px; }
+.live-icon.bad { color: var(--red); }
+.live-when { font-size: 11px; font-variant-numeric: tabular-nums; }
+.live-when:empty { display: none; }
+@container (max-height: 170px) { .live-inside p { -webkit-line-clamp: 2; } .live-icon { display: none; } }
+@container (max-height: 100px) { .live-inside p { -webkit-line-clamp: 1; } .live-inside { gap: 0; padding-block: 0 var(--gap); } }
+
+.live-veil { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.live-veil > span { max-width: 90%; box-sizing: border-box; padding: var(--inset) var(--gap); border-radius: var(--r); background: var(--over); color: var(--on-over); font-size: 12px; font-weight: 600; text-align: center; }
+.live-veil > span[hidden] { display: none; }
+
+/* The states of the recording and of the motion: small, with their words in the tooltip. */
+.live-marks { position: absolute; top: var(--inset); left: var(--inset); display: flex; gap: var(--inset); }
+.live-marks > i { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; box-shadow: 0 0 0 2px var(--over); }
+.live-marks > i[hidden] { display: none; }
+.live-rec { background: var(--red); }
+.live-motion { border: 2px solid var(--orange); }
+
+.live-name { position: absolute; left: 0; bottom: 0; max-width: 100%; box-sizing: border-box; padding: 2px var(--inset); font-size: 12px; font-weight: 600; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
+/* On the picture itself, also when it leaves a band free above and below or at the sides. */
+.vw-cell:not(.zoomed) .live:is([data-shows='pic'], [data-behind]) .live-name {
+  --side: calc((100cqw - min(100cqw, 100cqh * var(--ratio, 1.7778))) / 2);
+  left: var(--side); bottom: calc((100cqh - min(100cqh, 100cqw / var(--ratio, 1.7778))) / 2); max-width: calc(100cqw - var(--side) * 2);
+}
+.live:is([data-shows='pic'], [data-behind]) .live-name { border-top-right-radius: var(--inset); background: var(--over); color: var(--on-over); }
+
+/* The tools of a cell come with the pointer or the keyboard. */
+.vw-tools { position: absolute; top: var(--inset); right: var(--inset); z-index: 4; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--over); opacity: 0; transition: opacity var(--t1) var(--ease); }
+.vw-cell:is(:hover, :focus-visible, .big) > .vw-tools, .vw-tools:focus-within { opacity: 1; }
+@media (hover: none) { .vw-cell.selected > .vw-tools { opacity: 1; } }
+.vw-tool { display: grid; place-items: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--on-over); cursor: pointer; }
+.vw-tool :is(svg, .sign) { display: block; width: 16px; height: 16px; }
+.vw-tool:hover { background: rgba(255, 255, 255, 0.22); }
+.vw-tool:focus-visible, .vw-zoom:focus-visible { outline: 2px solid var(--on-over); outline-offset: -2px; }
+
+.vw-zoom { position: absolute; right: var(--inset); bottom: var(--inset); z-index: 4; display: flex; align-items: center; gap: var(--inset); height: var(--ctl-xs); padding: 0 var(--inset); border: 0; border-radius: 9px; background: var(--over); color: var(--on-over); font: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.vw-zoom[hidden], .live:not([data-shows='pic']) ~ .vw-zoom { display: none; }
+.vw-zoom :is(svg, .sign) { display: block; width: 16px; height: 16px; }
+.vw-frame { position: absolute; z-index: 4; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
+.vw-frame[hidden] { display: none; }
+
+/* The switch at the foot. The chosen one is marked by itself and not by the kit's thumb below it, which
+   has no size when the switch was drawn before it had a place. */
+.shell .actions > .vw-switch { flex-wrap: nowrap; align-items: center; }
+.vw-switch .ak-thumb { display: none; }
+.vw-switch ak-seg button[aria-checked='true'] { background: var(--on-bg); }

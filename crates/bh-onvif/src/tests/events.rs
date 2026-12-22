@@ -50,13 +50,14 @@ fn only_topics_of_onvif_are_listed() {
         events::read_properties,
     );
     assert_eq!(
-        listed,
+        listed.onvif,
         [
             "VideoSource/MotionAlarm",
             "RuleEngine/CellMotionDetector/Motion",
             "Device/Trigger/DigitalInput"
         ]
     );
+    assert_eq!(listed.all[1], "VideoSource/Odd");
 }
 
 #[tokio::test]

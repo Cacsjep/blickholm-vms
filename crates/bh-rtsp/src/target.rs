@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bh_driver::{At, CONNECT_LIMIT, DriverError, Fault, Login, STEP_LIMIT, SignIn, Step};
 
+use crate::transport::Transport;
 use crate::url::RtspUrl;
 
 /// How long each wait may take.
@@ -34,6 +35,7 @@ pub struct Target {
     /// The way this device was signed in to before. When it is stronger than what the camera
     /// offers now, the password is not sent: the error is `Fault::AuthWeaker`.
     pub before: Option<SignIn>,
+    pub transport: Transport,
     pub limits: Limits,
     /// Every error names this place.
     pub at: At,

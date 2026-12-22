@@ -1,5 +1,7 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
+import { camera } from './cameras.js';
+import { deviceId, Recording, refused, rule, sensorId, storage } from './devices.js';
 import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
@@ -29,6 +31,35 @@ const longNames = (it) => {
   it.user.name = 'administrator.with.a.long.name';
   it.system.servers[1].name = 'Aufzeichnungsserver Parkhaus Nordeinfahrt, zweites Untergeschoss, Technikraum hinter der Schrankenanlage';
 };
+
+/** Eight cameras on the first server, and one for each trouble. `cells`: the numbers of those that are shown. */
+const viewing = (cells, given = {}, change = () => {}) => scene((it) => {
+  several(it);
+  const names = ['Entrance', 'Car park, north', 'Loading ramp', 'Stairs', 'Reception', 'Server room', 'Yard', 'Gate 2', 'Never recorded', 'Roof', 'Signs in', 'Wrong password', 'H.265', 'Not allowed', 'Away', 'Slow'];
+  it.system.cameras = names.map((name, at) => camera(at + 1, name, idOf(1)));
+  change(it);
+}, { hash: '#/viewing', viewing: { ...given, cells: cells.map((number) => number && camera(number).id) } });
+
+/** A server with devices in every state. `change(recording)` goes on from there. */
+const recording = (hash, change = () => {}, start = {}) => scene((it) => {
+  several(it);
+  const all = new Recording();
+  it.recording = all;
+  const on = idOf(1);
+  all.storages.push(storage(on, 1), storage(on, 2, { name: 'Long', path: 'E:\\Archive', keep: { days: 90, limit_gb: 8000 }, is_default: false }));
+  all.add(on, 1, 'Entrance');
+  all.add(on, 2, 'Car park', { cameras: ['Car park, north', 'Car park, south', 'Car park, ramp', 'Car park, exit'] });
+  all.add(on, 3, 'Gate', { state: { state: 'failed', step: 'sign_in', error: refused() } });
+  all.add(on, 4, 'Loading ramp', { state: { state: 'applying', step: 'read_streams' }, cameras: [] });
+  all.add(on, 5, 'Stairs', { is_on: false });
+  all.add(on, 6, 'Yard', { state: { state: 'waiting' }, cameras: [] });
+  all.add(on, 7, 'Reception', { driver: 'rtsp', settings: { path: '/live' }, seen: { open: { password: true, control: true, video: true } } });
+  all.rules.push(rule(2, 'Entrance, all day', { while: 'always', cameras: { which: 'these', sensors: [sensorId(1)] } }, { days: 14, storage: 'Longest', stream: 'small' }));
+  change(all, it);
+}, { hash, ...start });
+
+/** The wizard as it stands at a step. */
+const adding = (given) => recording(`#/server/${idOf(1)}`, () => {}, { adding: { server: idOf(1), given } });
 
 /** Every seventh waits, every eleventh is refused. */
 const stateOf = (number) => {
@@ -72,6 +103,44 @@ export const SCENES = {
     it.system.management.parts = it.system.management.parts.map((part) => (part.name === 'database' ? failed('database', why) : part));
     it.system.servers_error = why;
   }, { hash: '#/management/local' }),
+  // The viewing area: `viewing-live` and `viewing-archive` with pictures, then one for each state.
+  'viewing-empty': viewing([]),
+  'viewing-live': viewing([1, 2, 3, 4]),
+  'viewing-live-1-5': viewing([1, 2, 3, 4, 5, 6], { layout: '1+5' }),
+  'viewing-live-1-7': viewing([1, 2, 3, 4, 5, 6, 7, 8], { layout: '1+7' }),
+  'viewing-live-16': viewing([1, 2, 3, null, 5, 6, 7, 8, 9, 10], { layout: '4x4' }),
+  // Starting, waiting for the next try, a codec no browser has, not allowed, away with its last picture, no camera.
+  'viewing-live-states': viewing([11, 12, 13, 14, 15, 17], { layout: '3x3' }),
+  'viewing-live-connecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'silent'; }),
+  'viewing-live-reconnecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'breaks'; }),
+  'viewing-live-refused': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'refused'; }),
+  'viewing-archive': viewing([1, 2, 3, 4], { mode: 'archive' }),
+  'viewing-archive-1': viewing([1], { mode: 'archive', layout: '1' }),
+  'viewing-archive-16': viewing([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], { mode: 'archive', layout: '4x4' }),
+  // A camera without recordings, a time before the oldest one, and a slow one.
+  'viewing-archive-gap': viewing([9, 1, 16, 13], { mode: 'archive', time: Date.now() - 4 * 86_400_000 }),
+  'viewing-archive-slow': viewing([16, 13, 9, 14], { mode: 'archive' }),
+  'viewing-archive-no-timeline': viewing([1, 2], { mode: 'archive' }, (it) => { it.timelineFails = true; }),
+  // Devices and cameras. In the tree of `recording-server` there is one in each state.
+  'recording-server': recording(`#/server/${idOf(1)}`),
+  'recording-server-no-storage': recording(`#/server/${idOf(1)}`, (all) => { all.storages = []; }),
+  'recording-many': recording(`#/device/${deviceId(20)}`, (all) => {
+    for (let number = 20; number < 1000; number += 1) all.add(idOf(1), number, `CAM-${String(number).padStart(4, '0')}`);
+  }),
+  device: recording(`#/device/${deviceId(1)}`),
+  'device-refused': recording(`#/device/${deviceId(3)}`),
+  'device-unprotected': recording(`#/device/${deviceId(7)}`),
+  'device-missing': recording(`#/device/${deviceId(999)}`),
+  camera: recording(`#/sensor/${sensorId(1)}`),
+  'camera-not-recorded': recording(`#/sensor/${sensorId(2)}`, (all) => { all.rules = []; }),
+  rules: recording('#/rules'),
+  'rules-none': recording('#/rules', (all) => { all.rules = []; }),
+  'adding-driver': adding({}),
+  'adding-address': adding({ step: 'address' }),
+  'adding-login': adding({ step: 'login', address: '192.0.2.40' }),
+  'adding-summary': adding({ step: 'summary', address: '192.0.2.40', name: 'Gate 2', login: 'viewer', password: 'a quiet green river' }),
+  // Confirm it: the sign-in fails.
+  'adding-refused': adding({ step: 'summary', address: '192.0.2.40', name: 'Gate 2', login: 'viewer', password: 'wrong' }),
   'session-expired': scene((it) => {
     several(it);
     it.expires = true;

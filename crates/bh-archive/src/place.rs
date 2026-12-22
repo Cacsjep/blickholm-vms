@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use bh_media::UtcMicros;
+use bh_model::id::{SensorId, ServerId, StreamId};
 
 use crate::error::ArchiveError;
 
@@ -22,6 +23,15 @@ impl StreamKey {
             sensor: id(sensor)?,
             stream: id(stream)?,
         })
+    }
+
+    /// The ids of the data model have the form already.
+    pub fn of(server: &ServerId, sensor: &SensorId, stream: &StreamId) -> Self {
+        Self {
+            server: server.as_str().to_owned(),
+            sensor: sensor.as_str().to_owned(),
+            stream: stream.as_str().to_owned(),
+        }
     }
 
     pub fn server(&self) -> &str {

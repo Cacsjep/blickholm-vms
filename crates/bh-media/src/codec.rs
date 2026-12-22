@@ -1,8 +1,10 @@
-//! The codecs we take from a device, store and hand out as they are.
+//! The codecs we take from a device, store and hand out as they are. The XML documents of ONVIF
+//! are one of them: they travel, are stored and are handed out like the others.
 
 use std::fmt;
 
 use crate::error::MediaError;
+use crate::header::FrameKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Codec {
@@ -14,10 +16,12 @@ pub enum Codec {
     Opus,
     G711A,
     G711U,
+    /// Each frame is one document `tt:MetadataStream`.
+    OnvifMetadata,
 }
 
 impl Codec {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::H264,
         Self::H265,
         Self::Av1,
@@ -26,6 +30,7 @@ impl Codec {
         Self::Opus,
         Self::G711A,
         Self::G711U,
+        Self::OnvifMetadata,
     ];
 
     /// The name in messages and in the index. It never changes.
@@ -39,6 +44,7 @@ impl Codec {
             Self::Opus => "opus",
             Self::G711A => "g711a",
             Self::G711U => "g711u",
+            Self::OnvifMetadata => "onvif_metadata",
         }
     }
 
@@ -52,7 +58,16 @@ impl Codec {
     }
 
     pub fn is_video(self) -> bool {
-        matches!(self, Self::H264 | Self::H265 | Self::Av1 | Self::Mjpeg)
+        self.kind() == FrameKind::Video
+    }
+
+    /// What its frames are called in the header before each.
+    pub fn kind(self) -> FrameKind {
+        match self {
+            Self::H264 | Self::H265 | Self::Av1 | Self::Mjpeg => FrameKind::Video,
+            Self::Aac | Self::Opus | Self::G711A | Self::G711U => FrameKind::Sound,
+            Self::OnvifMetadata => FrameKind::Metadata,
+        }
     }
 
     /// Whether a frame is a row of units with their length before each (see [`crate::units`]).
@@ -73,6 +88,7 @@ impl fmt::Display for Codec {
             Self::Opus => "Opus",
             Self::G711A => "G.711 A-law",
             Self::G711U => "G.711 u-law",
+            Self::OnvifMetadata => "ONVIF metadata",
         })
     }
 }
@@ -86,6 +102,14 @@ mod tests {
         for codec in Codec::ALL {
             assert_eq!(Codec::from_name(codec.name()), Ok(codec));
         }
+    }
+
+    #[test]
+    fn a_codec_has_one_kind_of_frame() {
+        assert_eq!(Codec::H265.kind(), FrameKind::Video);
+        assert_eq!(Codec::G711A.kind(), FrameKind::Sound);
+        assert_eq!(Codec::OnvifMetadata.kind(), FrameKind::Metadata);
+        assert!(!Codec::OnvifMetadata.is_video() && !Codec::OnvifMetadata.has_units());
     }
 
     #[test]

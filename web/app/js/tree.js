@@ -4,7 +4,9 @@ import { fill, h, setText } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
 import { sign } from '../../js/ui.js';
 import { kindOf, keyOf, pathTo } from './nodes/registry.js';
+import { hasDevices } from './servers.js';
 import { find, listAll, pieces, plain } from './tree-find.js';
+import { CARRIED } from './viewing/cameras.js';
 
 /** A node with more children than this is closed until somebody opens it. */
 const SHORT = 30;
@@ -26,6 +28,7 @@ export class Tree {
   /** Where the tree stood when the search began. */
   #before = null;
   #choose;
+  #carries;
   /** What the user opened or closed, by key. */
   #open = new Map(kept());
   /** Every line, also those that are not drawn: `{ node, key, level, parent, open, match }`. */
@@ -45,9 +48,14 @@ export class Tree {
   #state = null;
   #current = null;
 
-  /** `choose(key)` runs when a node is chosen. `term`: what is searched for at the start. */
-  constructor(choose, term = '') {
+  /**
+   * `choose({ key, carries }, how)` runs when a node is chosen: with a "press", a "double" one or a "key".
+   * `term`: what is searched for at the start. `carries(node)`: the id of the camera that is dragged with a line.
+   */
+  constructor(choose, term = '', carries = () => null) {
     this.#choose = choose;
+    this.#carries = carries;
+    this.#list.addEventListener('dragstart', (e) => this.#drag(e));
     this.#list.addEventListener('click', (e) => this.#press(e));
     this.#list.addEventListener('keydown', (e) => this.#key(e));
     this.#list.addEventListener('scroll', () => this.#scrolled(), { passive: true });
@@ -99,12 +107,15 @@ export class Tree {
   }
 
   #collectFound() {
-    if (this.#all.of !== this.#state.system) this.#all = { of: this.#state.system, list: listAll(this.#state, this.#root) };
+    const { things, system } = this.#state;
+    if (this.#all.of !== system) this.#all = { of: system, list: listAll(this.#state, this.#root) };
+    things.everything(system.servers.filter(hasDevices), () => !!this.#term);
     const { list } = this.#all;
     this.#rows = find(list, this.#term).map(({ node, key, level, parent, match, holds }) => ({
       node, key, level, parent: list[parent]?.key ?? null, open: holds || null, match,
     }));
-    this.#say(this.#rows.length ? '' : t('tree.search.none', { text: this.#field.value.trim() }));
+    if (this.#rows.length) this.#say('');
+    else this.#say(things.isReadingAll ? t('page.reading') : t('tree.search.none', { text: this.#field.value.trim() }));
   }
 
   #say(text) {
@@ -126,6 +137,7 @@ export class Tree {
       this.#say('');
     }
     number(this.#rows);
+    this.#state.things.watch('tree', this.#rows.filter(({ node, open }) => open && kindOf(node).isLazy).map(({ node }) => node));
     const has = (key) => this.#rows.some((row) => row.key === key);
     if (!this.#hasFocus() || !has(this.#active)) {
       this.#active = has(this.#current) ? this.#current : (this.#rows.find((row) => row.match) ?? this.#rows[0])?.key;
@@ -150,7 +162,8 @@ export class Tree {
     const [first, last] = this.#inSight();
     this.#from = Math.max(0, first - MARGIN);
     this.#to = Math.min(this.#rows.length, last + MARGIN);
-    const lines = this.#rows.slice(this.#from, this.#to).map(({ node, ...row }) => ({ ...row, ...this.#look(node) }));
+    const lines = this.#rows.slice(this.#from, this.#to).map((row) => ({ ...row, ...this.#look(row.node) }));
+    for (const { node } of lines) kindOf(node).seen?.(this.#state, node);
     this.#above.style.height = `${this.#from * this.#line}px`;
     this.#below.style.height = `${(this.#rows.length - this.#to) * this.#line}px`;
     const drawn = JSON.stringify([lines, this.#current, this.#active, this.#term]);
@@ -195,7 +208,7 @@ export class Tree {
   #collect(node, level, parent) {
     const key = keyOf(node);
     const children = kindOf(node).children(this.#state, node);
-    const isOpen = children.length > 0 && (this.#open.get(key) ?? children.length <= SHORT);
+    const isOpen = children.length > 0 && (this.#open.get(key) ?? (!kindOf(node).isLazy && children.length <= SHORT));
     this.#rows.push({ node, key, level, parent, open: children.length ? isOpen : null });
     if (isOpen) for (const child of children) this.#collect(child, level + 1, key);
   }
@@ -203,7 +216,7 @@ export class Tree {
   #paint(row) {
     const chosen = row.key === this.#current;
     const el = h('div', {
-      class: 'node', role: 'treeitem', 'data-key': row.key, tabindex: row.key === this.#active ? '0' : '-1',
+      class: 'node', role: 'treeitem', draggable: this.#carries(row.node) ? 'true' : null, 'data-key': row.key, tabindex: row.key === this.#active ? '0' : '-1',
       'aria-level': row.level, 'aria-posinset': row.place, 'aria-setsize': row.among, 'aria-selected': String(chosen), 'aria-expanded': row.open === null ? null : String(row.open),
       'aria-label': row.state && t('tree.name', { name: row.label, state: row.state.text }), 'data-tip': row.state?.text, 'data-tip-side': 'right',
     },
@@ -233,8 +246,18 @@ export class Tree {
     this.#draw();
   }
 
-  #take(row) {
-    this.#choose(row.key);
+  #take(row, how = 'key') {
+    const { press } = kindOf(row.node);
+    if (press) press(this.#state, row.node);
+    else this.#choose({ key: row.key, carries: this.#carries(row.node) }, how);
+  }
+
+  #drag(e) {
+    const row = this.#rows.find((one) => one.key === e.target.closest?.('.node')?.dataset.key);
+    const id = row && this.#carries(row.node);
+    if (!id) return;
+    e.dataTransfer.setData(CARRIED, JSON.stringify([id]));
+    e.dataTransfer.effectAllowed = 'copyMove';
   }
 
   #press(e) {
@@ -243,7 +266,7 @@ export class Tree {
     if (!row) return;
     this.#active = row.key;
     if (!this.#term && row.open !== null && e.target.closest('.twist')) this.#toggle(row);
-    else this.#take(row);
+    else this.#take(row, e.detail === 2 ? 'double' : 'press');
   }
 
   #key(e) {

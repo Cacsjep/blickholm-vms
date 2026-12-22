@@ -1,4 +1,4 @@
-// The system, and in it the sites. There is one site so far: the one of this management server.
+// The system, and in it the viewing area, the rules and the sites. There is one site so far: the one of this management server.
 import { t } from '../../../js/lang.js';
 import { overview } from '../views/overview.js';
 import { defineNode } from './registry.js';
@@ -8,7 +8,7 @@ const LOCAL = 'local';
 defineNode('system', {
   label: () => t('nav.system'),
   icon: () => 'system',
-  children: () => [{ kind: 'site', id: LOCAL }],
+  children: () => [{ kind: 'viewing' }, { kind: 'rules' }, { kind: 'site', id: LOCAL }],
   detail: overview,
 });
 

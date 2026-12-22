@@ -4,7 +4,7 @@ use std::fmt::Display;
 
 /// The one function that puts a value into XML, for text and for attributes. What XML 1.0
 /// forbids is left out; tabs and line ends are written so that a reader does not change them.
-pub(crate) fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -26,7 +26,7 @@ pub(crate) fn escape(text: &str) -> String {
 }
 
 /// `name` with its prefix, as the template knows it.
-pub(crate) fn element(name: &str, value: impl Display) -> String {
+pub fn element(name: &str, value: impl Display) -> String {
     format!("<{name}>{}</{name}>", escape(&value.to_string()))
 }
 

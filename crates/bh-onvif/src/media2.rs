@@ -47,6 +47,7 @@ fn read_encoder(node: Node<'_, '_>) -> Option<Encoder> {
         encoding,
         size: child(node, TT, "Resolution").and_then(size),
         rate: control.and_then(|control| value(control, "FrameRateLimit")),
+        bitrate: control.and_then(|control| value(control, "BitrateLimit")),
         gop: attribute(node, "GovLength"),
         dynamic_gop: flag("DynamicGov"),
         max_gop: control.and_then(|control| value(control, "MaxGovLength")),
@@ -54,7 +55,6 @@ fn read_encoder(node: Node<'_, '_>) -> Option<Encoder> {
             name: value(node, "Name").unwrap_or_default(),
             use_count: value(node, "UseCount").unwrap_or(0),
             quality: value(node, "Quality"),
-            bitrate: control.and_then(|control| value(control, "BitrateLimit")),
             constant_bitrate: control
                 .and_then(|control| control.attribute("ConstantBitRate"))
                 .and_then(truth),
@@ -134,7 +134,7 @@ pub(crate) fn set_encoder(encoder: &Encoder) -> Question {
     };
     let mut control = String::new();
     // Both limits are demanded inside, so without them the whole part stays away.
-    if let (Some(rate), Some(bitrate)) = (encoder.rate, rest.bitrate) {
+    if let (Some(rate), Some(bitrate)) = (encoder.rate, encoder.bitrate) {
         control = format!(
             "<tt:RateControl{}>{}{}{}{}</tt:RateControl>",
             attribute(

@@ -2,13 +2,14 @@
 //! ready or running.
 
 mod actor;
+mod alive;
 mod delivery;
 mod link;
 #[cfg(test)]
 mod tests;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use bh_driver::{DriverError, Fault, SignIn, Sink, StartWay, Step};
@@ -20,9 +21,10 @@ use tokio::time::timeout;
 use crate::connection::{Connection, Question};
 use crate::sdp::{self, Track, TrackKind};
 use crate::target::Target;
+use crate::transport::InUse;
 use crate::url::{given, resolve};
 use actor::{Actor, Command, Reply};
-use delivery::Delivery;
+use delivery::{Delivery, assembler};
 use link::{Link, Trouble};
 
 /// A camera that told us its streams, over a connection that is open.
@@ -94,14 +96,16 @@ async fn describe(mut connection: Connection, target: &Arc<Target>) -> Result<De
 }
 
 impl Described {
-    /// All streams the camera described, also those no session can be made of yet.
+    /// All streams the camera described, also those no session can be made of: see
+    /// [`Track::is_supported`].
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
     }
 
     /// The first H.264 or H.265 stream.
     pub fn video(&self) -> Result<Track, DriverError> {
-        let video = self.tracks.iter().find(|track| track.is_supported());
+        let is_video = |track: &&Track| track.kind == TrackKind::Video && track.is_supported();
+        let video = self.tracks.iter().find(is_video);
         video.cloned().ok_or_else(|| {
             let names: Vec<&str> = self
                 .tracks
@@ -109,22 +113,26 @@ impl Described {
                 .filter(|track| track.kind == TrackKind::Video)
                 .map(|track| track.encoding.as_str())
                 .collect();
-            self.target
-                .error(unsupported(&self.target, &names.join(", ")), Step::SetUp)
+            self.target.error(
+                unsupported(&self.target, TrackKind::Video, &names.join(", ")),
+                Step::SetUp,
+            )
         })
     }
 
     /// How the camera wanted us to sign in. With `SignIn::Basic` anybody in the network can read
     /// the password: the caller warns.
     pub fn sign_in(&self) -> SignIn {
-        self.connection.signer.used()
+        self.connection.sign_in()
     }
 
-    /// Makes the stream ready: set up, kept alive, nothing sent.
+    /// Makes a stream ready, be it video, sound or metadata: set up, kept alive, nothing sent.
+    /// Each session has one stream and a connection of its own.
     ///
     /// A camera that knows PAUSE is asked to PLAY and at once to PAUSE. So its encoder is
     /// running for the first start, and it is certain that PAUSE works. Where it does not, the
-    /// session is closed and set up again, and so after each pause.
+    /// session is closed and set up again, and so after each pause. Over UDP this also shows
+    /// whether packets arrive; when they do not, the session changes to TCP here.
     pub async fn prepare(self, track: &Track, sink: Arc<dyn Sink>) -> Result<Session, DriverError> {
         let target = Arc::clone(&self.target);
         let ready = async {
@@ -175,7 +183,12 @@ impl Described {
     }
 }
 
-fn unsupported(target: &Target, codec: &str) -> Fault {
+fn unsupported(target: &Target, kind: TrackKind, codec: &str) -> Fault {
+    let supported: &[&str] = match kind {
+        TrackKind::Sound => &["G.711", "AAC", "Opus"],
+        TrackKind::Metadata => &["vnd.onvif.metadata"],
+        TrackKind::Video | TrackKind::Other => &["H.264", "H.265"],
+    };
     let codec = if codec.is_empty() {
         "a format without a name"
     } else {
@@ -184,16 +197,17 @@ fn unsupported(target: &Target, codec: &str) -> Fault {
     Fault::StreamCodecUnsupported {
         stream: target.stream.clone(),
         codec: codec.to_owned(),
-        supported: vec!["H.264".to_owned(), "H.265".to_owned()],
+        supported: supported.iter().map(|name| (*name).to_owned()).collect(),
     }
 }
 
 /// A stream that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Started {
-    /// Codec, size and parameter sets of the first frame. Each frame carries its own.
+    /// How to decode the first frame. Each frame carries its own.
     pub config: Arc<StreamConfig>,
-    /// From the call to the first frame, which is a key frame.
+    /// From the call to the first frame, which is a key frame. For metadata: until the camera
+    /// said yes, because it may have nothing to tell for hours.
     pub first_frame: Duration,
 }
 
@@ -216,7 +230,15 @@ struct Shared {
     left_out: AtomicU64,
     /// PAUSE works.
     pausable: AtomicBool,
+    in_use: Mutex<InUse>,
     ended: OnceLock<DriverError>,
+}
+
+impl Shared {
+    /// Held for a moment only, never across a wait.
+    fn in_use(&self) -> MutexGuard<'_, InUse> {
+        self.in_use.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// One stream, ready or running. A task of its own keeps it alive; dropping the session ends
@@ -230,8 +252,12 @@ pub struct Session {
 impl Session {
     fn hold(link: Link, track: &Track, sink: Arc<dyn Sink>) -> Result<Self, Trouble> {
         let target = Arc::clone(&link.target);
-        let Some((codec, rate)) = track.supported() else {
-            return Err(Trouble::Over(unsupported(&target, &track.encoding)));
+        let Some(assembler) = assembler(track) else {
+            return Err(Trouble::Over(unsupported(
+                &target,
+                track.kind,
+                &track.encoding,
+            )));
         };
         let shared = Arc::new(Shared {
             target,
@@ -239,9 +265,10 @@ impl Session {
             lost_packets: AtomicU64::new(0),
             left_out: AtomicU64::new(0),
             pausable: AtomicBool::new(link.pausable),
+            in_use: Mutex::new(link.in_use.clone()),
             ended: OnceLock::new(),
         });
-        let delivery = Delivery::new(codec, rate, track, sink, Arc::clone(&shared));
+        let delivery = Delivery::new(assembler, track, sink, Arc::clone(&shared));
         let (commands, inbox) = mpsc::channel(1);
         let actor = Actor::new(link, delivery, inbox, Arc::clone(&shared));
         Ok(Self {
@@ -292,6 +319,11 @@ impl Session {
         } else {
             StartWay::Setup
         }
+    }
+
+    /// How the frames come, and why not as they were set to. It may change with a start.
+    pub fn transport(&self) -> InUse {
+        self.shared.in_use().clone()
     }
 
     pub fn counts(&self) -> Counts {

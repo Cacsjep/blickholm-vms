@@ -5,7 +5,7 @@ import { fill, h } from '../../js/dom.js';
 import { startLanguage, t } from '../../js/lang.js';
 import { caption, sign } from '../../js/ui.js';
 
-const OWN = [['system', 'nav.system'], ['site', 'tree.site'], ['management', 'part.management'], ['recording', 'server.role.active'], ['failover', 'server.role.failover']];
+const OWN = [['system', 'nav.system'], ['site', 'tree.site'], ['management', 'part.management'], ['recording', 'server.role.active'], ['failover', 'server.role.failover'], ['device', 'value.kind.device'], ['cctv', 'value.kind.sensor'], ['rules', 'nav.rules']];
 const KIT = ['cog', 'folder', 'camera', 'home', 'chart'];
 
 const line = (name, text) => h('div', { class: 'line' }, h('span', {}, text), [16, 20, 32].map((size) => sign(name, `px${size}`)));

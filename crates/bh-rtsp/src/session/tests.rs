@@ -1,6 +1,7 @@
-//! Whole sessions against a camera on this computer.
+//! Whole sessions against a camera on this computer, over TCP.
 
-mod camera;
+mod tracks;
+mod transports;
 
 use std::sync::Mutex;
 
@@ -12,8 +13,9 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::target::Limits;
+use crate::testing::camera::{Camera, Pause, Script, Sends, login};
+use crate::transport::Transport;
 use crate::url::RtspUrl;
-use camera::{Camera, Pause, Script, Sends, login};
 
 const DIGEST: &str = "Digest realm=\"camera\", nonce=\"abc\"";
 const LONG: Duration = Duration::from_secs(5);
@@ -53,6 +55,7 @@ fn target(port: u16) -> Target {
         url: RtspUrl::new("127.0.0.1", port, "/live").unwrap(),
         login: Some(login()),
         before: None,
+        transport: Transport::Tcp,
         limits: Limits {
             connect: LONG,
             answer: LONG,

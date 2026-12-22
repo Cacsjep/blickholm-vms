@@ -80,7 +80,7 @@ pub(crate) fn choose(
     chosen.rate = rate;
     chosen.gop = gop(rate, options);
     chosen.rest.level = level.cloned();
-    chosen.rest.bitrate = match (now.rest.bitrate, options.bitrate) {
+    chosen.bitrate = match (now.bitrate, options.bitrate) {
         (Some(now), Some((min, max))) => Some(now.clamp(min, max)),
         (now, range) => now.or(range.map(|(_, max)| max)),
     };
@@ -181,11 +181,11 @@ mod tests {
             codec: Some(Codec::Mjpeg),
             size: None,
             rate: None,
+            bitrate: Some(9000),
             gop: None,
             dynamic_gop: None,
             max_gop: None,
             rest: Rest {
-                bitrate: Some(9000),
                 level: Some("Odd".to_owned()),
                 ..Rest::default()
             },
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(large.rate, Some(30.0));
         assert_eq!(large.gop, Some(20));
         assert_eq!(large.dynamic_gop, Some(false));
-        assert_eq!(large.rest.bitrate, Some(2000));
+        assert_eq!(large.bitrate, Some(2000));
         assert_eq!(large.rest.level.as_deref(), Some("High"));
 
         let small = choose(&both, &wanted, Part::Small, large.size, &now()).unwrap();

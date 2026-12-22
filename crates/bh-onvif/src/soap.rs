@@ -17,33 +17,41 @@ pub(crate) const WSNT: &str = "http://docs.oasis-open.org/wsn/b-2";
 pub(crate) const ADDRESSING: &str = "http://www.w3.org/2005/08/addressing";
 
 /// The levels of ONVIF's default access policy, as a message about a missing right names them.
-pub(crate) const USER: &str = "User";
-pub(crate) const OPERATOR: &str = "Operator";
+pub const USER: &str = "User";
+pub const OPERATOR: &str = "Operator";
 
+/// Each has an address of its own in the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Service {
+pub enum Service {
     Device,
     Media1,
     Media2,
     Events,
+    /// One this crate only carries questions to. `function` is what a device without it lacks.
+    Other {
+        namespace: &'static str,
+        function: Function,
+    },
 }
 
 impl Service {
-    pub fn namespace(self) -> &'static str {
+    pub(crate) fn namespace(self) -> &'static str {
         match self {
             Self::Device => DEVICE,
             Self::Media1 => MEDIA1,
             Self::Media2 => MEDIA2,
             Self::Events => EVENTS,
+            Self::Other { namespace, .. } => namespace,
         }
     }
 
     /// What a device without this service, or without a call of it, cannot do.
-    pub fn function(self) -> Option<Function> {
+    pub(crate) fn function(self) -> Option<Function> {
         match self {
             Self::Device => None,
             Self::Media1 | Self::Media2 => Some(Function::Profiles),
             Self::Events => Some(Function::Events),
+            Self::Other { function, .. } => Some(function),
         }
     }
 }

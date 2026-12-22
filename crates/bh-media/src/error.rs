@@ -63,7 +63,9 @@ impl fmt::Display for MediaError {
                  together at most {MAX_PARAMETER_SET_BYTES} bytes."
             ),
             Self::WrongFormat => {
-                f.write_str("A video codec needs the size of its picture, a sound codec its rate.")
+                f.write_str(
+                "A video codec needs the size of its picture, a sound codec its rate, metadata neither.",
+            )
             }
         }
     }

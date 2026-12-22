@@ -38,6 +38,7 @@ fn services_keep_the_port_we_know() {
         events: Some("http://192.0.2.1:9000/e".to_owned()),
         media1: Some("nonsense".to_owned()),
         max_pull_points: None,
+        others: Vec::new(),
     };
     let places = services.places(8080);
     let place = |port, path: &str| {

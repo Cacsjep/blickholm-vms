@@ -13,17 +13,26 @@ layer = 4
 workspace = true
 
 [dependencies]
+bh-archive = { workspace = true }
+bh-auth = { workspace = true }
 bh-config = { workspace = true }
+bh-driver = { workspace = true }
+bh-driver-onvif = { workspace = true }
+bh-driver-rtsp = { workspace = true }
 bh-http = { workspace = true }
 bh-log = { workspace = true }
+bh-media = { workspace = true }
 bh-model = { workspace = true }
 bh-node = { workspace = true }
+bh-pipeline = { workspace = true }
+bh-session = { workspace = true }
 bh-tls = { workspace = true }
 serde = { workspace = true }
-# sync: the state of the link, watched; time: pauses and limits; macros: select! and the tests.
-tokio = { workspace = true, features = ["sync", "time", "macros"] }
+serde_json = { workspace = true }
+# sync: what is watched and waited for; rt: a task for each device, and work on the disk;
+# time: pauses and limits; macros: select! and the tests.
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 
 [dev-dependencies]
 bh-service = { workspace = true }
-serde_json = { workspace = true }
-tokio = { workspace = true, features = ["net", "rt"] }
+tokio = { workspace = true, features = ["net"] }

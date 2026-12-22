@@ -1,0 +1,29 @@
+[package]
+name = "bh-driver-onvif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-driver = { workspace = true }
+bh-log = { workspace = true }
+bh-media = { workspace = true }
+bh-onvif = { workspace = true }
+bh-rtsp = { workspace = true }
+# net: the datagrams of the search; time: the limits; rt: many addresses at once, and switching
+# an output off after its call was dropped; macros: `select!`.
+tokio = { workspace = true, features = ["net", "rt", "time", "macros"] }
+
+[dev-dependencies]
+# The video of the invented camera.
+bh-rtsp = { workspace = true, features = ["testing"] }
+# Its ONVIF side.
+tokio = { workspace = true, features = ["io-util"] }

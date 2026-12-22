@@ -1,12 +1,10 @@
-//! What a camera describes (SDP, RFC 8866): its video, and what else there is, so that it can be
-//! set up later. Only the lines we use are read; the rest may be anything.
+//! What a camera describes (SDP, RFC 8866): its video, sound, metadata and what else there is.
+//! Only the lines we use are read; the rest may be anything.
 
 use std::num::NonZeroU32;
 
-use bh_media::{Codec, StreamConfig};
-
-use crate::base64;
-use crate::units::{Kind, Sets, kind};
+use bh_media::{Codec, Format, StreamConfig};
+use bh_rtp::{HeaderBits, base64, config_of, sound_config};
 
 const MAX_TRACKS: usize = 64;
 const MAX_FORMATS: usize = 32;
@@ -38,6 +36,7 @@ pub struct Track {
     /// Codec, size and parameter sets, when the description holds them. Else they come with the
     /// first key frame.
     pub config: Option<StreamConfig>,
+    pub(crate) header_bits: HeaderBits,
     pub(crate) payload_type: u8,
     pub(crate) control: Option<String>,
 }
@@ -49,8 +48,16 @@ impl Track {
     }
 
     pub(crate) fn supported(&self) -> Option<(Codec, NonZeroU32)> {
-        let codec = self.codec.filter(|codec| codec.has_units())?;
-        Some((codec, self.clock_rate.unwrap_or(VIDEO_RATE)))
+        let codec = self.codec?;
+        // Only H.264 and H.265 say in the stream itself how to decode it.
+        if !codec.has_units() && self.config.is_none() {
+            return None;
+        }
+        let usual = match self.config.as_ref().map(StreamConfig::format) {
+            Some(Format::Sound { rate, .. }) => NonZeroU32::new(rate)?,
+            _ => VIDEO_RATE,
+        };
+        Some((codec, self.clock_rate.unwrap_or(usual)))
     }
 }
 
@@ -144,6 +151,7 @@ fn codec(encoding: &str) -> Option<Codec> {
         "OPUS" => Codec::Opus,
         "PCMA" => Codec::G711A,
         "PCMU" => Codec::G711U,
+        "VND.ONVIF.METADATA" => Codec::OnvifMetadata,
         _ => return None,
     })
 }
@@ -151,27 +159,29 @@ fn codec(encoding: &str) -> Option<Codec> {
 /// Of several formats the first one we know. `None` for a section without a format.
 fn track(section: &Section<'_>) -> Option<Track> {
     let known = |format: &u8| {
-        let (encoding, rate) = match find(&section.maps, *format) {
+        let (encoding, rate, channels) = match find(&section.maps, *format) {
             Some(map) => {
                 let mut parts = map.split('/');
-                (parts.next().unwrap_or_default(), parts.next())
+                let encoding = parts.next().unwrap_or_default();
+                (encoding, parts.next(), parts.next())
             }
             // These numbers have a fixed meaning and may come without a line of their own.
             None => match format {
-                0 => ("PCMU", Some("8000")),
-                8 => ("PCMA", Some("8000")),
-                26 => ("JPEG", Some("90000")),
-                _ => ("", None),
+                0 => ("PCMU", Some("8000"), None),
+                8 => ("PCMA", Some("8000"), None),
+                26 => ("JPEG", Some("90000"), None),
+                _ => ("", None, None),
             },
         };
         let rate = rate.and_then(|rate| rate.trim().parse().ok());
-        (*format, encoding, rate)
+        let channels = channels.and_then(|channels| channels.trim().parse().ok());
+        (*format, encoding, rate, channels)
     };
     let mut formats = section.formats.iter().map(known);
     let first = formats.next()?;
-    let (payload_type, encoding, clock_rate) = std::iter::once(first)
+    let (payload_type, encoding, clock_rate, channels) = std::iter::once(first)
         .chain(formats)
-        .find(|(_, encoding, _)| codec(encoding).is_some())
+        .find(|(_, encoding, ..)| codec(encoding).is_some())
         .unwrap_or(first);
     let codec = codec(encoding);
     let parameters = find(&section.parameters, payload_type).unwrap_or_default();
@@ -185,51 +195,77 @@ fn track(section: &Section<'_>) -> Option<Track> {
         encoding: encoding.chars().take(MAX_NAME).collect(),
         codec,
         clock_rate,
-        config: codec.and_then(|codec| config(codec, parameters)),
+        config: codec.and_then(|codec| config(codec, clock_rate, channels, parameters)),
+        header_bits: header_bits(parameters),
         payload_type,
         control: section.control.map(str::to_owned),
     })
 }
 
-/// The parameter sets in a `fmtp` line. Which is which is read from the sets themselves.
-fn config(codec: Codec, parameters: &str) -> Option<StreamConfig> {
-    let units: Vec<Vec<u8>> = parameters
-        .split(';')
-        .filter_map(|parameter| parameter.split_once('='))
-        .filter(|(name, _)| {
-            [
-                "sprop-parameter-sets",
-                "sprop-vps",
-                "sprop-sps",
-                "sprop-pps",
-            ]
-            .iter()
-            .any(|known| name.trim().eq_ignore_ascii_case(known))
-        })
+/// Name and value of each part of a `fmtp` line.
+fn parts(parameters: &str) -> impl Iterator<Item = (&str, &str)> {
+    let parts = parameters.split(';');
+    parts
+        .filter_map(|part| part.split_once('='))
+        .map(|(name, value)| (name.trim(), value.trim()))
+}
+
+fn part<'a>(parameters: &'a str, wanted: &str) -> Option<&'a str> {
+    parts(parameters)
+        .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        .map(|(_, value)| value)
+}
+
+fn config(
+    codec: Codec,
+    rate: Option<NonZeroU32>,
+    channels: Option<u8>,
+    parameters: &str,
+) -> Option<StreamConfig> {
+    match codec {
+        Codec::H264 | Codec::H265 => config_of(codec, &parameter_sets(parameters)),
+        Codec::OnvifMetadata => StreamConfig::new(codec, Format::Data, Vec::new()).ok(),
+        _ => sound_config(codec, rate, channels, part(parameters, "config")),
+    }
+}
+
+/// Which is which is read from the sets themselves.
+fn parameter_sets(parameters: &str) -> Vec<Vec<u8>> {
+    const NAMES: [&str; 4] = [
+        "sprop-parameter-sets",
+        "sprop-vps",
+        "sprop-sps",
+        "sprop-pps",
+    ];
+    parts(parameters)
+        .filter(|(name, _)| NAMES.iter().any(|known| name.eq_ignore_ascii_case(known)))
         .flat_map(|(_, value)| value.split(','))
         .filter_map(base64::decode)
-        .collect();
-    let given: Vec<_> = units
-        .iter()
-        .filter_map(|unit| match kind(codec, unit) {
-            Kind::Set(which) => Some((which, unit.as_slice())),
-            _ => None,
-        })
-        .collect();
-    let mut sets = Sets::default();
-    sets.learn(&given);
-    sets.config(codec)
+        .collect()
+}
+
+/// Of AAC. A camera that does not say it means the usual mode.
+fn header_bits(parameters: &str) -> HeaderBits {
+    let number = |name| part(parameters, name).and_then(|value| value.parse().ok());
+    match number("sizelength") {
+        Some(size) => HeaderBits {
+            size,
+            index: number("indexlength").unwrap_or(0),
+            delta: number("indexdeltalength").unwrap_or(0),
+        },
+        None => HeaderBits::default(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{H264_PPS, H265_SPS, h264_sps};
+    use bh_rtp::testing::{H264_PPS, H265_SPS, h264_sps};
 
     fn sizes(track: &Track) -> Option<String> {
         match track.config.as_ref()?.format() {
-            bh_media::Format::Picture(size) => Some(size.to_string()),
-            bh_media::Format::Sound { .. } => None,
+            Format::Picture(size) => Some(size.to_string()),
+            Format::Sound { .. } | Format::Data => None,
         }
     }
 
@@ -269,7 +305,8 @@ mod tests {
         assert_eq!(sound.clock_rate.map(NonZeroU32::get), Some(8_000));
         assert_eq!(metadata.kind, TrackKind::Metadata);
         assert_eq!(metadata.encoding, "vnd.onvif.metadata");
-        assert!(!sound.is_supported() && !metadata.is_supported());
+        assert_eq!(metadata.codec, Some(Codec::OnvifMetadata));
+        assert!(sound.is_supported() && metadata.is_supported());
     }
 
     #[test]
@@ -284,6 +321,31 @@ mod tests {
         let track = parse(&text).unwrap().tracks.remove(0);
         assert_eq!((track.codec, track.payload_type), (Some(Codec::H265), 96));
         assert_eq!(sizes(&track).unwrap(), "1280 x 720");
+    }
+
+    #[test]
+    fn sound_says_how_to_decode_it() {
+        let read = |lines: &str| {
+            let text = format!("v=0\nm=audio 0 RTP/AVP 97\n{lines}");
+            parse(&text).unwrap().tracks.remove(0)
+        };
+        let aac = read(
+            "a=rtpmap:97 mpeg4-generic/16000/1\na=fmtp:97 streamtype=5; mode=AAC-hbr; \
+             config=1408; SizeLength=6; IndexLength=2; IndexDeltaLength=2\n",
+        );
+        let format = aac.config.as_ref().unwrap().format();
+        let (rate, channels) = (16_000, 1);
+        assert_eq!(format, Format::Sound { rate, channels });
+        assert_eq!((aac.header_bits.size, aac.header_bits.delta), (6, 2));
+        assert!(aac.is_supported());
+        // Without its configuration nobody can decode it.
+        assert!(!read("a=rtpmap:97 mpeg4-generic/16000/1\n").is_supported());
+        assert!(read("a=rtpmap:97 opus/48000/2\n").is_supported());
+        let unknown = read("a=rtpmap:97 G726-32/8000\n");
+        assert_eq!((unknown.codec, unknown.is_supported()), (None, false));
+        // The motion pictures nobody unpacks yet.
+        let text = "v=0\nm=video 0 RTP/AVP 26\n";
+        assert!(!parse(text).unwrap().tracks[0].is_supported());
     }
 
     #[test]

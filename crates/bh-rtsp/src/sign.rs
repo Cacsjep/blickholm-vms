@@ -1,8 +1,7 @@
 //! Signing in: digest before basic, and a wrong password is sent only once.
 
 use bh_driver::{DigestSession, Fault, Login, SignIn, offers};
-
-use crate::base64;
+use bh_rtp::base64;
 
 const LEFT_OUT: &str = "(left out, because it holds the login)";
 

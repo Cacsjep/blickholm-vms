@@ -7,10 +7,12 @@
 //! them all. A feature that stores something gets the handle [`database::Database`] and asks it
 //! for the connection anew for every request, because the database can be exchanged while the
 //! service runs. What a user can do is an action of `bh-action`: a constant beside its handler in
-//! the module of its feature, and `catalogue` names those modules.
+//! the module of its feature, and `catalogue` names those modules. Devices, rules and storages are
+//! in `bh-devices`.
 
 mod actions;
 pub mod database;
+mod media;
 mod page;
 mod password;
 pub mod registration;
@@ -21,10 +23,16 @@ pub mod system;
 mod testing;
 
 use bh_action::{Catalogue, CatalogueError};
+use bh_auth::SealKey;
+use bh_devices::{Config, Queue, with};
 use bh_node::{Node, Service};
 
 use database::Database;
 use registration::Registrations;
+
+/// The key for the passwords of devices, beside the data of the service: only the service and
+/// administrators may read that folder.
+const KEY_FILE: &str = "devices.key";
 
 /// The features of the management server, for [`bh_node::run`].
 pub fn features(node: &Node) -> Service {
@@ -35,15 +43,20 @@ pub fn features(node: &Node) -> Service {
 pub fn features_with(node: &Node, limits: session::Limits) -> Service {
     let mut service = Service::new();
     let database = database::add(node, &mut service);
-    let registrations = registration::add(node, &database, &mut service);
+    let (changes, config) = devices(node, &database, &mut service);
+    let registrations = registration::add(&database, &changes, &mut service);
     let sessions = session::add(node, &database, limits, &mut service);
     setup::add(node, &database, &sessions, &mut service);
-    let catalogue = catalogue(node, &database, &registrations).unwrap_or_else(|mistake| {
+    service.work("forget", bh_devices::daily(config.clone()));
+    bh_devices::add_routes(&config, service.routes());
+    media::add(node, &config, &sessions, &mut service);
+    let catalogue = catalogue(node, &config, &registrations);
+    let catalogue = catalogue.unwrap_or_else(|mistake| {
         // A test builds the same catalogue, so this never leaves our house.
         bh_log::error!("{mistake} No action can be used.");
         Catalogue::new()
     });
-    actions::add(node, &database, catalogue, &mut service);
+    actions::add(node, &config, catalogue, &mut service);
     page::add(node, &mut service);
     service
 }
@@ -51,29 +64,35 @@ pub fn features_with(node: &Node, limits: session::Limits) -> Service {
 /// Everything a user can do, whoever asks for it: the page, or later a program.
 fn catalogue(
     node: &Node,
-    database: &Database,
+    config: &Config,
     registrations: &Registrations,
 ) -> Result<Catalogue, CatalogueError> {
     let mut catalogue = Catalogue::new();
     registrations.register(&mut catalogue)?;
-    system::register(node, database, &mut catalogue)?;
+    system::register(node, config, &mut catalogue)?;
+    bh_devices::add_actions(config, &mut catalogue)?;
+    media::register(node, config, &mut catalogue)?;
     Ok(catalogue)
 }
 
-/// Makes the handler of a route or an action of an `async fn(State, Request)` or
-/// `async fn(State, Order<...>)`.
-fn with<S, A, H, Fut>(
-    state: &S,
-    handler: H,
-) -> impl Fn(A) -> Fut + Send + Sync + 'static + use<S, A, H, Fut>
-where
-    S: Clone + Send + Sync + 'static,
-    A: 'static,
-    H: Fn(S, A) -> Fut + Send + Sync + 'static,
-    Fut: Future + Send + 'static,
-{
-    let state = state.clone();
-    move |asked| handler(state.clone(), asked)
+/// The queue of all changes, and what the features of `bh-devices` need of this service.
+fn devices(node: &Node, database: &Database, service: &mut Service) -> (Queue, Config) {
+    let stop = node.stop().clone();
+    let (changes, work) = bh_devices::queue(async move { stop.wait().await });
+    service.work("changes", work);
+    let key = SealKey::load_or_create(&node.places().data_folder.join(KEY_FILE));
+    let (database, stop) = (database.clone(), node.stop().clone());
+    let config = Config::new(
+        move || database.current(),
+        &changes,
+        key,
+        registration::admit,
+        move || {
+            let stop = stop.clone();
+            Box::pin(async move { stop.wait().await })
+        },
+    );
+    (changes, config)
 }
 
 #[cfg(test)]
@@ -109,6 +128,9 @@ mod tests {
             (Get, "/local/setup", Local),
             (Get, "/api/setup", Open),
             (Post, "/api/setup", Open),
+            (Get, "/api/server/config", Peer),
+            (Post, "/api/server/report", Peer),
+            (Get, "/api/media/session", User),
             (Get, "/api/actions", User),
             (Post, "/api/do/{name}", User),
         ]
@@ -130,6 +152,12 @@ mod tests {
             .map(|route| route.path)
             .collect();
         found.sort_unstable();
-        assert_eq!(found, ["/api/actions", "/api/do/{name}", "/api/session"]);
+        let expected = [
+            "/api/actions",
+            "/api/do/{name}",
+            "/api/media/session",
+            "/api/session",
+        ];
+        assert_eq!(found, expected);
     }
 }

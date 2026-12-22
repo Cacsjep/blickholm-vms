@@ -1,6 +1,7 @@
 //! `day.idx`: what a folder of one day holds, so that a start does not open every file. Records of
 //! 48 bytes, big-endian: kind, reason, number, days, flags, four numbers of 8 bytes and the first
-//! 8 bytes of a SHA-256. A segment's gaps stand before it. It can be made again from the files: a
+//! 8 bytes of a SHA-256. A segment's gaps and
+//! the times with motion stand before it. It can be made again from the files: a
 //! file without a record is looked at and gets one, a record without its file is passed over.
 
 use std::fs::{File, OpenOptions};
@@ -10,6 +11,7 @@ use std::path::Path;
 use bh_media::UtcMicros;
 use bh_mp4::GapReason;
 
+use crate::motion::Motion;
 use crate::place::Place;
 use crate::segment::{Gap, MAX_GAPS, Segment, sha256};
 
@@ -21,6 +23,7 @@ const BODY: usize = 40;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const SEGMENT: u8 = 1;
 const GAP: u8 = 2;
+const MOTION: u8 = 3;
 const STORAGE_DAYS: u16 = 1;
 
 struct Record {
@@ -77,7 +80,7 @@ fn time(number: u64) -> Option<UtcMicros> {
 }
 
 /// Adds a segment. The caller sees to it that nobody else writes to the folder's file.
-pub(crate) fn append(folder: &Path, segment: &Segment) -> io::Result<()> {
+pub(crate) fn append(folder: &Path, segment: &Segment, motion: &[Motion]) -> io::Result<()> {
     let start = number(segment.place.start);
     let mut bytes = Vec::new();
     for gap in &segment.gaps {
@@ -88,6 +91,22 @@ pub(crate) fn append(folder: &Path, segment: &Segment) -> io::Result<()> {
             days: 0,
             flags: 0,
             numbers: [start, number(gap.from), number(gap.to), 0],
+        }
+        .put(&mut bytes);
+    }
+    for span in motion {
+        Record {
+            kind: MOTION,
+            reason: None,
+            number: segment.place.number,
+            days: 0,
+            flags: 0,
+            numbers: [
+                start,
+                number(span.from),
+                number(span.to),
+                u64::from(span.level),
+            ],
         }
         .put(&mut bytes);
     }
@@ -117,22 +136,40 @@ pub(crate) fn append(folder: &Path, segment: &Segment) -> io::Result<()> {
     file.write_all(&bytes)
 }
 
-/// The segments of a day; none when the file is missing.
-pub(crate) fn read(folder: &Path) -> io::Result<Vec<Segment>> {
+fn records(folder: &Path) -> io::Result<Vec<Record>> {
     let mut bytes = Vec::new();
     match File::open(folder.join(FILE)) {
         Ok(file) => file.take(MAX_BYTES).read_to_end(&mut bytes)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
+    let whole = bytes.as_chunks::<RECORD>().0;
+    Ok(whole.iter().filter_map(Record::read).collect())
+}
+
+/// The times with motion in the segments of a day, each with the place of its segment.
+pub(crate) fn motion(folder: &Path) -> io::Result<Vec<(Place, Motion)>> {
+    let found = records(folder)?.into_iter().filter_map(|record| {
+        let [start, from, to, level] = record.numbers;
+        let place = Place {
+            start: time(start)?,
+            number: record.number,
+        };
+        let motion = Motion {
+            from: time(from)?,
+            to: time(to)?,
+            level: u8::try_from(level).ok()?,
+        };
+        (record.kind == MOTION).then_some((place, motion))
+    });
+    Ok(found.collect())
+}
+
+/// The segments of a day; none when the file is missing.
+pub(crate) fn read(folder: &Path) -> io::Result<Vec<Segment>> {
     let mut segments = Vec::new();
     let mut gaps: Vec<(u64, u16, Gap)> = Vec::new();
-    for record in bytes
-        .as_chunks::<RECORD>()
-        .0
-        .iter()
-        .filter_map(Record::read)
-    {
+    for record in records(folder)? {
         let [start, a, b, c] = record.numbers;
         match (record.kind, time(start), time(a)) {
             (GAP, Some(_), Some(from)) => {
@@ -200,7 +237,7 @@ mod tests {
         assert!(read(folder.path()).unwrap().is_empty());
         let given = [segment(0, 0), segment(1, 3), segment(2, 1)];
         for segment in &given {
-            append(folder.path(), segment).unwrap();
+            append(folder.path(), segment, &[]).unwrap();
         }
         assert_eq!(read(folder.path()).unwrap(), given);
     }
@@ -209,13 +246,13 @@ mod tests {
     fn a_cut_or_changed_record_costs_only_itself() {
         let folder = Folder::new();
         let path = folder.path().join(FILE);
-        append(folder.path(), &segment(0, 0)).unwrap();
-        append(folder.path(), &segment(1, 0)).unwrap();
+        append(folder.path(), &segment(0, 0), &[]).unwrap();
+        append(folder.path(), &segment(1, 0), &[]).unwrap();
         let mut bytes = std::fs::read(&path).unwrap();
         bytes[20] ^= 1;
         bytes.truncate(RECORD + 30);
         std::fs::write(&path, bytes).unwrap();
-        append(folder.path(), &segment(2, 0)).unwrap();
+        append(folder.path(), &segment(2, 0), &[]).unwrap();
         assert_eq!(read(folder.path()).unwrap(), [segment(2, 0)]);
         std::fs::write(&path, [0xff; 1_000]).unwrap();
         assert!(read(folder.path()).unwrap().is_empty());

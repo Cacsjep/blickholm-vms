@@ -1,20 +1,25 @@
 //! The task that owns a session: it alone reads and writes the connection, keeps the session
-//! alive, and ends with the one who holds it.
+//! alive (`alive`), and ends with the one who holds it.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use bh_driver::{DriverError, Fault, Step, Transport};
+use bh_driver::{DriverError, Fault, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until};
 
+use super::alive::Waiting;
 use super::delivery::Delivery;
-use super::link::{Link, Trouble};
+use super::link::{Link, Trouble, UDP_LIMIT};
 use super::{Shared, Started};
 use crate::connection::seconds;
-use crate::message::{Incoming, Message, Start};
+use crate::message::Incoming;
 use crate::rtcp;
+use crate::udp::Udp;
+
+/// How often the camera hears over UDP how well its stream arrives.
+const REPORT_EVERY: Duration = Duration::from_secs(5);
 
 pub(super) type Reply<T> = oneshot::Sender<Result<T, DriverError>>;
 
@@ -28,42 +33,46 @@ pub(super) enum Command {
 }
 
 /// A start whose first frame has not come yet.
-struct Starting {
+pub(super) struct Starting {
     reply: Reply<Started>,
     began: Instant,
     limit: Duration,
     asked_for_key_frame: bool,
 }
 
-enum State {
+pub(super) enum State {
     Ready,
     Playing(Option<Starting>),
-}
-
-/// A sign of life the camera has not answered yet.
-struct Waiting {
-    cseq: u32,
-    since: Instant,
-    /// How often it went out signed.
-    signed: u32,
 }
 
 enum Event {
     Command(Command),
     Incoming(Result<Incoming, Fault>),
+    Datagram(Vec<u8>),
     Time,
 }
 
+/// The next packet over UDP; never one while the stream comes another way.
+async fn datagram(udp: &mut Option<Udp>) -> Vec<u8> {
+    match udp {
+        Some(udp) => udp.receive().await,
+        None => std::future::pending().await,
+    }
+}
+
 pub(super) struct Actor {
-    link: Link,
-    delivery: Delivery,
+    pub link: Link,
+    pub delivery: Delivery,
     inbox: mpsc::Receiver<Command>,
-    shared: Arc<Shared>,
-    state: State,
+    pub shared: Arc<Shared>,
+    pub state: State,
     /// Since when the session is ready, or was started.
     since: Instant,
     alive_at: Instant,
-    waiting: Option<Waiting>,
+    pub waiting: Option<Waiting>,
+    /// Set from a start over UDP to its first packet: when none came until then, none will.
+    udp_until: Option<Instant>,
+    report_at: Option<Instant>,
     last_start: Option<Duration>,
 }
 
@@ -84,6 +93,8 @@ impl Actor {
             state: State::Ready,
             since: now,
             waiting: None,
+            udp_until: None,
+            report_at: None,
             last_start: None,
         }
     }
@@ -114,6 +125,7 @@ impl Actor {
                     None => return Ok(()),
                 },
                 incoming = self.link.connection.receive() => Event::Incoming(incoming),
+                packet = datagram(&mut self.link.udp) => Event::Datagram(packet),
                 () = sleep_until(wake) => Event::Time,
             };
             match event {
@@ -128,6 +140,13 @@ impl Actor {
                     }
                     Incoming::Message(message) => self.message(&message).await?,
                 },
+                Event::Datagram(packet) => {
+                    if let State::Playing(_) = self.state {
+                        self.udp_until = None;
+                        self.delivery.datagram(packet);
+                        self.follow_start().await?;
+                    }
+                }
                 Event::Time => self.time().await?,
             }
         }
@@ -172,20 +191,57 @@ impl Actor {
         }));
         self.since = began;
         if was_ready {
-            let delivery = &mut self.delivery;
-            let mut packets = |channel: u8, bytes: &[u8]| delivery.packet(channel, bytes);
-            match self.link.play(&mut packets).await {
-                Ok(()) => {}
-                Err(Trouble::Over(fault)) => return Err(fault),
-                Err(Trouble::Refused(fault)) => {
-                    self.fail_start(fault);
-                    self.state = State::Ready;
-                    self.since = Instant::now();
-                    return Ok(());
-                }
-            }
+            self.play().await?;
+        }
+        if self.link.udp.is_some()
+            && let State::Playing(_) = self.state
+        {
+            let now = Instant::now();
+            // Half of the time is left for TCP.
+            self.udp_until = Some(now + UDP_LIMIT.min(limit / 2));
+            self.report_at = Some(now + REPORT_EVERY);
         }
         self.follow_start().await
+    }
+
+    async fn play(&mut self) -> Result<(), Fault> {
+        let delivery = &mut self.delivery;
+        let mut packets = |channel: u8, bytes: &[u8]| delivery.packet(channel, bytes);
+        match self.link.play(&mut packets).await {
+            Ok(()) => Ok(()),
+            Err(Trouble::Over(fault)) => Err(fault),
+            // Nobody waits any more, so the refusal is told as the end.
+            Err(Trouble::Refused(fault)) if matches!(self.state, State::Playing(None)) => {
+                Err(fault)
+            }
+            Err(Trouble::Refused(fault)) => {
+                self.fail_start(fault);
+                self.state = State::Ready;
+                self.since = Instant::now();
+                self.udp_until = None;
+                self.report_at = None;
+                Ok(())
+            }
+        }
+    }
+
+    /// Nothing came over UDP: the same start goes on over TCP.
+    async fn leave_udp(&mut self) -> Result<(), Fault> {
+        self.udp_until = None;
+        self.report_at = None;
+        self.waiting = None;
+        self.link.leave_udp().await?;
+        self.publish();
+        self.delivery.restart(self.link.channels.0);
+        self.play().await?;
+        self.follow_start().await
+    }
+
+    /// What the link learned, for the one who holds the session.
+    fn publish(&self) {
+        let shared = &self.shared;
+        shared.pausable.store(self.link.pausable, Ordering::Relaxed);
+        *shared.in_use() = self.link.in_use.clone();
     }
 
     fn fail_start(&mut self, fault: Fault) {
@@ -234,10 +290,10 @@ impl Actor {
     async fn rest(&mut self) -> Result<(), Fault> {
         self.state = State::Ready;
         self.waiting = None;
+        self.udp_until = None;
+        self.report_at = None;
         let rested = self.link.rest().await;
-        self.shared
-            .pausable
-            .store(self.link.pausable, Ordering::Relaxed);
+        self.publish();
         self.since = Instant::now();
         self.alive_at = self.since + self.link.alive;
         rested
@@ -247,9 +303,7 @@ impl Actor {
         let Some(source) = self.delivery.source else {
             return Ok(());
         };
-        let packet = rtcp::picture_loss(source);
-        let channel = self.link.channels.1;
-        self.link.connection.send_packet(channel, &packet).await
+        self.link.send_report(&rtcp::picture_loss(source)).await
     }
 
     /// When something is due next, if nothing happens before.
@@ -261,9 +315,17 @@ impl Actor {
                 .as_ref()
                 .map(|waiting| waiting.since + limits.answer),
             State::Playing(Some(starting)) => Some(starting.began + starting.limit),
+            State::Playing(None) if self.delivery.may_be_silent() => None,
             State::Playing(None) => Some(self.last_packet() + limits.silence),
         };
-        due.map_or(self.alive_at, |due| due.min(self.alive_at))
+        let missing = match self.state {
+            State::Ready => None,
+            State::Playing(_) => self.delivery.due(),
+        };
+        [due, missing, self.udp_until, self.report_at]
+            .into_iter()
+            .flatten()
+            .fold(self.alive_at, Instant::min)
     }
 
     fn last_packet(&self) -> Instant {
@@ -273,6 +335,15 @@ impl Actor {
     async fn time(&mut self) -> Result<(), Fault> {
         let now = Instant::now();
         let limits = self.shared.target.limits;
+        if self.udp_until.is_some_and(|until| now >= until) {
+            return self.leave_udp().await;
+        }
+        if self.delivery.due().is_some_and(|due| now >= due)
+            && let State::Playing(_) = self.state
+        {
+            self.delivery.settle();
+            self.follow_start().await?;
+        }
         match &self.state {
             State::Ready => {
                 if let Some(waiting) = &self.waiting
@@ -292,7 +363,8 @@ impl Actor {
                 }
             }
             State::Playing(None) => {
-                if now >= self.last_packet() + limits.silence {
+                let speaks = !self.delivery.may_be_silent();
+                if speaks && now >= self.last_packet() + limits.silence {
                     return Err(Fault::StreamStopped {
                         stream: self.shared.target.stream.clone(),
                         seconds: seconds(limits.silence),
@@ -300,6 +372,10 @@ impl Actor {
                     });
                 }
             }
+        }
+        if self.report_at.is_some_and(|at| now >= at) {
+            self.report_at = Some(now + REPORT_EVERY);
+            self.report().await?;
         }
         if now >= self.alive_at {
             self.stay_alive(0).await?;
@@ -320,67 +396,9 @@ impl Actor {
         } else {
             Fault::TimeoutFirstFrame {
                 stream,
-                transport: Transport::Tcp,
+                transport: self.link.in_use.transport.named(),
                 seconds,
             }
-        }
-    }
-
-    /// Tells the camera that we are still here. While the stream runs, a receiver report goes
-    /// along, because some cameras wait for that instead.
-    async fn stay_alive(&mut self, signed: u32) -> Result<(), Fault> {
-        let cseq = self.link.stay_alive().await?;
-        // The time counts from the first one that was not answered.
-        let since = self
-            .waiting
-            .as_ref()
-            .map_or_else(Instant::now, |waiting| waiting.since);
-        self.waiting = Some(Waiting {
-            cseq,
-            since,
-            signed,
-        });
-        if let State::Playing(_) = self.state
-            && let Some(source) = self.delivery.source
-        {
-            let channel = self.link.channels.1;
-            let report = rtcp::report(source);
-            self.link.connection.send_packet(channel, &report).await?;
-        }
-        Ok(())
-    }
-
-    async fn message(&mut self, message: &Message) -> Result<(), Fault> {
-        if let Start::Question { method } = &message.start {
-            self.link.connection.reply(method, message.cseq()).await?;
-            if method == "TEARDOWN" {
-                return Err(self.link_ended("it closed the session"));
-            }
-            return Ok(());
-        }
-        let answers = |waiting: &mut Waiting| message.cseq().is_none_or(|c| c == waiting.cseq);
-        let Some(mut waiting) = self.waiting.take_if(answers) else {
-            return Ok(());
-        };
-        let connection = &mut self.link.connection;
-        if connection.is_to_be_repeated(message, &mut waiting.signed)? {
-            return self.stay_alive(waiting.signed).await;
-        }
-        match message.status() {
-            454 => Err(self.link_ended("it no longer knows the session")),
-            status if status >= 400 && self.link.get_parameter => {
-                self.link.get_parameter = false;
-                self.stay_alive(0).await
-            }
-            // Any other answer is a sign of life, too.
-            _ => Ok(()),
-        }
-    }
-
-    fn link_ended(&self, reason: &str) -> Fault {
-        Fault::StreamEnded {
-            stream: self.shared.target.stream.clone(),
-            reason: Some(reason.to_owned()),
         }
     }
 

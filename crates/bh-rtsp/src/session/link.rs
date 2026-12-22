@@ -8,7 +8,10 @@ use tokio::time::timeout;
 
 use crate::connection::{Connection, Packets, Question, transport_refused};
 use crate::message::Message;
+use crate::rtcp;
 use crate::target::Target;
+use crate::transport::{InUse, Transport};
+use crate::udp::Udp;
 
 /// What RFC 2326 says when the camera names no time.
 const USUAL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -16,6 +19,9 @@ const SHORTEST_ALIVE: Duration = Duration::from_millis(500);
 const LONGEST_ALIVE: Duration = Duration::from_secs(30);
 /// Nobody waits longer for a goodbye.
 const GOODBYE: Duration = Duration::from_secs(2);
+/// After PLAY the first packet comes within some milliseconds. Without any for so long, none
+/// will come over UDP.
+pub(crate) const UDP_LIMIT: Duration = Duration::from_millis(1_500);
 
 /// Why a request did not do what it should.
 pub(crate) enum Trouble {
@@ -47,6 +53,9 @@ pub(crate) struct Link {
     session: String,
     /// The channels of the connection for the stream and for what belongs to it (RTCP).
     pub channels: (u8, u8),
+    /// While the stream comes over UDP.
+    pub udp: Option<Udp>,
+    pub in_use: InUse,
     /// How often the camera has to hear from us.
     pub alive: Duration,
     pub pausable: bool,
@@ -65,6 +74,10 @@ impl Link {
         known: &[String],
     ) -> Result<Self, Trouble> {
         let knows = |method: &str| known.iter().any(|name| name == method);
+        let in_use = InUse {
+            transport: target.transport,
+            changed: None,
+        };
         let mut link = Self {
             connection,
             target,
@@ -72,6 +85,8 @@ impl Link {
             aggregate,
             session: String::new(),
             channels: (0, 1),
+            udp: None,
+            in_use,
             alive: USUAL_TIMEOUT / 2,
             pausable: known.is_empty() || knows("PAUSE"),
             get_parameter: knows("GET_PARAMETER"),
@@ -82,12 +97,12 @@ impl Link {
     }
 
     async fn set_up_track(&mut self) -> Result<(), Trouble> {
-        let question = Question {
-            method: "SETUP",
-            uri: &self.track,
-            headers: &[("Transport", "RTP/AVP/TCP;unicast;interleaved=0-1")],
-        };
-        let answer = self.connection.ask(&question, &mut |_, _| {}).await?;
+        if self.in_use.transport == Transport::Udp && self.set_up_udp().await? {
+            return Ok(());
+        }
+        let answer = self
+            .ask_set_up("RTP/AVP/TCP;unicast;interleaved=0-1")
+            .await?;
         if !answer.is_success() {
             return Err(self.trouble(&answer, "SETUP"));
         }
@@ -95,6 +110,66 @@ impl Link {
             None => (0, 1),
             Some(transport) => channels(transport).ok_or_else(transport_refused)?,
         };
+        self.accept(&answer)
+    }
+
+    /// `false`: not over UDP, but TCP is worth a try. `in_use` then says why.
+    async fn set_up_udp(&mut self) -> Result<bool, Trouble> {
+        // The ports of the time before are free again.
+        self.udp = None;
+        let opened = match self.connection.addresses() {
+            Some((own, camera)) => Udp::open(own, camera)
+                .await
+                .map_err(|error| error.to_string()),
+            None => Err("the addresses of the connection are not known".to_owned()),
+        };
+        let mut udp = match opened {
+            Ok(udp) => udp,
+            Err(error) => {
+                self.use_tcp(Fault::Internal {
+                    r#where: format!("two UDP ports for a stream: {error}"),
+                });
+                return Ok(false);
+            }
+        };
+        let (first, second) = udp.ports;
+        let transport = format!("RTP/AVP;unicast;client_port={first}-{second}");
+        let answer = self.ask_set_up(&transport).await?;
+        let refused = || Fault::StreamTransportRefused {
+            asked: bh_driver::Transport::Udp,
+            offered: vec![bh_driver::Transport::Tcp],
+        };
+        if answer.status() == 461 {
+            self.use_tcp(refused());
+            return Ok(false);
+        }
+        if !answer.is_success() {
+            return Err(self.trouble(&answer, "SETUP"));
+        }
+        let transport = answer.header("Transport").unwrap_or_default();
+        if let Some(channels) = channels(transport) {
+            // It was asked for UDP and sends over TCP all the same.
+            self.channels = channels;
+            self.use_tcp(refused());
+        } else {
+            udp.send_to(ports(transport));
+            self.udp = Some(udp);
+        }
+        self.accept(&answer)?;
+        Ok(true)
+    }
+
+    async fn ask_set_up(&mut self, transport: &str) -> Result<Message, Fault> {
+        let question = Question {
+            method: "SETUP",
+            uri: &self.track,
+            headers: &[("Transport", transport)],
+        };
+        self.connection.ask(&question, &mut |_, _| {}).await
+    }
+
+    /// Notes the session the camera made.
+    fn accept(&mut self, answer: &Message) -> Result<(), Trouble> {
         let (session, lasts) = session(answer.header("Session").unwrap_or_default());
         if session.is_empty() {
             return Err(Trouble::Over(Fault::AnswerNotUnderstood {
@@ -108,12 +183,50 @@ impl Link {
         Ok(())
     }
 
+    fn use_tcp(&mut self, why: Fault) {
+        bh_log::info!(
+            "{}: TCP is used instead of UDP ({}).",
+            self.target.at.address,
+            why.code()
+        );
+        self.udp = None;
+        self.in_use = InUse {
+            transport: Transport::Tcp,
+            changed: Some(why),
+        };
+    }
+
+    /// No packet came over UDP: the same stream over TCP, set up and not started.
+    pub async fn leave_udp(&mut self) -> Result<(), Fault> {
+        if let Some(udp) = &self.udp {
+            let why = udp.blocked();
+            self.use_tcp(why);
+        }
+        self.set_up_anew().await
+    }
+
+    async fn set_up_anew(&mut self) -> Result<(), Fault> {
+        if self.tear_down().await && self.set_up_track().await.is_ok() {
+            return Ok(());
+        }
+        self.connection.reopen().await?;
+        self.set_up_track().await.map_err(Trouble::into_fault)
+    }
+
     /// Starts and pauses the stream once, see `Described::prepare`.
     pub async fn rehearse(&mut self) -> Result<(), Trouble> {
         if !self.pausable {
             return Ok(());
         }
         self.play(&mut |_, _| {}).await?;
+        let blocked = match &mut self.udp {
+            Some(udp) => timeout(UDP_LIMIT, udp.receive()).await.is_err(),
+            None => false,
+        };
+        if blocked {
+            self.leave_udp().await?;
+            self.play(&mut |_, _| {}).await?;
+        }
         self.rest().await?;
         Ok(())
     }
@@ -125,6 +238,10 @@ impl Link {
         } else {
             &[("Range", "npt=0.000-")]
         };
+        if let Some(udp) = &mut self.udp {
+            // The number of the stream is not known yet, and ours only has to be another one.
+            udp.begin(&rtcp::report(0, None)).await;
+        }
         let answer = self.ask("PLAY", from, packets).await?;
         if !answer.is_success() {
             return Err(self.trouble(&answer, "PLAY"));
@@ -152,11 +269,16 @@ impl Link {
             }
             self.pausable = false;
         }
-        if self.tear_down().await && self.set_up_track().await.is_ok() {
+        self.set_up_anew().await
+    }
+
+    /// A packet about the stream, to where the camera takes them.
+    pub async fn send_report(&mut self, packet: &[u8]) -> Result<(), Fault> {
+        if let Some(udp) = &self.udp {
+            udp.report(packet).await;
             return Ok(());
         }
-        self.connection.reopen().await?;
-        self.set_up_track().await.map_err(Trouble::into_fault)
+        self.connection.send_packet(self.channels.1, packet).await
     }
 
     /// Whether the camera took it.
@@ -229,6 +351,16 @@ fn channels(transport: &str) -> Option<(u8, u8)> {
     }
 }
 
+/// The ports in a `Transport` header the camera sends from and listens at.
+fn ports(transport: &str) -> Option<(u16, u16)> {
+    let mut parts = transport.split(';').filter_map(|part| part.split_once('='));
+    let (_, value) = parts.find(|(name, _)| name.trim().eq_ignore_ascii_case("server_port"))?;
+    let (first, second) = value.split_once('-').unwrap_or((value, ""));
+    let first: u16 = first.trim().parse().ok().filter(|port| *port > 0)?;
+    let second = second.trim().parse().ok().or(first.checked_add(1))?;
+    Some((first, second))
+}
+
 /// The name of the session and how long it lasts without a sign of life.
 fn session(header: &str) -> (&str, Duration) {
     let mut parts = header.split(';').map(str::trim);
@@ -259,6 +391,23 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(channels(header), expected, "{header}");
+        }
+    }
+
+    #[test]
+    fn ports_are_those_the_camera_names() {
+        for (header, expected) in [
+            (
+                "RTP/AVP;unicast;server_port=5000-5001",
+                Some((5_000, 5_001)),
+            ),
+            ("RTP/AVP; Server_Port=5000;ssrc=1", Some((5_000, 5_001))),
+            ("RTP/AVP;client_port=5000-5001", None),
+            ("RTP/AVP;server_port=0-1", None),
+            ("RTP/AVP;server_port=65535", None),
+            ("RTP/AVP;server_port=70000-70001", None),
+        ] {
+            assert_eq!(ports(header), expected, "{header}");
         }
     }
 

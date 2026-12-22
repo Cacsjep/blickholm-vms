@@ -41,7 +41,7 @@ impl Failure {
 
     /// The device answered, only not what was wished for. So it is there, and another way may
     /// work.
-    pub(crate) fn is_answer(&self) -> bool {
+    pub fn is_answer(&self) -> bool {
         self.soap.is_some()
             || matches!(
                 self.fault,
@@ -58,7 +58,7 @@ impl Failure {
     }
 
     /// In a few words, for a sentence that gives the reason of something else.
-    pub(crate) fn reason(&self) -> String {
+    pub fn reason(&self) -> String {
         match (&self.fault, &self.soap) {
             (Fault::AuthRightMissing { right, .. }, _) => format!(
                 "the user needs the right {}",

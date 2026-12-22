@@ -1,19 +1,32 @@
 // The system as the server showed it last. One place asks; the tree and the open view are told.
 import { read } from './act.js';
+import { each, Things } from './things.js';
 
 const EVERY = 5_000;
 const LIMIT = 10_000;
 
 /**
  * `state.system`: the last answer of `system.show`; `state.failure`: why there was none just
- * now; `state.at`: when the last one came, in milliseconds.
+ * now; `state.at`: when the last one came, in milliseconds; `state.things`: the devices and
+ * cameras that were read so far. `state.system.cameras` are those cameras as a plain list.
  */
 export class Store extends EventTarget {
-  state = { system: null, failure: null, at: null };
+  things = new Things(() => this.#putCameras());
+  state = { system: null, failure: null, at: null, things: this.things };
+  /** The cameras that are read before anything is shown. */
+  #first;
+  /** What `system.show` itself says of cameras. */
+  #given = [];
   #asking = null;
   #timer = null;
   #changes = 0;
   #stopped = false;
+
+  /** `cameras`: the ids of those that the page needs from the start. */
+  constructor(cameras = []) {
+    super();
+    this.#first = cameras;
+  }
 
   start() {
     document.addEventListener('visibilitychange', this.#wake);
@@ -45,6 +58,7 @@ export class Store extends EventTarget {
 
   async #round() {
     await this.refresh();
+    if (!this.#stopped) await this.things.round();
     clearTimeout(this.#timer);
     if (!document.hidden && !this.#stopped) this.#timer = setTimeout(() => this.#round(), EVERY);
   }
@@ -56,13 +70,38 @@ export class Store extends EventTarget {
       // An answer from before a change would show the old state for a moment, so it is asked again.
       before = this.#changes;
       try {
-        next = { system: await read('system.show', { limit: LIMIT }), failure: null, at: Date.now() };
+        next = { ...this.state, system: await read('system.show', { limit: LIMIT }), failure: null, at: Date.now() };
+        await this.#readFirst(next.system);
       } catch (failure) {
         next = { ...this.state, failure };
       }
     } while (before !== this.#changes && !this.#stopped);
     if (this.#stopped) return;
+    if (next.system !== this.state.system) {
+      this.#given = next.system.cameras ?? [];
+      next.system = this.#withCameras(next.system);
+    }
     this.state = next;
+    this.#tell();
+  }
+
+  /** What the viewing area shows has to be known when it is drawn. A camera that cannot be read is left out. */
+  async #readFirst({ cameras = [] }) {
+    const missing = this.#first.filter((id) => !cameras.some((camera) => camera.id === id));
+    this.#first = [];
+    await each(missing, (id) => this.things.learn(id).catch(() => {}));
+  }
+
+  #withCameras(system) {
+    const known = this.things.cameras();
+    const ids = new Set(known.map(({ id }) => id));
+    return { ...system, cameras: [...known, ...this.#given.filter(({ id }) => !ids.has(id))] };
+  }
+
+  #putCameras() {
+    const { system } = this.state;
+    if (!system || this.#stopped) return;
+    this.state = { ...this.state, system: this.#withCameras(system) };
     this.#tell();
   }
 

@@ -3,19 +3,21 @@
 //! `bh-model`.
 
 mod actions;
-mod queue;
 mod rules;
 mod steps;
 
+use bh_action::Later;
+use bh_db::Db;
+use bh_devices::Queue;
 use bh_http::{Access, Method, Request, Response};
 use bh_model::fingerprint::Fingerprint;
 use bh_model::registration::RegistrationRequest;
-use bh_node::{Node, Service};
+use bh_model::server::Server;
+use bh_node::Service;
 
 use crate::database::Database;
 use crate::session;
 use crate::with;
-use queue::Queue;
 
 pub use steps::{Asked, Change, accept, accepted, ask, decide, remove};
 
@@ -30,14 +32,10 @@ pub struct Registrations {
     changes: Queue,
 }
 
-pub fn add(node: &Node, database: &Database, service: &mut Service) -> Registrations {
-    let (changes, jobs) = queue::new();
-    let stop = node.stop().clone();
-    let work = queue::work(jobs, async move { stop.wait().await });
-    service.work("registrations", work);
+pub(crate) fn add(database: &Database, changes: &Queue, service: &mut Service) -> Registrations {
     let this = Registrations {
         database: database.clone(),
-        changes,
+        changes: changes.clone(),
     };
     service
         .routes()
@@ -107,6 +105,11 @@ async fn show_accepted(this: Registrations, request: Request) -> Result<Response
     Ok(Response::json(&server))
 }
 
+/// [`accepted`] for the caller of a request.
+pub(crate) fn admit<'a>(db: &'a Db, request: &'a Request) -> Later<'a, Result<Server, Response>> {
+    Box::pin(async move { accepted(db, &shown(request)?).await })
+}
+
 /// The certificate the caller proved to own. What the body says about it does not count.
 fn shown(request: &Request) -> Result<Fingerprint, Response> {
     // The router lets nobody without one into a `Peer` route.
@@ -121,7 +124,6 @@ fn shown(request: &Request) -> Result<Fingerprint, Response> {
 
 #[cfg(test)]
 mod tests {
-    use bh_model::server::Server;
     use bh_model::service::{HostName, RecordingRole, ServiceKind};
     use bh_tls::Trust;
     use serde_json::{Value, json};

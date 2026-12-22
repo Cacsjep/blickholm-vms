@@ -30,6 +30,13 @@ pub(super) async fn set_up(running: &Running) -> Browser {
     browser
 }
 
+/// A new browser in which the first user is signed in.
+pub(super) async fn sign_in_again(running: &Running) -> Browser {
+    let mut browser = Browser::new(running);
+    assert_eq!(sign_in(&mut browser, NAME, PASSWORD).await.status, 200);
+    browser
+}
+
 async fn first_user(browser: &mut Browser, name: &str, password: &str) -> Answer {
     let body = json!({ "name": name, "password": password });
     browser.call("POST", "/api/setup", Some(&body)).await
@@ -180,17 +187,12 @@ async fn a_user_is_offered_only_what_they_may_do() {
         let running = start(settings.clone(), Limits::default()).await;
         let mut browser = set_up(&running).await;
         let answer = browser.call("GET", "/api/actions", None).await;
-        assert_eq!(
-            offered(&answer),
-            [
-                "server.accept",
-                "server.refuse",
-                "server.remove",
-                "system.show"
-            ]
-        );
+        // An administrator may do all there is, which a test of the catalogue names.
+        let names = offered(&answer);
+        let at = names.iter().position(|name| name == "server.accept");
+        assert!(names.contains(&"device.add".to_owned()));
         let all: Value = answer.json();
-        assert_eq!(all["actions"][0]["inputs"][0]["name"], "site");
+        assert_eq!(all["actions"][at.unwrap()]["inputs"][0]["name"], "site");
         let path = "/api/do/server.unknown";
         let answer = browser.call("POST", path, Some(&json!({}))).await;
         assert_eq!(answer.refusal(), refusal(404, "action.not_found"));

@@ -5,6 +5,8 @@
 // The exception for tests in clippy.toml does not reach the helpers of a file in tests/.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "postgres/devices.rs"]
+mod devices;
 #[path = "postgres/page.rs"]
 mod page;
 #[path = "../src/testing.rs"]

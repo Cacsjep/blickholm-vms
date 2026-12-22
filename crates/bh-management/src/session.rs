@@ -248,6 +248,19 @@ impl Sessions {
         }
     }
 
+    /// Whether the session of a connection that is still open has ended. As long as the database
+    /// is away nobody knows, and that ends nothing.
+    pub(crate) async fn is_over(&self, token: &str) -> bool {
+        if !is_token(token) {
+            return true;
+        }
+        let Ok(db) = self.database.state() else {
+            return false;
+        };
+        let found = db.session_user(&bh_auth::token_hash(token)).await;
+        matches!(found, Ok(None))
+    }
+
     /// The user, when name and password are right.
     async fn check(&self, db: &Db, name: &str, password: String) -> Result<Option<User>, Response> {
         // No user has a name that breaks the rule, and the database may choke on it.

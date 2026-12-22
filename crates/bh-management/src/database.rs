@@ -12,6 +12,7 @@ use bh_model::error::ApiError;
 use bh_node::{Activity, Health, Node, Service};
 use tokio::sync::watch;
 
+pub(crate) use bh_devices::query_error;
 pub use routes::{DatabaseChange, forget, set};
 
 /// The name of the health part and of the work.
@@ -80,6 +81,13 @@ impl Database {
         });
     }
 
+    /// The database with its generation, as the features know it.
+    pub(crate) fn current(&self) -> Result<(u64, Db), ApiError> {
+        let state = self.state.borrow();
+        let db = state.db.clone()?;
+        Ok((state.generation, db))
+    }
+
     fn generation(&self) -> u64 {
         self.state.borrow().generation
     }
@@ -136,15 +144,6 @@ pub(crate) fn query_failed(problem: &DbError) -> Response {
         _ => 503,
     };
     Response::from_error(status, query_error(problem))
-}
-
-/// Why a query failed, which is written to the log on the way.
-pub(crate) fn query_error(problem: &DbError) -> ApiError {
-    bh_log::warn!(
-        "A request failed in the database ({}): {problem}",
-        problem.code()
-    );
-    problem.api_error()
 }
 
 fn not_set() -> ApiError {

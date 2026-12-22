@@ -1,0 +1,26 @@
+[package]
+name = "bh-pipeline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-archive = { workspace = true }
+bh-driver = { workspace = true }
+bh-log = { workspace = true }
+bh-media = { workspace = true }
+bh-model = { workspace = true }
+# sync: queues and wake-ups; rt: a task for each stream; time: pauses and limits; macros: select!.
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
+
+[dev-dependencies]
+# The clock of the tests stands still until they move it.
+tokio = { workspace = true, features = ["test-util"] }

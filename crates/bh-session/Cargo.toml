@@ -1,0 +1,32 @@
+[package]
+name = "bh-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-archive = { workspace = true }
+bh-http = { workspace = true }
+bh-log = { workspace = true }
+bh-media = { workspace = true }
+bh-model = { workspace = true }
+bh-mp4 = { workspace = true }
+bh-service = { workspace = true }
+bh-ws = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# sync: orders and credit; rt: a task for each track, and work on the disk; time: pauses and
+# limits; macros: select! and the tests.
+tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
+
+[dev-dependencies]
+bh-node = { workspace = true }
+bh-tls = { workspace = true }

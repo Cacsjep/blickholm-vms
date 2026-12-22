@@ -55,6 +55,7 @@ fn read_one(node: Node<'_, '_>) -> Option<Encoder> {
         rate: control
             .and_then(|control| value::<f32>(control, "FrameRateLimit"))
             .map(|rate| rate / interval),
+        bitrate: control.and_then(|control| value(control, "BitrateLimit")),
         gop: own.and_then(|own| value(own, "GovLength")),
         dynamic_gop: None,
         max_gop: None,
@@ -62,7 +63,6 @@ fn read_one(node: Node<'_, '_>) -> Option<Encoder> {
             name: value(node, "Name").unwrap_or_default(),
             use_count: value(node, "UseCount").unwrap_or(0),
             quality: value(node, "Quality"),
-            bitrate: control.and_then(|control| value(control, "BitrateLimit")),
             constant_bitrate: None,
             level: own.and_then(|own| value(own, "H264Profile")),
             multicast: Multicast::read(node),
@@ -137,7 +137,7 @@ pub(crate) fn read_options(answer: Node<'_, '_>) -> Read<Vec<Options>> {
 pub(crate) fn set_encoder(encoder: &Encoder) -> Question {
     let rest = &encoder.rest;
     let mut control = String::new();
-    if let (Some(rate), Some(bitrate)) = (encoder.rate, rest.bitrate) {
+    if let (Some(rate), Some(bitrate)) = (encoder.rate, encoder.bitrate) {
         control = format!(
             "<tt:RateControl>{}{}{}</tt:RateControl>",
             element("tt:FrameRateLimit", rate.round()),

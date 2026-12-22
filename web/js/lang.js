@@ -148,11 +148,22 @@ export const number = (value) => new Intl.NumberFormat(locale()).format(value);
 
 const moment = (given) => new Date(typeof given === 'number' ? given * 1000 : given);
 
-/** `given` is seconds since 1970, or a UTC text such as `2026-12-22T14:03:07Z`. */
-export function date(given) {
-  return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium' }).format(moment(given));
+/** The formatters that were made: the timeline writes many times for each picture it draws. */
+const formatters = new Map();
+
+function written(given, options) {
+  const key = `${locale()} ${JSON.stringify(options)}`;
+  if (!formatters.has(key)) formatters.set(key, new Intl.DateTimeFormat(locale(), options));
+  return formatters.get(key).format(moment(given));
 }
 
-export function dateTime(given) {
-  return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(moment(given));
-}
+/** `given` is seconds since 1970, or a UTC text such as `2026-12-22T14:03:07Z`. */
+export const date = (given) => written(given, { dateStyle: 'medium' });
+
+export const dateTime = (given) => written(given, { dateStyle: 'medium', timeStyle: 'medium' });
+
+/** The time of the day, with seconds unless it is `short`. */
+export const time = (given, { short = false } = {}) => written(given, { timeStyle: short ? 'short' : 'medium' });
+
+/** The day without its year, for a scale. */
+export const day = (given) => written(given, { weekday: 'short', day: 'numeric', month: 'short' });

@@ -35,26 +35,33 @@ pub(crate) fn properties() -> Question {
     ask("GetEventProperties", "EventPortType", String::new())
 }
 
-/// The topics of ONVIF the device can report, as paths. Those of a maker are left out.
-pub(crate) fn read_properties(answer: Node<'_, '_>) -> Read<Vec<String>> {
+/// What the device can report, as paths without prefixes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Topics {
+    pub onvif: Vec<String>,
+    /// Also those of a maker.
+    pub all: Vec<String>,
+}
+
+pub(crate) fn read_properties(answer: Node<'_, '_>) -> Read<Topics> {
     let set = child(answer, TOPICS, "TopicSet").ok_or("it holds no topics")?;
-    Ok(set
-        .descendants()
-        .filter(|node| {
-            node.attribute((TOPICS, "topic"))
-                .is_some_and(|topic| matches!(topic.trim(), "true" | "1"))
-        })
-        .filter_map(|node| {
-            let mut parts: Vec<(Option<&str>, &str)> = node
-                .ancestors()
-                .take_while(|above| *above != set)
-                .map(|above| (above.tag_name().namespace(), above.tag_name().name()))
-                .collect();
-            parts.reverse();
-            onvif_path(&parts)
-        })
-        .take(MAX_TOPICS)
-        .collect())
+    let mut topics = Topics::default();
+    let named = set.descendants().filter(|node| {
+        node.attribute((TOPICS, "topic"))
+            .is_some_and(|topic| matches!(topic.trim(), "true" | "1"))
+    });
+    for node in named.take(MAX_TOPICS) {
+        let mut parts: Vec<(Option<&str>, &str)> = node
+            .ancestors()
+            .take_while(|above| *above != set)
+            .map(|above| (above.tag_name().namespace(), above.tag_name().name()))
+            .collect();
+        parts.reverse();
+        let names: Vec<&str> = parts.iter().map(|(_, name)| *name).collect();
+        topics.all.push(names.join("/"));
+        topics.onvif.extend(onvif_path(&parts));
+    }
+    Ok(topics)
 }
 
 /// `topics` are paths of ONVIF; without any, everything is reported.

@@ -45,6 +45,9 @@ export function world() {
     /** The first request for the system finds the session ended. */
     expires: false,
     failsOnce: new Set(),
+    /** What is wrong with the media connection of a server, by its id: see media.js. */
+    media: {},
+    timelineFails: false,
     system: {
       management: {
         info: { kind: 'management', role: null, name: 'VMS-01', version: '0.1.0' },
@@ -52,6 +55,7 @@ export function world() {
         parts: ['certificate', 'database', 'listener'].map(well),
       },
       servers: [],
+      cameras: [],
       sites: [{ id: SITE, name: 'VMS-01', parent: null }],
     },
   };

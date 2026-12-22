@@ -40,6 +40,8 @@ pub struct Encoder {
     pub size: Option<PictureSize>,
     /// Pictures a second.
     pub rate: Option<f32>,
+    /// The most it sends, in kbit/s.
+    pub bitrate: Option<u32>,
     /// Pictures from one key frame to the next.
     pub gop: Option<u32>,
     /// Whether the camera changes the distance between key frames by itself, and up to which.
@@ -54,8 +56,6 @@ pub(crate) struct Rest {
     pub name: String,
     pub use_count: u32,
     pub quality: Option<f32>,
-    /// kbit/s
-    pub bitrate: Option<u32>,
     pub constant_bitrate: Option<bool>,
     /// The profile of the codec, such as `High`.
     pub level: Option<String>,
@@ -74,7 +74,7 @@ pub(crate) struct Multicast {
 
 /// What an encoder can be set to, for one codec.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Options {
+pub struct Options {
     pub encoding: String,
     pub sizes: Vec<PictureSize>,
     pub rates: Vec<f32>,
@@ -84,7 +84,20 @@ pub(crate) struct Options {
     pub dynamic_gop: bool,
 }
 
+impl Options {
+    pub fn codec(&self) -> Option<Codec> {
+        codec(&self.encoding)
+    }
+}
+
 impl Encoder {
+    /// Takes over another codec, with a level the camera lists for it.
+    pub fn use_codec(&mut self, options: &Options) {
+        self.codec = options.codec();
+        self.encoding.clone_from(&options.encoding);
+        self.rest.level = options.levels.first().cloned();
+    }
+
     /// The longest time from one key frame to the next, as far as the settings say it.
     pub fn key_frame_distance(&self) -> Option<Duration> {
         let gop = if self.dynamic_gop == Some(true) {
@@ -185,6 +198,7 @@ mod tests {
             codec: codec("h264"),
             size: None,
             rate: Some(25.0),
+            bitrate: None,
             gop: Some(50),
             dynamic_gop: None,
             max_gop: Some(300),

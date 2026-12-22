@@ -140,6 +140,19 @@ impl Browser {
         answer
     }
 
+    /// Asks for a WebSocket and gives back all that comes until the server closes it. The texts
+    /// can be read in it, because a server sends them as they are.
+    pub(crate) async fn watch(&self, path: &str) -> String {
+        let cookie = self.cookie.as_deref().unwrap_or_default();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nhost: {}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\
+             sec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             cookie: bh_session={cookie}\r\n\r\n",
+            self.address
+        );
+        String::from_utf8_lossy(&soon(self.exchange(&request)).await).into_owned()
+    }
+
     async fn exchange(&self, request: &str) -> Vec<u8> {
         let tcp = TcpStream::connect(&self.address).await.unwrap();
         let connected = self.connector.connect(tcp, &Trust::FirstContact).await;

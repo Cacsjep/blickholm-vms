@@ -7,13 +7,13 @@ mod host;
 use std::sync::Arc;
 
 use bh_action::{Answer, Caller, Catalogue, Host, Refusal, Way};
+use bh_devices::Config;
 use bh_http::{Access, Method, Request, Response};
 use bh_model::action::{Action, Call};
 use bh_node::{Node, Service};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::database::Database;
 use crate::session;
 use crate::with;
 use host::Installation;
@@ -26,7 +26,7 @@ const AT_ONCE: u32 = 64;
 #[derive(Clone)]
 struct Actions {
     catalogue: Arc<Catalogue>,
-    database: Database,
+    config: Config,
     running: Arc<Semaphore>,
 }
 
@@ -36,10 +36,10 @@ struct Offered<'a> {
     actions: Vec<&'a Action>,
 }
 
-pub fn add(node: &Node, database: &Database, catalogue: Catalogue, service: &mut Service) {
+pub fn add(node: &Node, config: &Config, catalogue: Catalogue, service: &mut Service) {
     let this = Actions {
         catalogue: Arc::new(catalogue),
-        database: database.clone(),
+        config: config.clone(),
         running: Arc::new(Semaphore::new(AT_ONCE as usize)),
     };
     let (stop, running) = (node.stop().clone(), Arc::clone(&this.running));
@@ -95,7 +95,7 @@ fn caller(request: &Request) -> Result<Caller, Response> {
 impl Actions {
     fn host(&self, request: &Request) -> Installation {
         let from = session::place(session::address(request.caller()));
-        Installation::new(&self.database, from)
+        Installation::new(&self.config, from)
     }
 
     /// Runs the action to its end, also when the request is given up meanwhile.

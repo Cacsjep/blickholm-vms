@@ -1,6 +1,7 @@
 //! Against a real camera, by hand only. The address and the login come from the environment:
 //! `BH_TEST_CAMERA` (host or host:port), `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD` and,
-//! when it is no Axis, `BH_TEST_CAMERA_PATH`. Neither is ever written anywhere, nor printed.
+//! when it is no Axis, `BH_TEST_CAMERA_PATH`; `BH_TEST_CAMERA_TRANSPORT` is `udp` (also when it is
+//! missing), `tcp` or `http` (port 80). Neither is ever written anywhere, nor printed.
 //!
 //! `cargo test -p bh-rtsp --locked --test camera -- --ignored --nocapture`
 
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use bh_driver::{At, DriverError, Login, Sink, Take};
 use bh_media::Frame;
-use bh_rtsp::{Limits, RtspUrl, Session, Target, connect};
+use bh_rtsp::{Limits, RtspUrl, Session, Target, TrackKind, Transport, connect};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -39,6 +40,15 @@ fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
+fn transport() -> Outcome<Transport> {
+    match variable("BH_TEST_CAMERA_TRANSPORT").as_deref() {
+        None | Some("udp") => Ok(Transport::Udp),
+        Some("tcp") => Ok(Transport::Tcp),
+        Some("http") => Ok(Transport::Http { port: 80 }),
+        Some(other) => Err(format!("no transport is called {other}").into()),
+    }
+}
+
 /// `None`, and a line that says so, when no camera is named.
 fn target() -> Outcome<Option<Target>> {
     let Some(host) = variable("BH_TEST_CAMERA") else {
@@ -54,6 +64,7 @@ fn target() -> Outcome<Option<Target>> {
         url: RtspUrl::parse(&format!("rtsp://{host}{path}"))?,
         login,
         before: None,
+        transport: transport()?,
         limits: Limits::default(),
         at: At {
             server: "test".to_owned(),
@@ -134,6 +145,7 @@ async fn describe_start_pause_and_start_again() -> Outcome<()> {
         .prepare(&track, Arc::new(ToChannel(sender)))
         .await?;
     println!("ready after {} ms", began.elapsed().as_millis());
+    println!("transport: {:?}", session.transport());
     for _ in 0..2 {
         watch(&mut session, &mut frames).await?;
         let pausing = Instant::now();
@@ -160,5 +172,35 @@ async fn a_ready_session_outlives_its_timeout() -> Outcome<()> {
     tokio::time::sleep(Duration::from_secs(150)).await;
     watch(&mut session, &mut frames).await?;
     session.end().await;
+    Ok(())
+}
+
+/// Every other stream the camera describes and we take: sound and metadata.
+#[tokio::test]
+#[ignore = "needs a real camera, named by BH_TEST_CAMERA"]
+async fn sound_and_metadata_come_too() -> Outcome<()> {
+    let Some(target) = target()? else {
+        return Ok(());
+    };
+    let described = connect(target.clone()).await?;
+    let tracks = described.tracks().to_vec();
+    for track in tracks {
+        println!("{:?} {} {:?}", track.kind, track.encoding, track.codec);
+        if !track.is_supported() || track.kind == TrackKind::Video {
+            continue;
+        }
+        let (sender, mut frames) = mpsc::channel(500);
+        let described = connect(target.clone()).await?;
+        let mut session = described
+            .prepare(&track, Arc::new(ToChannel(sender)))
+            .await?;
+        session.start(LIMIT).await?;
+        // Metadata may stay away as long as nothing happens in the picture.
+        match timeout(LIMIT, frames.recv()).await {
+            Ok(Some(frame)) => println!("{:?}, {} bytes", frame.kind(), frame.payload().len()),
+            _ => println!("nothing came"),
+        }
+        session.end().await;
+    }
     Ok(())
 }

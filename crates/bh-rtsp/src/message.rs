@@ -211,7 +211,9 @@ impl Decoder {
             }
         }
         let head = self.buffer.get(self.at..self.line).unwrap_or_default();
-        self.head = Some(read_head(head)?);
+        let message = read_head(head, "RTSP/1.")?;
+        let length = body_length(&message)?;
+        self.head = Some((message, length));
         self.at = self.line;
         Ok(self.body())
     }
@@ -226,11 +228,23 @@ impl Decoder {
     }
 }
 
-/// The message without its body, and how long that is.
-fn read_head(head: &[u8]) -> Result<(Message, usize), Broken> {
+/// The head of an HTTP answer and what stands behind it. `None`: more bytes are needed.
+pub(crate) fn http_head(bytes: &[u8]) -> Result<Option<(Message, &[u8])>, Broken> {
+    let end = bytes.windows(4).position(|four| four == b"\r\n\r\n");
+    if end.unwrap_or(bytes.len()) > MAX_HEAD {
+        return Err(Broken::TooLarge("the head"));
+    }
+    match end.and_then(|end| bytes.split_at_checked(end + 4)) {
+        Some((head, rest)) => Ok(Some((read_head(head, "HTTP/1.")?, rest))),
+        None => Ok(None),
+    }
+}
+
+/// The message without its body.
+fn read_head(head: &[u8], protocol: &str) -> Result<Message, Broken> {
     let text = String::from_utf8_lossy(head);
     let mut lines = text.lines();
-    let start = read_start(lines.next().unwrap_or_default())?;
+    let start = read_start(lines.next().unwrap_or_default(), protocol)?;
     let mut headers: Vec<(String, String)> = Vec::new();
     for line in lines {
         if line.starts_with([' ', '\t']) {
@@ -246,11 +260,14 @@ fn read_head(head: &[u8]) -> Result<(Message, usize), Broken> {
             headers.push((name.trim().to_owned(), value.trim().to_owned()));
         }
     }
-    let message = Message {
+    Ok(Message {
         start,
         headers,
         body: Vec::new(),
-    };
+    })
+}
+
+fn body_length(message: &Message) -> Result<usize, Broken> {
     let length = match message.header("Content-Length") {
         None => 0,
         Some(given) => given.parse().map_err(|_| Broken::BadLength {
@@ -260,14 +277,14 @@ fn read_head(head: &[u8]) -> Result<(Message, usize), Broken> {
     if length > MAX_BODY {
         return Err(Broken::TooLarge("the body"));
     }
-    Ok((message, length))
+    Ok(length)
 }
 
-fn read_start(line: &str) -> Result<Start, Broken> {
+fn read_start(line: &str, protocol: &str) -> Result<Start, Broken> {
     let mut words = line.trim_end().splitn(3, ' ');
     let mut word = || words.next().unwrap_or_default();
     let (first, second, third) = (word(), word(), word());
-    if first.starts_with("RTSP/1.") {
+    if first.starts_with(protocol) {
         if let Some(status) = second
             .parse::<u16>()
             .ok()
@@ -278,7 +295,7 @@ fn read_start(line: &str) -> Result<Start, Broken> {
                 reason: third.to_owned(),
             });
         }
-    } else if third.starts_with("RTSP/1.") {
+    } else if third.starts_with(protocol) {
         return Ok(Start::Question {
             method: first.to_owned(),
         });
@@ -370,6 +387,17 @@ mod tests {
         let all: Vec<&str> = odd.all("WWW-Authenticate").collect();
         assert_eq!(all, ["Basic realm=\"a\"", "Digest"]);
         assert!(!odd.is_success());
+    }
+
+    #[test]
+    fn the_head_of_an_http_answer() {
+        let text = b"HTTP/1.0 200 OK\r\nContent-Length: 99999999\r\n\r\nRTSP";
+        let (message, rest) = http_head(text).unwrap().unwrap();
+        assert!(message.is_success());
+        assert_eq!(rest, b"RTSP");
+        assert_eq!(http_head(&text[..20]), Ok(None));
+        assert!(http_head(b"RTSP/1.0 200 OK\r\n\r\n").is_err());
+        assert!(http_head(&[b'a'; MAX_HEAD + 1]).is_err());
     }
 
     #[test]

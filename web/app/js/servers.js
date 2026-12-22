@@ -24,6 +24,9 @@ export function placeOf({ address }) {
   return { host, port };
 }
 
+/** Devices are assigned to a recording server that belongs to the system. */
+export const hasDevices = ({ role, state }) => role === 'active' && state === 'accepted';
+
 /** A new list, so it may be sorted. */
 export const ofRole = (servers, role) => servers.filter((server) => server.role === role);
 

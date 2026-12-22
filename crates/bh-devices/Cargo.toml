@@ -1,0 +1,29 @@
+[package]
+name = "bh-devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-action = { workspace = true }
+bh-auth = { workspace = true }
+bh-db = { workspace = true }
+bh-http = { workspace = true }
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+serde = { workspace = true }
+# The values before and after a change, for the audit log and for the answer to a trial.
+serde_json = { workspace = true }
+# sync: the queue of changes; time: the pauses and limits; macros: select! and the tests.
+tokio = { workspace = true, features = ["sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }

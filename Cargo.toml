@@ -23,9 +23,14 @@ bh-model = { path = "crates/bh-model" }
 bh-media = { path = "crates/bh-media" }
 bh-mp4 = { path = "crates/bh-mp4" }
 bh-archive = { path = "crates/bh-archive" }
+bh-pipeline = { path = "crates/bh-pipeline" }
+bh-session = { path = "crates/bh-session" }
 bh-log = { path = "crates/bh-log" }
 bh-driver = { path = "crates/bh-driver" }
+bh-driver-onvif = { path = "crates/bh-driver-onvif" }
+bh-rtp = { path = "crates/bh-rtp" }
 bh-rtsp = { path = "crates/bh-rtsp" }
+bh-driver-rtsp = { path = "crates/bh-driver-rtsp" }
 bh-onvif = { path = "crates/bh-onvif" }
 bh-tls = { path = "crates/bh-tls" }
 bh-service = { path = "crates/bh-service" }
@@ -36,6 +41,7 @@ bh-http = { path = "crates/bh-http" }
 bh-ws = { path = "crates/bh-ws" }
 bh-node = { path = "crates/bh-node" }
 bh-action = { path = "crates/bh-action" }
+bh-devices = { path = "crates/bh-devices" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
 [workspace.metadata.bh]

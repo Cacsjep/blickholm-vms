@@ -3,48 +3,44 @@
 use std::collections::BTreeMap;
 
 use bh_action::{Caller, Ended, Entry, Host, Later, Way};
+use bh_devices::{Config, World};
 use bh_model::access::Held;
 use bh_model::action::{Effect, MAX_TARGETS, Selection};
 use bh_model::audit::{AuditEntry, AuditTarget};
 use bh_model::error::ApiError;
 use bh_model::id::{Kind, SiteId};
-use bh_model::site::line;
 
-use crate::database::{Database, query_error};
+use crate::database::query_error;
 
 /// The installation as one request sees it.
 pub(super) struct Installation {
-    database: Database,
+    config: Config,
     /// Where the request came from, for the audit log.
     from: String,
 }
 
 impl Installation {
-    pub(super) fn new(database: &Database, from: String) -> Self {
+    pub(super) fn new(config: &Config, from: String) -> Self {
         Self {
-            database: database.clone(),
+            config: config.clone(),
             from,
         }
     }
 
-    /// The line of every server there is.
-    async fn servers(&self) -> Result<BTreeMap<String, Vec<SiteId>>, ApiError> {
-        let db = self.database.state()?;
-        let sites = db.sites().await.map_err(|why| query_error(&why))?;
-        let servers = db.servers().await.map_err(|why| query_error(&why))?;
-        let lines = servers.iter().map(|server| {
-            let site = server.site.as_ref();
-            let line = site.map(|site| line(&sites, site)).unwrap_or_default();
-            (server.id.as_str().to_owned(), line)
-        });
-        Ok(lines.collect())
+    /// Rules hold for the whole installation and lie at no site.
+    async fn rules(&self, ids: &[String]) -> Result<BTreeMap<String, Vec<SiteId>>, ApiError> {
+        let rules = self.config.db()?.rules().await;
+        let rules = rules.map_err(|why| query_error(&why))?.into_iter();
+        let known = rules.map(|rule| rule.id.as_str().to_owned());
+        let known = known.filter(|id| ids.contains(id));
+        Ok(known.map(|id| (id, Vec::new())).collect())
     }
 }
 
 impl Host for Installation {
     fn held<'a>(&'a self, caller: &'a Caller) -> Later<'a, Result<Vec<Held>, ApiError>> {
         Box::pin(async move {
-            let db = self.database.state()?;
+            let db = self.config.db()?;
             let held = db.held_by(&caller.user.id).await;
             held.map_err(|why| query_error(&why))
         })
@@ -56,12 +52,18 @@ impl Host for Installation {
         ids: &'a [String],
     ) -> Later<'a, Result<BTreeMap<String, Vec<SiteId>>, ApiError>> {
         Box::pin(async move {
-            if kind != Kind::Server {
+            if kind == Kind::Rule {
+                return self.rules(ids).await;
+            }
+            if !World::knows(kind) {
                 return Err(no_place(kind));
             }
-            let mut all = self.servers().await?;
-            let wanted = ids.iter().filter_map(|id| all.remove_entry(id));
-            Ok(wanted.collect())
+            let world = self.config.world().await?;
+            let found = ids.iter().filter_map(|id| {
+                let (server, _) = world.home(kind, id)?;
+                Some((id.clone(), world.line(server)))
+            });
+            Ok(found.collect())
         })
     }
 
@@ -74,15 +76,12 @@ impl Host for Installation {
             let Selection { site: Some(site) } = selection else {
                 return Ok(None);
             };
-            if kind != Kind::Server {
+            if !World::knows(kind) {
                 return Ok(None);
             }
-            // What lies in a site below lies in this one too.
-            let found = self.servers().await?.into_iter();
-            let found = found.filter(|(_, line)| line.contains(site));
-            Ok(Some(
-                found.map(|(id, _)| id).take(MAX_TARGETS + 1).collect(),
-            ))
+            let world = self.config.world().await?;
+            let found = world.at(kind, site).take(MAX_TARGETS + 1);
+            Ok(Some(found.cloned().collect()))
         })
     }
 
@@ -113,7 +112,7 @@ impl Installation {
             let sentence = format!("Its values cannot be written: {why}.");
             ApiError::new("audit.bad_value", sentence)
         })?;
-        let db = self.database.state()?;
+        let db = self.config.db()?;
         let added = db.add_audit(&written).await;
         added.map_err(|why| query_error(&why))
     }
@@ -199,8 +198,10 @@ mod tests {
 
     fn without_a_database(folder: &Folder) -> Installation {
         let node = open(ServiceKind::Management, folder);
-        let database = crate::database::add(&node, &mut Service::new());
-        Installation::new(&database, "192.0.2.7".to_owned())
+        let mut service = Service::new();
+        let database = crate::database::add(&node, &mut service);
+        let (_, config) = crate::devices(&node, &database, &mut service);
+        Installation::new(&config, "192.0.2.7".to_owned())
     }
 
     #[tokio::test]

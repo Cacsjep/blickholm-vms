@@ -8,7 +8,7 @@ use std::time::Duration;
 use bh_media::{Frame, StreamConfig};
 
 use super::call::{Answer, Call};
-use crate::fault::DriverError;
+use crate::fault::{DriverError, Fault};
 
 /// How the frames travel. The first two are encrypted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,6 +19,8 @@ pub enum Transport {
     Https,
     Tcp,
     Udp,
+    /// RTSP through HTTP, not encrypted.
+    Http,
 }
 
 impl fmt::Display for Transport {
@@ -28,6 +30,7 @@ impl fmt::Display for Transport {
             Self::Https => "HTTPS",
             Self::Tcp => "TCP",
             Self::Udp => "UDP",
+            Self::Http => "HTTP",
         })
     }
 }
@@ -67,6 +70,9 @@ pub trait Session: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
     pub transport: Transport,
+    /// Why `transport` is not the one the session was prepared for, such as
+    /// `Fault::StreamUdpBlocked`. It stays with each later start.
+    pub changed: Option<Fault>,
     /// Codec and size as the device announced them. Each frame carries its own.
     pub config: Arc<StreamConfig>,
 }

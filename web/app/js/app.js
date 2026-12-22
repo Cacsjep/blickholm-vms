@@ -4,23 +4,28 @@ import { fill, h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
 import { nameKitButtons } from '../../js/kit-texts.js';
 import { Acts } from './act.js';
+import { addCamera } from './adding/wizard.js';
 import { ask, isSignedOut, onSignedOut } from './ask.js';
 import { loading, standStill, unsay } from '../../js/ui.js';
 import { wizard } from './setup/wizard.js';
 import { Shell } from './shell.js';
+import { findServer } from './servers.js';
 import { signIn } from './signin.js';
 import { Store } from './store.js';
+import { Shown } from './viewing/shown.js';
 
 export class App {
   user = null;
   store = null;
   acts = null;
+  /** What the viewing area shows, also while another view is open. */
+  viewing = null;
   #place;
   #surface = null;
   #show = null;
   #start;
 
-  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn, search, side }`. */
+  /** `start`: what a scene of the gallery begins with: `{ wizard, signIn, search, side, viewing, adding }`. */
   constructor(place, start = {}) {
     this.#place = place;
     this.#start = start;
@@ -42,10 +47,16 @@ export class App {
   /** Somebody is signed in. */
   enter(user) {
     this.user = user;
-    this.store = new Store();
+    this.viewing = new Shown(user, this.#start.viewing);
+    this.store = new Store(this.viewing.cells.filter(Boolean));
     this.acts = new Acts(this.store);
     this.#set(() => new Shell(this, { search: this.#start.search, side: this.#start.side }));
+    if (this.#start.adding) this.store.addEventListener('change', () => this.#adding(this.#start.adding), { once: true });
     this.store.start();
+  }
+
+  #adding({ server, given }) {
+    addCamera(this, findServer(this.store.state, server), given);
   }
 
   /** `given`: what the sign-in shows at once, see `signIn`. */
@@ -111,6 +122,7 @@ export class App {
     this.user = null;
     this.store = null;
     this.acts = null;
+    this.viewing = null;
   }
 
   #wait() {

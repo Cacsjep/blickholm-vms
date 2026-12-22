@@ -4,7 +4,8 @@
 //!
 //! [`Camera::connect`] signs in. [`Camera::profiles`] comes before the other calls for media: it
 //! finds out whether the camera speaks Media2 or only the older Media. [`Camera::subscribe`] gives
-//! a [`Subscription`] whose [`Subscription::next`] waits for events.
+//! a [`Subscription`] whose [`Subscription::next`] waits for events. [`Camera::call`] carries any
+//! other question, for services that have no reader here.
 //!
 //! What a camera sends is read by plain functions over bytes, each with an upper end. The requests
 //! are templates of our own in which every value is escaped. HTTPS is not spoken yet.
@@ -13,6 +14,7 @@ mod address;
 mod camera;
 mod clean;
 mod device;
+mod element;
 mod encoder;
 mod events;
 mod fault;
@@ -37,8 +39,11 @@ mod write;
 
 pub use camera::{Camera, Target};
 pub use device::{Information, Scopes};
+pub use element::Element;
 pub use fault::Failure;
 pub use own::{Own, OwnProfiles};
-pub use profile::{Encoder, Profile, VideoSource};
+pub use profile::{Encoder, Options, Profile, VideoSource};
+pub use soap::{OPERATOR, Service, USER};
 pub use subscription::Subscription;
 pub use topics::{CameraEvent, EventSource};
+pub use write::{element, escape};

@@ -85,6 +85,15 @@ impl RtspUrl {
         self.port
     }
 
+    /// With everything behind it, as it stands in a request over HTTP.
+    pub(crate) fn whole_path(&self) -> &str {
+        if self.path.is_empty() {
+            "/"
+        } else {
+            &self.path
+        }
+    }
+
     /// Without what stands behind `?`.
     pub fn path(&self) -> &str {
         self.path.split('?').next().unwrap_or_default()

@@ -2,6 +2,7 @@
 //! is, and what to do next. The rules are here; `work` asks the management server, `routes`
 //! answers the tray app, `problem` has the sentences.
 
+mod belongs;
 mod problem;
 mod routes;
 #[cfg(test)]
@@ -22,6 +23,7 @@ use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+pub(crate) use belongs::{Belonging, Standing};
 pub use routes::ManagementChange;
 
 /// How the link to the management server is.
@@ -58,17 +60,19 @@ pub struct LinkView {
     pub why: Option<ApiError>,
 }
 
-pub(crate) fn add(node: &Node, service: &mut Service) {
+pub(crate) fn add(node: &Node, service: &mut Service) -> Belonging {
     let shared = Shared::new(node);
+    let belonging = Belonging::new(&shared);
     routes::add(&shared, service.routes());
     service.work(problem::PART, work::keep(shared, Pauses::default()));
+    belonging
 }
 
 /// Which management server: where it is and the certificate it showed at first contact.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Target {
-    address: String,
-    fingerprint: Fingerprint,
+pub(crate) struct Target {
+    pub(crate) address: String,
+    pub(crate) fingerprint: Fingerprint,
 }
 
 impl Target {

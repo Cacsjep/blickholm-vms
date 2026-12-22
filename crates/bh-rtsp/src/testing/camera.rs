@@ -1,0 +1,218 @@
+//! A camera of the simplest kind on this computer, told how to behave: what it says is here, how
+//! it sends in `serve`.
+
+mod serve;
+
+use std::sync::{Arc, Mutex};
+
+use bh_driver::{DigestSession, Login, offers};
+use bh_rtp::base64;
+use bh_rtp::testing::{H264_PPS, h264_sps};
+use tokio::net::TcpListener;
+use tokio::task::{JoinHandle, JoinSet};
+
+use serve::{Tunnels, serve};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pause {
+    Works,
+    Refused,
+    /// The connection ends with it.
+    Closes,
+    /// It works, and soon after the camera ends the connection.
+    ClosesLater,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sends {
+    /// A key frame, four others, and so on.
+    KeyFrames,
+    /// A key frame only when it is asked for one.
+    OnRequest,
+    /// One key frame and then nothing.
+    One,
+    Nothing,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Udp {
+    Works,
+    /// It is set up, but nothing arrives.
+    Blocked,
+    /// It only sends over TCP.
+    Refused,
+    /// Of two packets the second comes first.
+    Swaps,
+}
+
+#[derive(Clone, Copy)]
+pub struct Script {
+    pub challenge: Option<&'static str>,
+    pub public: &'static str,
+    pub pause: Pause,
+    pub sends: Sends,
+    pub udp: Udp,
+    /// Beside the video it has sound (G.711) and metadata.
+    pub more_tracks: bool,
+    pub timeout: u32,
+    /// The paths it has a stream at. Empty: at every path.
+    pub paths: &'static [&'static str],
+    /// Answers in place of the usual ones: method and status line.
+    pub refuses: Option<(&'static str, &'static str)>,
+}
+
+impl Script {
+    pub const USUAL: Self = Self {
+        challenge: None,
+        public: "OPTIONS, DESCRIBE, SETUP, PLAY, PAUSE, TEARDOWN, GET_PARAMETER",
+        pause: Pause::Works,
+        sends: Sends::KeyFrames,
+        udp: Udp::Works,
+        more_tracks: false,
+        timeout: 60,
+        paths: &[],
+        refuses: None,
+    };
+}
+
+impl Default for Script {
+    fn default() -> Self {
+        Self::USUAL
+    }
+}
+
+const MORE_TRACKS: &str = "m=audio 0 RTP/AVP 0\r\na=control:track=2\r\n\
+    m=application 0 RTP/AVP 98\r\na=rtpmap:98 vnd.onvif.metadata/90000\r\na=control:track=3\r\n";
+
+pub fn login() -> Login {
+    Login {
+        user: "vms".to_owned(),
+        password: "hunter2".to_owned(),
+    }
+}
+
+type Seen = Arc<Mutex<Vec<String>>>;
+
+pub struct Camera {
+    pub port: u16,
+    seen: Seen,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Camera {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Camera {
+    pub async fn new(script: Script) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Seen::default();
+        let log = Arc::clone(&seen);
+        let task = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
+            let tunnels = Tunnels::default();
+            while let Ok((stream, _)) = listener.accept().await {
+                connections.spawn(serve(
+                    stream,
+                    script,
+                    Arc::clone(&log),
+                    Arc::clone(&tunnels),
+                ));
+            }
+        });
+        Self { port, seen, task }
+    }
+
+    /// The methods asked for, and `RR`, `PLI` or `HOLE` (an empty one) for a packet.
+    pub fn methods(&self) -> Vec<String> {
+        let seen = self.seen.lock().unwrap();
+        seen.iter()
+            .map(|text| text.split(' ').next().unwrap().to_owned())
+            .collect()
+    }
+
+    pub fn count(&self, method: &str) -> usize {
+        self.methods().iter().filter(|name| *name == method).count()
+    }
+}
+
+fn header<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+}
+
+/// Digest without `qop` has no random part, so the right answer is always the same.
+fn is_signed(challenge: &str, method: &str, text: &str) -> bool {
+    let given = header(text, "Authorization");
+    let expected = match offers([challenge]).digest.pop() {
+        Some(digest) => {
+            let uri = text.split(' ').nth(1).unwrap();
+            DigestSession::new(digest)
+                .unwrap()
+                .sign(&login(), method, uri)
+        }
+        None => "Basic dm1zOmh1bnRlcjI=".to_owned(),
+    };
+    given == Some(expected.as_str())
+}
+
+/// `ports` are its own for UDP, when that was asked for and is to be used.
+fn answer(script: &Script, method: &str, text: &str, ports: Option<(u16, u16)>) -> String {
+    let cseq = header(text, "CSeq").unwrap();
+    let with = |status: &str, more: &str| format!("RTSP/1.0 {status}\r\nCSeq: {cseq}\r\n{more}");
+    if let Some(challenge) = script.challenge
+        && method != "OPTIONS"
+        && !is_signed(challenge, method, text)
+    {
+        let more = format!("WWW-Authenticate: {challenge}\r\n\r\n");
+        return with("401 Unauthorized", &more);
+    }
+    if let Some((_, status)) = script.refuses.filter(|(refused, _)| *refused == method) {
+        return with(status, "\r\n");
+    }
+    let known = |path: &&str| {
+        text.split(' ')
+            .nth(1)
+            .is_some_and(|url| url.ends_with(*path))
+    };
+    if method == "DESCRIBE" && !script.paths.is_empty() && !script.paths.iter().any(known) {
+        return with("404 Not Found", "\r\n");
+    }
+    match method {
+        "OPTIONS" => with("200 OK", &format!("Public: {}\r\n\r\n", script.public)),
+        "DESCRIBE" => {
+            let sets = [h264_sps(640, 360), H264_PPS.to_vec()].map(|set| base64::encode(&set));
+            let more_tracks = if script.more_tracks { MORE_TRACKS } else { "" };
+            let body = format!(
+                "v=0\r\na=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n\
+                 a=fmtp:96 sprop-parameter-sets={}\r\na=control:track=1\r\n{more_tracks}",
+                sets.join(",")
+            );
+            let length = body.len();
+            let more = format!("Content-Length: {length}\r\n\r\n{body}");
+            with("200 OK", &more)
+        }
+        "SETUP" if script.udp == Udp::Refused && text.contains("client_port") => {
+            with("461 Unsupported Transport", "\r\n")
+        }
+        "SETUP" => {
+            let transport = match ports {
+                Some((first, second)) => {
+                    format!("Transport: RTP/AVP;unicast;server_port={first}-{second}")
+                }
+                None => "Transport: RTP/AVP/TCP;unicast;interleaved=0-1".to_owned(),
+            };
+            let more = format!(
+                "{transport}\r\nSession: 42;timeout={}\r\n\r\n",
+                script.timeout
+            );
+            with("200 OK", &more)
+        }
+        _ if header(text, "Session") != Some("42") => with("454 Session Not Found", "\r\n"),
+        "PAUSE" if script.pause == Pause::Refused => with("405 Method Not Allowed", "\r\n"),
+        _ => with("200 OK", "\r\n"),
+    }
+}

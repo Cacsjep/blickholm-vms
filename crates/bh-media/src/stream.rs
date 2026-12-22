@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::codec::Codec;
 use crate::error::MediaError;
+use crate::header::FrameKind;
 
 pub const MAX_PARAMETER_SETS: usize = 64;
 /// All parameter sets of a stream together.
@@ -53,6 +54,18 @@ pub enum Format {
         rate: u32,
         channels: u8,
     },
+    /// Metadata: there is nothing to say about it.
+    Data,
+}
+
+impl Format {
+    fn kind(self) -> FrameKind {
+        match self {
+            Self::Picture(_) => FrameKind::Video,
+            Self::Sound { .. } => FrameKind::Sound,
+            Self::Data => FrameKind::Metadata,
+        }
+    }
 }
 
 /// The set-up of a stream's decoder. Two are equal when their content is: a camera that sends
@@ -73,7 +86,7 @@ impl StreamConfig {
         format: Format,
         parameter_sets: Vec<Vec<u8>>,
     ) -> Result<Self, MediaError> {
-        if codec.is_video() != matches!(format, Format::Picture(_)) {
+        if codec.kind() != format.kind() {
             return Err(MediaError::WrongFormat);
         }
         if let Format::Sound { rate, channels } = format
@@ -132,9 +145,13 @@ mod tests {
         let sound = |rate, channels| Format::Sound { rate, channels };
         assert!(StreamConfig::new(Codec::H264, picture(), vec![vec![1]]).is_ok());
         assert!(StreamConfig::new(Codec::G711A, sound(8_000, 1), vec![]).is_ok());
+        assert!(StreamConfig::new(Codec::OnvifMetadata, Format::Data, vec![]).is_ok());
         for (codec, format) in [
             (Codec::Aac, picture()),
             (Codec::H265, sound(8_000, 1)),
+            (Codec::OnvifMetadata, sound(8_000, 1)),
+            (Codec::OnvifMetadata, picture()),
+            (Codec::Aac, Format::Data),
             (Codec::Aac, sound(0, 1)),
             (Codec::Aac, sound(48_000, 0)),
             (Codec::Aac, sound(u32::MAX, 2)),

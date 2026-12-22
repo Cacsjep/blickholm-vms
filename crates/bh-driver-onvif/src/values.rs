@@ -1,0 +1,104 @@
+//! What every setting goes through: a typed value is compared with what is allowed.
+
+use bh_driver::{Allowed, Fault, Setting, SettingValue};
+
+pub(crate) fn setting(key: &str, value: SettingValue, allowed: Allowed) -> Setting {
+    Setting {
+        key: key.to_owned(),
+        value,
+        allowed,
+        unit: None,
+        restarts: false,
+    }
+}
+
+pub(crate) fn range(min: f64, max: f64, step: Option<f64>) -> Allowed {
+    Allowed::Range { min, max, step }
+}
+
+pub(crate) fn shown(value: &SettingValue) -> String {
+    match value {
+        SettingValue::Switch(true) => "on".to_owned(),
+        SettingValue::Switch(false) => "off".to_owned(),
+        SettingValue::Whole(number) => number.to_string(),
+        SettingValue::Decimal(number) => number.to_string(),
+        SettingValue::Text(text) => text.clone(),
+    }
+}
+
+/// Cameras round what they are told, so two decimals count as one when they are close.
+pub(crate) fn is_same(one: &SettingValue, other: &SettingValue) -> bool {
+    match (one, other) {
+        (SettingValue::Decimal(one), SettingValue::Decimal(other)) => (one - other).abs() < 0.01,
+        (one, other) => one == other,
+    }
+}
+
+/// Whether the camera would take the value, as far as it says so.
+pub(crate) fn check(setting: &Setting, value: &SettingValue) -> Result<(), Fault> {
+    let same_kind = std::mem::discriminant(&setting.value) == std::mem::discriminant(value);
+    let number = match value {
+        SettingValue::Whole(number) => Some(*number as f64),
+        SettingValue::Decimal(number) => Some(*number),
+        _ => None,
+    };
+    let fits = match &setting.allowed {
+        Allowed::Any => number.is_none_or(f64::is_finite),
+        Allowed::Range { min, max, .. } => {
+            number.is_some_and(|number| (*min..=*max).contains(&number))
+        }
+        Allowed::OneOf(values) => values.iter().any(|one| is_same(one, value)),
+    };
+    if same_kind && fits {
+        return Ok(());
+    }
+    Err(Fault::SettingOutOfRange {
+        setting: setting.key.clone(),
+        value: shown(value),
+        allowed: match (&setting.allowed, &setting.value) {
+            (Allowed::Range { min, max, .. }, _) => format!("{min} to {max}"),
+            (Allowed::OneOf(values), _) => values.iter().map(shown).collect::<Vec<_>>().join(", "),
+            (Allowed::Any, SettingValue::Switch(_)) => "on, off".to_owned(),
+            (Allowed::Any, SettingValue::Text(_)) => "a text".to_owned(),
+            (Allowed::Any, _) => "a number".to_owned(),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_is_checked_against_kind_and_limits() {
+        let gop = setting(
+            "stream.gop",
+            SettingValue::Whole(25),
+            range(1.0, 60.0, None),
+        );
+        assert_eq!(check(&gop, &SettingValue::Whole(60)), Ok(()));
+        for bad in [SettingValue::Whole(61), SettingValue::Decimal(25.0)] {
+            assert_eq!(
+                check(&gop, &bad).unwrap_err().code(),
+                "driver.setting.out_of_range"
+            );
+        }
+        let rates = [12.5, 25.0].map(SettingValue::Decimal).to_vec();
+        let rate = setting(
+            "stream.rate",
+            SettingValue::Decimal(25.0),
+            Allowed::OneOf(rates),
+        );
+        assert_eq!(check(&rate, &SettingValue::Decimal(12.501)), Ok(()));
+        assert_eq!(
+            check(&rate, &SettingValue::Decimal(13.0)),
+            Err(Fault::SettingOutOfRange {
+                setting: "stream.rate".to_owned(),
+                value: "13".to_owned(),
+                allowed: "12.5, 25".to_owned(),
+            })
+        );
+        let free = setting("x", SettingValue::Decimal(1.0), Allowed::Any);
+        assert!(check(&free, &SettingValue::Decimal(f64::NAN)).is_err());
+    }
+}

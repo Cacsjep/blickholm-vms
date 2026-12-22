@@ -8,6 +8,7 @@ import { watchKitButtons } from '../../js/kit-texts.js';
 import { startLanguage } from '../../js/lang.js';
 import { followSystemTheme } from '../../js/theme.js';
 import { App } from './app.js';
+import { setMediaSocket } from './viewing/connection.js';
 import './nodes/index.js';
 
 const query = new URLSearchParams(location.search);
@@ -16,6 +17,7 @@ if (query.has('fake')) {
   const { fakeServer } = await import('../fake/fake.js');
   const fake = fakeServer(query.get('fake'), query);
   setTransport(fake.transport);
+  setMediaSocket(fake.mediaSocket);
   start = fake.start;
   if (start.hash && !location.hash) history.replaceState(null, '', start.hash);
 }

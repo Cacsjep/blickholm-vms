@@ -17,10 +17,12 @@ bh-action = { workspace = true }
 bh-auth = { workspace = true }
 bh-config = { workspace = true }
 bh-db = { workspace = true }
+bh-devices = { workspace = true }
 bh-http = { workspace = true }
 bh-log = { workspace = true }
 bh-model = { workspace = true }
 bh-node = { workspace = true }
+bh-tls = { workspace = true }
 serde = { workspace = true }
 # The values before and after a change, for the audit log and for the answer to a trial.
 serde_json = { workspace = true }
@@ -30,7 +32,6 @@ tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 [dev-dependencies]
 bh-service = { workspace = true }
-bh-tls = { workspace = true }
 tokio = { workspace = true, features = ["net", "io-util"] }
 # Only tests/postgres.rs: it makes and drops a database of its own. The service uses bh-db.
 tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }

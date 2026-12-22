@@ -12,6 +12,7 @@ use bh_mp4::{
 
 use crate::disk::read_part;
 use crate::error::ArchiveError;
+use crate::motion::{Motion, motion_of};
 use crate::place::Place;
 use crate::segment::{Segment, file_header, file_index, index_hash, sha256};
 
@@ -19,7 +20,7 @@ use crate::segment::{Segment, file_header, file_index, index_hash, sha256};
 const CHECKED: i64 = 60_000_000;
 
 pub(crate) enum Repaired {
-    Segment(Segment),
+    Segment(Segment, Vec<Motion>),
     /// There was no video in the file, or no file.
     Nothing,
 }
@@ -45,7 +46,7 @@ pub(crate) fn repair(path: &Path, name: &str, date: &str) -> Result<Repaired, Ar
         && let Ok((entries, ended)) = file_index(&file, path, at, size)
     {
         let segment = Segment::of_entries(place, &entries, ended, at, size);
-        return Ok(Repaired::Segment(segment));
+        return Ok(Repaired::Segment(segment, motion_of(&entries)));
     }
 
     let found = walk(&file, first, size);
@@ -66,9 +67,8 @@ pub(crate) fn repair(path: &Path, name: &str, date: &str) -> Result<Repaired, Ar
         path.display(),
         good.len()
     );
-    Ok(Repaired::Segment(Segment::of_entries(
-        place, &good, ended, end, size,
-    )))
+    let segment = Segment::of_entries(place, &good, ended, end, size);
+    Ok(Repaired::Segment(segment, motion_of(&good)))
 }
 
 /// A power cut can leave a file with a length but without its bytes.

@@ -1,23 +1,19 @@
-//! The one TCP connection to a camera: requests out, answers and packets in. A request waits for
+//! The one RTSP connection to a camera: requests out, answers and packets in. A request waits for
 //! its answer no longer than the caller allows.
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bh_driver::{Fault, Transport, connect_fault, io_fault, status_fault};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpStream, lookup_host};
+use bh_driver::{Fault, SignIn, Transport, io_fault, status_fault};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::message::{self, Broken, Decoder, Incoming, Message, Start};
 use crate::sign::Signer;
 use crate::target::Target;
-
-/// A name may have many addresses; more than these are not tried.
-const MAX_ADDRESSES: usize = 4;
+use crate::wire::Wire;
 
 pub(crate) struct Question<'a> {
     pub method: &'static str,
@@ -30,7 +26,7 @@ pub(crate) type Packets<'a> = &'a mut (dyn FnMut(u8, &[u8]) + Send);
 
 pub(crate) struct Connection {
     target: Arc<Target>,
-    stream: TcpStream,
+    wire: Wire,
     decoder: Decoder,
     cseq: u32,
     pub signer: Signer,
@@ -42,10 +38,11 @@ pub(crate) struct Connection {
 
 impl Connection {
     pub async fn open(target: &Arc<Target>) -> Result<Self, Fault> {
+        let (wire, came) = Wire::open(target).await?;
         Ok(Self {
             target: Arc::clone(target),
-            stream: dial(target).await?,
-            decoder: Decoder::default(),
+            wire,
+            decoder: decoder(&came),
             cseq: 0,
             signer: Signer::new(target.login.clone(), target.before),
             asked: "connect",
@@ -55,9 +52,22 @@ impl Connection {
 
     /// A new connection in place of this one. The way to sign in is kept.
     pub async fn reopen(&mut self) -> Result<(), Fault> {
-        self.stream = dial(&self.target).await?;
-        self.decoder = Decoder::default();
+        let (wire, came) = Wire::open(&self.target).await?;
+        self.wire = wire;
+        self.decoder = decoder(&came);
         Ok(())
+    }
+
+    /// Our own address and the camera's.
+    pub fn addresses(&self) -> Option<(Ipv4Addr, Ipv4Addr)> {
+        self.wire.addresses()
+    }
+
+    /// The weaker of the ways the camera wanted a login in.
+    pub fn sign_in(&self) -> SignIn {
+        let ways = [self.signer.used(), self.wire.sign_in()];
+        let asked = ways.into_iter().filter(|way| *way != SignIn::None);
+        asked.min().unwrap_or(SignIn::None)
     }
 
     /// The next message or packet. Dropping the future loses nothing.
@@ -71,7 +81,7 @@ impl Connection {
                 Ok(None) => {}
                 Err(broken) => return Err(self.broken(&broken)),
             }
-            let read = self.stream.read_buf(self.decoder.room()).await;
+            let read = self.wire.read(self.decoder.room()).await;
             let read = read.map_err(|error| self.failed(&error))?;
             if read == 0 {
                 return Err(Fault::NetLost {
@@ -114,7 +124,7 @@ impl Connection {
     /// Whether the camera wants this request signed, or signed anew. `signed` counts how often
     /// it already was.
     pub fn is_to_be_repeated(&mut self, answer: &Message, signed: &mut u32) -> Result<bool, Fault> {
-        let was_signed = self.signer.used() != bh_driver::SignIn::None;
+        let was_signed = self.signer.used() != SignIn::None;
         if answer.status() != 401 {
             if was_signed {
                 self.signer.taken();
@@ -187,7 +197,7 @@ impl Connection {
 
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         let limit = self.target.limits.answer;
-        let written = timeout(limit, self.stream.write_all(bytes)).await;
+        let written = timeout(limit, self.wire.write(bytes)).await;
         match written {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => Err(self.failed(&error)),
@@ -264,31 +274,8 @@ pub(crate) fn seconds(time: Duration) -> u32 {
     u32::try_from(time.as_secs()).unwrap_or(u32::MAX)
 }
 
-/// IPv4 only: a name that has no such address is not found.
-async fn dial(target: &Target) -> Result<TcpStream, Fault> {
-    let (host, port) = (target.url.host(), target.url.port());
-    let limit = target.limits.connect;
-    let unknown = || Fault::NetNameUnknown {
-        name: host.to_owned(),
-    };
-    let dialing = async {
-        let found = lookup_host((host, port)).await.map_err(|_| unknown())?;
-        let mut last = None;
-        for address in found.filter(SocketAddr::is_ipv4).take(MAX_ADDRESSES) {
-            match TcpStream::connect(address).await {
-                Ok(stream) => return Ok(stream),
-                Err(error) => last = Some(error),
-            }
-        }
-        Err(last.map_or_else(unknown, |error| connect_fault(&error, port, limit)))
-    };
-    let stream = timeout(limit, dialing).await.unwrap_or_else(|_| {
-        let error = io::Error::from(io::ErrorKind::TimedOut);
-        Err(connect_fault(&error, port, limit))
-    })?;
-    // A request is small and must not wait for more to send. Without it, it only comes later.
-    if let Err(error) = stream.set_nodelay(true) {
-        bh_log::debug!("{}: no direct sending: {error}", target.at.address);
-    }
-    Ok(stream)
+fn decoder(came: &[u8]) -> Decoder {
+    let mut decoder = Decoder::default();
+    decoder.room().extend(came);
+    decoder
 }

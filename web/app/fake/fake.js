@@ -2,7 +2,11 @@
 // routes do and changes what it is told to change, so a whole way can be walked through.
 // Try: the password "wrong" at the sign-in; five times, and the attempts are too many.
 import { failure } from '../../tray/fake/data.js';
+import { readTrouble } from './cameras.js';
 import { SITE } from './data.js';
+import { fakeSocket } from './media.js';
+import { record } from './recording.js';
+import { timeline } from './recordings.js';
 import { SCENES } from './scenes.js';
 
 const TRIES = 5;
@@ -12,7 +16,7 @@ const pause = (time) => new Promise((done) => { setTimeout(done, time); });
 const good = (doc, status = 200) => ({ status, doc });
 const bad = (status, code, error, values) => ({ status, doc: failure(code, error, values) });
 
-/** What the page starts with, and the `transport` for api.js. `query`: that of the page. */
+/** What the page starts with, the `transport` for api.js and the `mediaSocket` for the media connections. `query`: that of the page. */
 export function fakeServer(name, query) {
   const scene = Object.hasOwn(SCENES, name) ? SCENES[name] : SCENES['system-waiting'];
   const world = scene.make();
@@ -20,6 +24,7 @@ export function fakeServer(name, query) {
   const filled = { name: 'admin', password: 'a quiet green river', again: 'a quiet green river' };
   return {
     start: { ...structuredClone(scene.start), search: query.get('search') ?? undefined, ...(step && { wizard: { step, ...(step === 'summary' ? filled : {}) } }) },
+    mediaSocket: (path) => fakeSocket(path, (server) => world.media[server] ?? null),
     async transport(method, path, body) {
       await pause(150);
       // A copy, as over the network: the page never holds what the server changes later.
@@ -41,6 +46,9 @@ async function answer(world, method, path, body) {
     Object.assign(world, { expires: false, signedIn: false });
     return nobody();
   }
+  if (name === 'archive.timeline') return good({ results: body.targets.ids.map((id) => ({ target: id, ...recorded(world, id, body.with) })) });
+  const results = await record(world, name, body);
+  if (results) return good({ results });
   const work = Object.hasOwn(ACTIONS, name) && ACTIONS[name];
   if (!work) return bad(404, 'action.not_found', `There is no action ${name}.`, { action: name });
   await pause(700);
@@ -78,6 +86,11 @@ const OPEN = {
 };
 
 const failed = (code, error, values) => ({ state: 'failed', error: failure(code, error, values) });
+
+function recorded(world, id, { from, to }) {
+  if (world.timelineFails) return failed('database.timed_out', 'The database did not answer in time.');
+  return { state: 'done', value: timeline(readTrouble(id).number, from, to) };
+}
 
 /** One target of a call. It stops and undoes no other. */
 function toServer(world, id, work, given) {

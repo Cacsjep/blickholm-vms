@@ -11,6 +11,7 @@ use crate::fault::Fault;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Description {
+    pub maker: Option<String>,
     pub model: Option<String>,
     pub firmware: Option<String>,
     pub serial: Option<String>,

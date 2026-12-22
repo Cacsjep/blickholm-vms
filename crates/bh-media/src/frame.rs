@@ -1,9 +1,10 @@
-//! One whole picture or packet of sound, as a driver hands it over.
+//! One whole picture, packet of sound or document of metadata, as a driver hands it over.
 
 use std::sync::Arc;
 
 use crate::codec::Codec;
 use crate::error::MediaError;
+use crate::header::FrameKind;
 use crate::stream::StreamConfig;
 use crate::time::{MediaTime, UtcMicros};
 
@@ -16,7 +17,8 @@ pub const MAX_UNITS: usize = 4096;
 pub enum StartPoint {
     /// Needs the frames before it. An H.264 I-frame that is no IDR is one of these.
     No,
-    /// H.264 IDR, H.265 IDR and BLA, AV1 key frame, every MJPEG picture, every packet of sound.
+    /// H.264 IDR, H.265 IDR and BLA, AV1 key frame, every MJPEG picture, every packet of sound,
+    /// every document.
     Clean,
     /// H.265 CRA: pictures that follow it, but are shown just before it, need the GOP before.
     Open,
@@ -72,6 +74,10 @@ impl Frame {
 
     pub fn codec(&self) -> Codec {
         self.config.codec()
+    }
+
+    pub fn kind(&self) -> FrameKind {
+        self.codec().kind()
     }
 
     pub fn start(&self) -> StartPoint {

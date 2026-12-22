@@ -36,12 +36,7 @@ pub(crate) fn open<T>(
     read: Reader<T>,
 ) -> Read<Opened<T>> {
     let text = guard::check(bytes)?;
-    let options = ParsingOptions {
-        nodes_limit: MAX_NODES,
-        ..ParsingOptions::default()
-    };
-    let document =
-        Document::parse_with_options(&text, options).map_err(|error| error.to_string())?;
+    let document = tree(&text)?;
     let envelope = document.root_element();
     let soap = [SOAP_12, SOAP_11]
         .into_iter()
@@ -58,6 +53,15 @@ pub(crate) fn open<T>(
         return Err(format!("it holds {}", short(found.name())));
     }
     read(content).map(Opened::Answer)
+}
+
+/// `text` has been through the guard.
+pub(crate) fn tree(text: &str) -> Read<Document<'_>> {
+    let options = ParsingOptions {
+        nodes_limit: MAX_NODES,
+        ..ParsingOptions::default()
+    };
+    Document::parse_with_options(text, options).map_err(|error| error.to_string())
 }
 
 pub(crate) fn child<'a, 'i>(
