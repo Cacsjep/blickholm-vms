@@ -6,6 +6,7 @@ use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use bh_model::error::ApiError;
 use tao::platform::unix::WindowExtUnix;
@@ -125,6 +126,34 @@ pub(crate) fn open_folder(folder: &Path) -> io::Result<()> {
         .stdin(Stdio::null())
         .spawn()?;
     // Some file managers keep it running, so it is waited for apart; its end must be collected.
+    std::thread::Builder::new()
+        .spawn(move || opener.wait())
+        .map(|_| ())
+}
+
+/// How long `xdg-open` has to say that it failed. With some browsers it runs as long as they do.
+const OPEN_LIMIT: Duration = Duration::from_secs(3);
+
+/// Opens an address in the browser the person has chosen for the desktop.
+pub(crate) fn open_address(address: &str) -> io::Result<()> {
+    // Its output is not shown: a browser writes there for as long as it runs.
+    let mut opener = Command::new("xdg-open")
+        .arg(address)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| io::Error::new(error.kind(), format!("xdg-open: {error}")))?;
+    let began = Instant::now();
+    while began.elapsed() < OPEN_LIMIT {
+        match opener.try_wait()? {
+            Some(ended) if ended.success() => return Ok(()),
+            Some(ended) => {
+                return Err(io::Error::other(format!("xdg-open ended with {ended}")));
+            }
+            None => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
     std::thread::Builder::new()
         .spawn(move || opener.wait())
         .map(|_| ())

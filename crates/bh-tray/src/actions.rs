@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::Event;
 use crate::protocol::{Answer, Refusal, Shared, blocking};
-use crate::system;
 use crate::texts::{Language, Texts};
+use crate::{page, system};
 
 /// The answer of `GET /tray/context`.
 #[derive(Serialize)]
@@ -69,14 +69,7 @@ pub(crate) async fn route(
         ("POST", "/tray/language") => set_language(shared, body).await,
         ("POST", "/tray/choose-file") => choose_file(shared, body).await,
         ("POST", "/tray/open-log") => open_log(shared).await,
-        ("POST", "/tray/open-page") => Err(Refusal::new(
-            404,
-            ApiError::new(
-                "tray.no_page_yet",
-                "The web page of the server does not exist yet: this version is set up in the \
-                 tray app only.",
-            ),
-        )),
+        ("POST", "/tray/open-page") => open_page(shared).await,
         ("POST", "/tray/elevate") => elevate(shared).await,
         _ => return None,
     })
@@ -168,6 +161,11 @@ async fn open_log(shared: &Shared) -> Result<Answer, Refusal> {
     Ok(Answer::json(200, &Done {}))
 }
 
+async fn open_page(shared: &Shared) -> Result<Answer, Refusal> {
+    page::open(shared.service, &shared.client).await?;
+    Ok(Answer::json(200, &Done {}))
+}
+
 /// Shows a folder in the file manager. It blocks for a moment.
 pub(crate) fn open_folder(folder: &Path) -> Result<(), Refusal> {
     let refusal = |status, code: &str, reason: String| {
@@ -240,7 +238,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn there_is_no_page_yet() {
+    async fn a_recording_server_has_no_page() {
         let (status, json) = ask("POST", "bh://app/tray/open-page", "").await;
         assert_eq!((status, &json["code"]), (404, &"tray.no_page_yet".into()));
     }

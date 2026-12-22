@@ -1,6 +1,8 @@
 //! The pictures in the tray and on the window: the mark, and in the tray the state of the service
 //! as a dot and the kind of server as a small sign beside it. Drawn in code at the size asked for.
 
+use std::sync::LazyLock;
+
 use bh_model::service::{RecordingRole, ServiceKind};
 
 use crate::mark;
@@ -89,12 +91,21 @@ fn state_colour(state: State, is_light: bool) -> Colour {
     }
 }
 
-/// The proportions of `web/brand/favicon.svg`: its side, the radius of its corners, its colour and
-/// where the mark lies.
+/// The master file of the icon on a square; below its side, the radius of its corners, its colour.
+const FAVICON: &str = include_str!("../../../web/brand/favicon.svg");
 const TILE: f32 = 128.0;
 const TILE_CORNER: f32 = 24.0;
 const TILE_COLOUR: Colour = [0x05, 0x05, 0x07];
-const TILE_MARK: (f32, f32) = (37.0, 7.5);
+/// Where the mark lies on the square, as the master file says.
+static TILE_MARK: LazyLock<(f32, f32)> = LazyLock::new(|| translation(FAVICON).unwrap_or_default());
+
+/// The numbers of the first `translate(x y)` of an SVG.
+fn translation(svg: &str) -> Option<(f32, f32)> {
+    let (_, rest) = svg.split_once("translate(")?;
+    let (numbers, _) = rest.split_once(')')?;
+    let (x, y) = numbers.split_once([' ', ','])?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
 
 /// The icon of the window: the mark in white on a black square with round corners.
 pub(crate) fn window(side: u32) -> Picture {
@@ -202,17 +213,17 @@ mod tests {
 
     #[test]
     fn the_window_icon_is_the_favicon() {
-        let favicon = include_str!("../../../web/brand/favicon.svg");
-        for part in [
-            "viewBox=\"0 0 128 128\"",
-            "rx=\"24\" fill=\"#050507\"",
-            "translate(37 7.5)",
-        ] {
-            assert!(favicon.contains(part), "{part}");
+        for part in ["viewBox=\"0 0 128 128\"", "rx=\"24\" fill=\"#050507\""] {
+            assert!(FAVICON.contains(part), "{part}");
         }
+        assert!(translation(FAVICON).is_some());
+        assert_eq!(
+            translation("<g transform=\"translate(3 7.5)\">"),
+            Some((3.0, 7.5))
+        );
         let picture = window(48);
         assert_eq!(at(&picture, 0.0, 0.0)[3], 0);
         assert_eq!(at(&picture, 0.1, 0.5), [0x05, 0x05, 0x07, 0xff]);
-        assert_eq!(at(&picture, 0.6, 0.225), [0xff; 4]);
+        assert_eq!(at(&picture, 0.5, 0.225), [0xff; 4]);
     }
 }

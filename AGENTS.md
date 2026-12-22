@@ -6,7 +6,7 @@
 
 > **Firm rule 2: keep the guide current and small.** Behaviour, command, decision or rule changes: the guide changes in the same change. Section 9.
 
-What the owner wants is written in three files: `docs\agents\v1.md` (what V1 must do, the order of work, the vision), `docs\agents\owner-notes.md` (his standing wishes, binding) and `docs\architecture.md` (the heart after V1: decided, proposed, open). They say **what** and **why**. This file says **how to work here**. Where they disagree, the owner decides.
+What the owner wants is written in three files: `docs\agents\v1.md` (what V1 must do, the order of work, the vision), `docs\agents\owner-notes.md` (his standing wishes, binding) and `docs\architecture.md` (the heart after V1; topics in `docs\architecture\`). They say **what** and **why**. This file says **how to work here**. Where they disagree, the owner decides.
 
 Labels for facts: **[M]** measured (say where and when), **[D]** from documentation, not tried, **[U]** uncertain: measure before relying on it. Never turn a guess into [M].
 
@@ -207,9 +207,9 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
 - A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
 - In V1 the database is reached without TLS, so only on the same computer. The installer sets it up through `bh-setup`; no page asks for it. On Windows Postgres is the service `blickholm-vms-postgres`, on 127.0.0.1 from port 54320.
-- After V1 (owner, `docs\agents\owner-notes.md` 11): heavy data goes from the client to the recording server directly, through the management server only when that fails; a system has several sites.
+- After V1: `docs\architecture.md` section 3 lists what is decided.
 
-**Open** (not to be settled by a change): the questions of `docs\architecture.md` section 11.
+**Open** (not to be settled by a change): the questions of `docs\architecture.md` section 4.
 
 ---
 

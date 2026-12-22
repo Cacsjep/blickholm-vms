@@ -148,7 +148,7 @@ when the owner asks, and never push without being asked.
 The owner is the CEO and has told you to run the work toward V1 without asking for each step
 (2026-12-22): choose the cut, the order and, among the points `AGENTS.md` section 8 calls
 proposals, the option the guide recommends; record each such choice in section 8 and tell the
-CEO in the report. Still the CEO's: what `docs\architecture.md` section 11 leaves open, anything that costs money or
+CEO in the report. Still the CEO's: what `docs\architecture.md` section 4 leaves open, anything that costs money or
 reaches outside this machine, and a push.
 
 ## The design is yours to guard

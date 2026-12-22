@@ -43,9 +43,9 @@ async function tray(service, path) {
     await pause(600);
     return good({ path: 'C:\\Certificates\\VMS-01.pfx' });
   }
-  if (path === '/tray/open-log' || path === '/tray/language') return good({});
+  if (path === '/tray/open-page' || path === '/tray/open-log' || path === '/tray/language') return good({});
   if (path === '/tray/elevate') return bad(409, 'tray.elevation_declined', 'The question of Windows was answered with no.');
-  return bad(404, 'tray.no_page_yet', 'The web page of the server does not exist yet.');
+  return bad(404, 'tray.not_found', 'The tray program does not know this request.');
 }
 
 function isAway(service) {

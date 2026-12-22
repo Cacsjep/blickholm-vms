@@ -89,5 +89,6 @@ fi
 
 start
 if [ -z "$2" ] && [ "$service" = management ] && has_systemd; then
-    echo "Blickholm VMS is installed. Create the administrator at https://localhost:7443/"
+    echo "Blickholm VMS is installed. Create the administrator at https://127.0.0.1:7443/"
+    echo "  (from another computer: this computer's IPv4 address instead of 127.0.0.1)"
 fi

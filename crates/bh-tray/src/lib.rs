@@ -1,6 +1,7 @@
 //! The tray app of every Blickholm service, `bh-tray --service management|recording`: an icon that
 //! shows how the service is, and a small window with the product's own page, which talks to the
-//! service over its local channel. It may use `tao`, `tray-icon` and `wry` (no other crate names
+//! service over its local channel. With `--open-web` it only opens the web page of the management
+//! server in the browser. It may use `tao`, `tray-icon` and `wry` (no other crate names
 //! them), `tokio`, `serde`, `serde_json`, `windows-sys` and our crates except `bh-db`.
 //!
 //! The window system runs on the main thread (`app`, `tray`, `window`). Calls to the service, files
@@ -15,6 +16,7 @@ mod files;
 mod icon;
 mod instance;
 mod mark;
+mod page;
 mod place;
 mod protocol;
 mod state;
@@ -32,13 +34,14 @@ use crate::unix as system;
 #[cfg(windows)]
 use crate::windows as system;
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use bh_log::{Level, Options};
 use bh_node::service_name;
 
-use crate::arguments::Arguments;
+use crate::arguments::{Arguments, OPEN_WEB};
 use crate::instance::Start;
 use crate::texts::{Language, Message, Texts, key};
 
@@ -47,9 +50,14 @@ const TAKE_OVER_LIMIT: Duration = Duration::from_secs(10);
 
 /// Runs the tray app to its end; `main` returns what this returns.
 pub fn run() -> ExitCode {
-    let given = std::env::args_os()
+    let given: Vec<String> = std::env::args_os()
         .skip(1)
-        .map(|argument| argument.to_string_lossy().into_owned());
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    // Another program may have started this one and wait for it: a message box would hold it up.
+    if given.iter().any(|argument| argument == OPEN_WEB) {
+        return open_web(given);
+    }
     match Arguments::parse(given).and_then(start) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
@@ -61,6 +69,24 @@ pub fn run() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Opens the web page and ends, whether or not a tray app runs. An error goes to standard error.
+fn open_web(given: Vec<String>) -> ExitCode {
+    let texts = || {
+        let language = Language::current(system::user_folder().as_deref());
+        Texts::load(&files::web_folder(), language)
+    };
+    let sentence = match Arguments::parse(given) {
+        Ok(arguments) => match page::open_and_end(arguments.service) {
+            Ok(()) => return ExitCode::SUCCESS,
+            Err(refusal) => texts().cause("error", &refusal.error),
+        },
+        Err(message) => texts().say(&message),
+    };
+    // Nobody may listen there, which is no reason to panic.
+    let _ = writeln!(std::io::stderr(), "{sentence}");
+    ExitCode::FAILURE
 }
 
 fn start(arguments: Arguments) -> Result<(), Message> {

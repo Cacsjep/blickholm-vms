@@ -2,7 +2,7 @@
 //! of the user, the web view. The only unsafe code of this crate for Windows.
 #![allow(unsafe_code)]
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -196,27 +196,10 @@ pub(crate) fn elevate(service: &str) -> Result<(), Refusal> {
         Refusal::new(500, error)
     };
     let program = std::env::current_exe().map_err(|error| failed(error.to_string()))?;
-    let program: Vec<u16> = program.as_os_str().encode_wide().chain(Some(0)).collect();
-    let verb = wide("runas");
-    let arguments = wide(&format!("--service {service} --show"));
-    let _com = Com::begin();
-    // SAFETY: the texts end with a zero and outlive the call; the folder is optional, and the owner
-    // is null or a window of this process.
-    let started = unsafe {
-        ShellExecuteW(
-            own_window(),
-            verb.as_ptr(),
-            program.as_ptr(),
-            arguments.as_ptr(),
-            null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    let error = io::Error::last_os_error();
-    // The result is a number in the shape of a handle: above 32 it worked.
-    if started.addr() > 32 {
+    let arguments = format!("--service {service} --show");
+    let Err(error) = shell_execute("runas", program.as_os_str(), &arguments) else {
         return Ok(());
-    }
+    };
     if error.raw_os_error() == i32::try_from(ERROR_CANCELLED).ok() {
         return Err(Refusal::new(
             409,
@@ -228,6 +211,38 @@ pub(crate) fn elevate(service: &str) -> Result<(), Refusal> {
         ));
     }
     Err(failed(error.to_string()))
+}
+
+/// Opens an address in the browser the person has chosen in Windows.
+pub(crate) fn open_address(address: &str) -> io::Result<()> {
+    shell_execute("open", OsStr::new(address), "")
+}
+
+/// Has the shell of Windows do something with a program or an address.
+fn shell_execute(verb: &str, what: &OsStr, arguments: &str) -> io::Result<()> {
+    let verb = wide(verb);
+    let what: Vec<u16> = what.encode_wide().chain(Some(0)).collect();
+    let arguments = wide(arguments);
+    let _com = Com::begin();
+    // SAFETY: the texts end with a zero and outlive the call; the folder is optional, and the owner
+    // is null or a window of this process.
+    let started = unsafe {
+        ShellExecuteW(
+            own_window(),
+            verb.as_ptr(),
+            what.as_ptr(),
+            arguments.as_ptr(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let error = io::Error::last_os_error();
+    // The result is a number in the shape of a handle: above 32 it worked.
+    if started.addr() > 32 {
+        Ok(())
+    } else {
+        Err(error)
+    }
 }
 
 /// The window in front, when it is ours: a dialog then opens above it. Otherwise null, which means

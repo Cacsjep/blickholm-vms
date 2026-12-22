@@ -198,7 +198,7 @@ async fn pass_on(
 }
 
 /// No answer came from the service: 503 with the cause, its sentence and its code.
-fn unreachable(error: &ClientError) -> Refusal {
+pub(crate) fn unreachable(error: &ClientError) -> Refusal {
     let cause = error.api_error();
     let sentence = format!("The service did not answer: {}", cause.error);
     let error = ApiError::new("tray.service_unreachable", sentence)

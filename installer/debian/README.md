@@ -28,7 +28,7 @@ Signing is not done yet; its place in `build.sh` is marked.
 sudo apt install ./blickholm-vms-common_<v>_amd64.deb ./blickholm-vms-management_<v>_amd64.deb
 ```
 
-Nothing is asked. Settings, database and certificate are made and the service starts; then open `https://<computer>:7443/` and create the administrator. An update is the same command with the new files: it keeps settings, certificate and database.
+Nothing is asked. Settings, database and certificate are made and the service starts; then open `https://127.0.0.1:7443/` (from another computer: this computer's IPv4 address) and create the administrator. An update is the same command with the new files: it keeps settings, certificate and database.
 
 - **Server without a desktop:** add `--no-install-recommends`. apt installs recommended packages everywhere by default, here GTK and WebKitGTK for the tray app, and a package cannot tell whether there is a desktop.
 - **Who may administer:** root and the group `blickholm`. `sudo usermod -aG blickholm <user>`, then sign out and in again. The group may also read the log.

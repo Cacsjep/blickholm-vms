@@ -2,7 +2,7 @@
 import { call } from '../../js/api.js';
 import { h } from '../../js/dom.js';
 import { t } from '../../js/lang.js';
-import { banner, pill, run, say, sayFailure } from '../../js/ui.js';
+import { banner, pill, run, sayFailure } from '../../js/ui.js';
 
 /** For a call that waits until a person answered a window of the system. */
 export const PERSON_LIMIT = 600_000;
@@ -26,8 +26,7 @@ export function webPageButton(kind) {
     try {
       await call('POST', '/tray/open-page');
     } catch (problem) {
-      if (problem.status === 404) say(t('web.later'), 'warn');
-      else sayFailure(problem);
+      sayFailure(problem);
     }
   }), { kind });
   return button;

@@ -1,4 +1,5 @@
-//! Size and form of the guide: `AGENTS.md`, `CLAUDE.md` and the topic files in `docs/agents/`.
+//! Size and form of the guide: `AGENTS.md`, `CLAUDE.md`, the topic files in `docs/agents/` and the
+//! design files, `docs/architecture.md` and those in `docs/architecture/`, held to the topic rule.
 
 use crate::finding::Finding;
 
@@ -35,10 +36,15 @@ pub fn file(path: &str, text: &str) -> Vec<Finding> {
     findings
 }
 
-/// A file directly in `docs/agents/`, except the generated one.
+/// A design file, or a file directly in `docs/agents/` except the generated one.
 fn is_topic(path: &str) -> bool {
-    path.strip_prefix("docs/agents/")
-        .is_some_and(|name| name.ends_with(".md") && !name.contains('/') && name != "timing.md")
+    let directly_in = |folder: &'static str| {
+        path.strip_prefix(folder)
+            .filter(|name: &&str| name.ends_with(".md") && !name.contains('/'))
+    };
+    path == "docs/architecture.md"
+        || directly_in("docs/architecture/").is_some()
+        || directly_in("docs/agents/").is_some_and(|name| name != "timing.md")
 }
 
 /// `CLAUDE.md` holds the import, blank lines and at most one comment.
@@ -85,6 +91,15 @@ mod tests {
     fn a_topic_may_have_25_kb() {
         assert!(file("docs/agents/page.md", &guide(25_600)).is_empty());
         assert_eq!(file("docs/agents/page.md", &guide(25_601)).len(), 1);
+    }
+
+    #[test]
+    fn a_design_file_is_held_to_the_topic_rule() {
+        for path in ["docs/architecture.md", "docs/architecture/model.md"] {
+            assert!(file(path, &guide(25_600)).is_empty(), "{path}");
+            assert_eq!(file(path, &guide(25_601)).len(), 1, "{path}");
+            assert_eq!(file(path, "text\n").len(), 1, "{path}");
+        }
     }
 
     #[test]
