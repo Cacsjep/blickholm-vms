@@ -1,6 +1,6 @@
 # Users, rights and the way in
 
-Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owner-notes.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. The tables are in `docs\architecture\model.md`.
+Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. The tables are in `docs\architecture\model.md`.
 
 ## 1. Users and groups
 
@@ -52,20 +52,20 @@ Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owne
 
 - **[P]** A session is a cookie that scripts cannot read, as today. Not: a token in the storage of the browser.
 - **[P]** Ending a session, switching off a user or taking away a right works on open streams too: it comes to the recording servers with the configuration and is applied at once. Not: a check only at the start.
-- **[P]** A program that uses MCP signs in with an **access key** of a user, made in the page: it has a name, an end date, a mark of its last use, and may be limited to reading or to some rights of the user, never more. It is shown once and stored as a hash. Not: the user's password in the settings of another program.
+- **[P]** A program that uses MCP signs in with an **access key** of a user, made in the page: it has a name, an end date, a mark of its last use, and may be limited to reading or to some rights of the user, never more. It is shown once and stored as a hash. **decided** (N28): with it a program reads within the key's rights; every change waits until a person confirms it in the page (`ways.md` 6). Not: the user's password in the settings of another program.
 
 ## 5. Being let in at a recording server
 
 - **decided** (N11): live, playback and export go to the recording server directly first. It recognises a client without asking the management server for each request.
 - **[P]** By a **ticket** `{"user","groups","session","servers","until"}`, signed (Ed25519) by the management server that runs its site, valid for 10 minutes and renewed in the background. The public key, roles and grants come with the configuration, so the recording server decides itself what the groups may see. Not: a shared secret, or a list of cameras in the ticket.
-- **[P]** The page asks where a camera is, `GET /api/sensors/{id}/ways`:
+- **[P]** The page asks where a camera is, with the action `sensor.ways`:
 
-  `{"ticket":"...","ways":[{"kind":"direct","address":"192.0.2.10:8444"},{"kind":"relay","path":"..."}]}`
+  `{"ticket":"...","ways":[{"kind":"direct","address":"192.0.2.10:8444","hashes":["..."]},{"kind":"relay","path":"..."}]}`
 
-  It tries the direct ones in order, 2 s each, then the relay, and the direct ones again each minute. The user sees which way is in use, and why when it is the relay (N11). Not: both at once.
+  `hashes` are those of the recording server's certificate for browsers. The same port number holds for HTTPS and for WebTransport over UDP. It tries the direct ones in order, 2 s each, then the relay, and the direct ones again each minute. The user sees which way is in use, and why when it is the relay (N11). Not: both at once.
 - **[P]** For a camera of a child, the parent passes this question down; the child checks and signs. The relay then goes through the child and the parent. Not: a second signer at every recording server.
 - **[P]** The relay has a limit per server and says when it is full. Not: video that chokes the sign-in.
-- How the direct connection is built and what travels on it: `docs\architecture\recording.md`. **open**: the technique in the browser.
+- **decided** (N28): the direct way of a browser is WebTransport, the way through the management server runs over TCP. What travels on both: `docs\architecture\recording.md` 8.
 - **open**: how long the last known rights hold while the server above is away.
 
 ## 6. Doing things

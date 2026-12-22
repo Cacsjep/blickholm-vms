@@ -1,14 +1,15 @@
 # Operations and availability
 
-Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owner-notes.md`; C is the concept, `docs\agents\v1.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked.
+Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`; C is the concept, `docs\agents\v1.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked.
 
 ## 1. Installing, and the tray app
 
 - **decided** (N23): the installer sets up what it can know or create. The one of the management server brings Postgres, reachable from the same computer only, creates database, user and password and writes the settings. After it, the technician opens the page and creates the administrator, nothing else. A page asks only what only a person can know.
 - **decided** (N23): uninstalling asks once whether the database and the recordings are kept, and says what each choice means. **[P]** Kept is the default, and an uninstall without questions keeps them unless told otherwise.
 - **decided** (N19): the tray app is only for the service itself and for what the page cannot do: state, restart, port, certificate, log, and on a recording server the management server's address. Everything else is in the page. No new function of this folder's files goes into the tray app.
+- **decided** (N28): the installer opens the UDP port of a recording server in the firewall, the same number as its HTTPS port. **[P]** On Windows the rule names the program, as the one for TCP does today, so a port changed in the tray app needs no new rule. On Debian and Ubuntu the package adds the rule where `ufw` is active and says the port otherwise. Uninstalling removes it. A firewall in between is not ours: then video goes through the management server, and the page says why.
 - **decided** (N20): servers are addressed by IPv4 and work in UTC. The page shows the zone and format of the user. **[P]** A server whose clock is more than 2 s off its management server's says so as a part of its state, because recordings, tickets and rules depend on it. We do not set the clock of the computer.
-- **decided** (N25): the source is public under PolyForm Noncommercial 1.0.0; commercial use needs a written licence from Blickholm. A contribution from outside needs the agreement that Blickholm may license it commercially. Every dependency must allow this. **open**: whether the product itself checks a licence.
+- **decided** (N25): the source is public under PolyForm Noncommercial 1.0.0; commercial use needs a written licence from Blickholm. A contribution from outside needs the agreement that Blickholm may license it commercially. Every dependency must allow this. FFmpeg (LGPL, as separate libraries) is decided (N28); its licence and the patents on codecs are checked before the first sale. **open**: whether the product itself checks a licence.
 - **decided** (N26): code signing of installers and programs is set aside until the product is near a first customer. It holds nothing back.
 
 ## 2. Updates

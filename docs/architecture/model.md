@@ -1,8 +1,8 @@
 # The data model
 
-Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owner-notes.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked or not measured.
+Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked or not measured.
 
-Words: a **sensor** is one picture source of a device; the page calls it "camera". The **home server** of a device is the recording server it is assigned to. A **child** is a management server under a **parent**. The **owner** of a row is the one management server that may write it.
+Words: a **sensor** is one picture source of a device; the page calls it "camera". The **large** and the **small stream** are the main and sub stream of N4. The **home server** of a device is the recording server it is assigned to. A **child** is a management server under a **parent**. The **owner** of a row is the one management server that may write it.
 
 ## 1. The shape
 
@@ -61,15 +61,16 @@ installation
 
 | Entity | Fields | Belongs to | Many |
 |---|---|---|---|
-| **Device** | name, driver and its settings, IPv4 address, port, login name, password, on or off; read from it: maker, model, firmware, serial number, hardware address | home server | home server, login, on or off, driver settings |
+| **Device** | name, driver and its settings, IPv4 address, port, login name, password, on or off; read from it: maker, model, firmware, serial number, hardware address; its certificate; how it was signed in to; what is unprotected (N28) | home server | home server, login, on or off, driver settings |
 | **Sensor** | name, number on the device, description, on or off, may it be moved (PTZ) | device | on or off, description |
 | **Part** | kind (input, output, microphone, speaker, metadata), number, name, on or off, the sensor it goes with, normal state of an input, pulse of an output | device | on or off, normal state, pulse |
-| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance; what the device offers | sensor | all wanted values |
+| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance (1 s in our profile, N28); our own profile or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
 | **Stream use** | use (live, live small, analysis), stream or automatic | sensor | yes |
-| **Recording profile** | name, stream or automatic, mode, seconds before and after, days, storage, with sound, with metadata, on or off | sensor | yes, also add and remove |
+| **Recording profile** | name, stream or automatic, mode, seconds before and after, where the seconds before come from (large or small stream), days, storage, with sound, with metadata, on or off | sensor | yes, also add and remove |
 
 - **decided** (N24): a device is reached through a driver, and the model never knows which one. The driver's own settings are kept as the driver describes them. What a driver is and says: `docs\architecture\drivers.md`.
 - **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **[P]** That is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough.
+- **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones; else the highest resolution is the large stream and a lower one the small. A stream is pulled only while something needs it. Only the stream chosen for recording is recorded; the small one as well is an option per camera, which is one more recording profile.
 - **[P]** `live` and `live small` are two uses, and the page picks by the size of the tile. Not: 16 tiles in 4K.
 - **[P]** Recording is no row in the uses, because there can be several: each profile names its own stream (N13: one that keeps 24 hours, one that keeps much longer). How they are written once and kept apart: `docs\architecture\recording.md`.
 - **[P]** Profiles are rows of the sensor, not links to a shared template. A bulk change gives the same comfort, and a camera with an exception stays simple. Not: a template whose edit changes 3,000 cameras unseen.

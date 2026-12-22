@@ -1,16 +1,14 @@
 # The camera driver layer
 
-Marks: **decided** by the owner (N = `docs\agents\owner-notes.md`, A = `AGENTS.md`), **[P]** proposed, **open** (section 9). Facts: [D] read in the source named, [U] not checked. Sources (S1 to S10) are in section 10. Nothing was run.
+Marks: **decided** by the owner (N = the owner's notes, see `docs\architecture.md`; A = `AGENTS.md`), **[P]** proposed, **open** (section 9). Facts: [D] read in the source named, [U] not checked. Sources (S1 to S10) are in section 10. 
 
-- **decided** (N24): a device is reached through a driver, and the heart never knows which. ONVIF first, generic RTSP second, makers later (Axis first). One versioned contract with a fixed list of errors.
-- **decided** (N4, N12, N15): a big and a small stream; 200 to 300 cameras a server; one change on many devices, an answer for each.
-- **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones. Else the highest resolution is the big stream and a lower one the small. A stream runs only while something needs it, and still starts at once (aim: well under 0.5 s in the local network).
+- **decided** (N24): a device is reached through a driver, and the heart never knows which. ONVIF first, generic RTSP, makers later (Axis first). One versioned contract with a fixed list of errors.
+- **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones. Else the highest resolution is the large stream and a lower one the small. A stream runs only while something needs it, and still starts at once (aim: well under 0.5 s in the local network).
+- **decided** (N28): a key frame every second in our own profile, a warning above 4 s, a dynamic distance (Zipstream) as a choice per camera. A certificate is remembered silently; a person is asked when it changes. Nobody is prevented from adding a camera: what is unprotected is a warning and a mark.
 
 ## 1. What others do
 
 ### Milestone's MIP Driver Framework
-
-How it is cut [D S1, S2]: `DriverDefinition` gives `DriverInfo` and makes a `Container` for each device. Of its managers, connection and configuration are required, the others optional. Frames are pulled one at a time.
 
 | Point | Does well | Falls short | Ours [P] |
 |---|---|---|---|
@@ -21,22 +19,21 @@ How it is cut [D S1, S2]: `DriverDefinition` gives `DriverInfo` and makes a `Con
 | Tests | A tool, a sample with a simulated device [D S3, S4] | Not events and inputs [D S4] | Simulator with faults first |
 | Version | Of the driver [D S2] | No field for the contract [D S2] | Checked at start |
 
-**Its errors.** Three exceptions exist: `MIPDriverException`, `AuthenticationException`, `ConnectionLostException`. A live stream knows three states: `DataReceived`, `NoData`, `NoConnection` [D S2]. Milestone in its developer forum: a driver cannot show its own message when hardware is added; it is the same for all, only the log is left [D S5]. It reads "Failed to detect or verify the hardware's driver, credentials, or address".
+**Its errors.** Three exceptions exist (driver, authentication, connection lost), and a live stream knows three states [D S2]. A driver cannot show its own message when hardware is added; it is the same for all, only the log is left [D S5].
 
 ### OpenXClient
 
 No device code. Worth taking (MIT, keep the notice):
 
-- `src\h26x.rs`, `src\av1.rs`: codec, key frame and size from the stream itself, for `bh-media`.
+- For `bh-media`: `recording.md` 2.
 - `src\api\devadmin.rs`: `scan_state` keeps "found", "answered but refused the login" and "nothing there" apart.
-- `src\ptz.rs`: a moving camera is stopped when the page is silent for two seconds; a stop is repeated until it gets through.
-- Not to take: `src\recorders.rs` `unreachable`, which finds the reason by words in a text.
+- `src\ptz.rs`: a moving camera is stopped when the page is silent for two seconds.
 
 ### ONVIF
 
-Services we use: **Device** (model, firmware, serial, users; the clock is readable without a login [D S6]), **Media2**, or Media on older devices (sources, profiles, encoders, stream address; `GetVideoEncoderInstances` gives the limit of encoders [D S7]), **Events** (motion, tampering, inputs, by asking repeatedly), **PTZ**, **Imaging**, **Device IO**, and **Recording, Search, Replay** for the card.
+Services we use: **Device** (the clock is readable without a login [D S6]), **Media2**, or Media on older devices (`GetVideoEncoderInstances` gives the limit of encoders [D S7]), **Events** (by asking repeatedly), **PTZ**, **Imaging**, **Device IO**, and **Recording, Search, Replay** for the card.
 
-Profiles [D S8]: **S** basic video, **T** H.265, imaging, events, **G** recordings on the device, **M** analytics metadata. No new product can be registered for S after 31 March 2027; T replaces it. [P] We build for T and fall back to Media.
+[P] We build for Profile T and fall back to Media: no new product can be registered for Profile S after 31 March 2027 [D S8].
 
 ## 2. What a driver is in our code
 
@@ -47,9 +44,10 @@ Profiles [D S8]: **S** basic video, **T** H.265, imaging, events, **G** recordin
 | `bh-http` | 2 | exists; gains a client for devices: digest sign-in, remembered certificate |
 | `bh-driver-onvif`, `bh-driver-rtsp`, `bh-driver-axis` | 3 | One crate a driver |
 
+- **decided** (N28): `bh-rtsp` is our own client, tested against broken and hostile input. It is the one exception to "no own parsers of hostile input" in `docs\agents\dependencies.md`, for RTSP, SDP and RTP only; TLS and hashes stay with the crates we have. [P] Its price: safe Rust, an end to every buffer, parsers as plain functions over bytes, and a test that feeds them thousands of cut, swapped and oversized messages from a fixed seed.
 - [P] Two traits are required: `Driver` (about, discover, probe, connect) and `Device` (describe, health, prepare). The others are small and optional: `Settings`, `Events`, `Ptz`, `Outputs`, `Clock`, `Recordings`, `Talk`. A device hands out what it has: `fn ptz(&self) -> Option<&dyn Ptz>`. Async methods return a boxed standard `Future`, no macro (A 2.3).
 - [P] A driver is one line in a list of the program `bh-recording` and one in its `Cargo.toml`. The model names a driver by a text id (`onvif`, `axis`), not an enum, so a new driver does not change `bh-model`.
-- [P] A maker's driver may use another driver: a crate `bh-onvif` (layer 2) holds what both share.
+- [P] `bh-onvif` (layer 2) holds what the ONVIF driver and those of makers share.
 
 ### Drivers by other people
 
@@ -58,11 +56,10 @@ Profiles [D S8]: **S** basic video, **T** H.265, imaging, events, **G** recordin
 | Crash | A panic ends one device's task; an abort, a leak or blocking code hits all | Hits only that driver |
 | Load, build | One task a stream; one leaf crate | One more copy a frame; no build |
 | Who writes it | Rust, built by us, with a contributor's agreement (N25) | Anybody, any language, own licence [U: legal advice] |
-| Version | Always fits | Agreed at start |
 
 **[P] Both, in stages.** Stage 1: our drivers in our process. Stage 2, when an outsider asks: `bh-driver-remote` starts the foreign program and passes the same contract on: HTTP with JSON over the local channel, frames in the format of `bh-media` over a second local connection. One process a driver.
 
-Cost: from the first day every type of the contract goes through `serde`, and a test sends the simulated driver through JSON and back. A stack overflow in our driver still ends the recording server, so driver crates have no `unsafe`, no native code, and an end to every buffer.
+Cost: from the first day every type of the contract goes through `serde`, tested with the simulated driver. A stack overflow in our driver still ends the recording server, so driver crates have no `unsafe`, no native code, and an end to every buffer.
 
 ## 3. The contract
 
@@ -73,11 +70,11 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 | **about** | nothing | id, name, versions, makers, what it can do, codes of its own |
 | **discover** | network or address range, time limit | devices one by one: address, name, model, serial or MAC, how found |
 | **probe** | address, port, login if there is one | no, or yes with a certainty: `exact` (the maker's own interface answered), `likely`, `possible`; and why |
-| **connect** | address, login, remembered certificate | a signed-in device, in which way, encrypted or not |
+| **connect** | address, login, remembered certificate, way used last | a signed-in device, in which way, with its warnings (section 4) |
 | **describe** | nothing | model, firmware, serial, MAC; sensors; streams with codec, size, rate, GOP; audio, inputs, outputs, metadata streams; PTZ; missing functions and why. Each part with a key that stays |
 | **read settings** | which part | key, type, value, range or list, unit, whether a change restarts something |
 | **change settings** | list of key and value | per setting: done, done with another value (asked, got), or error |
-| **create profiles** | wanted big and small stream | per stream: created, or `stream.profile_not_created` and the existing one to use |
+| **create profiles** | wanted large and small stream, key frame each second | per stream: created, or `stream.profile_not_created` and the existing one to use |
 | **prepare** | stream, transport order, sink | a *ready* session: signed in, DESCRIBE and SETUP done, kept alive, nothing sent |
 | **start**, **pause** | ready session | runs: transport, codec, size; or ready again. Ends with a reason |
 | **key frame** | session | asked and in which way, or `stream.key_frame_unsupported` |
@@ -87,13 +84,14 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 | **output**, **talk** | on, off, pulse; sound packets | done |
 | **health** | nothing | uptime, sessions, temperature, card, as far as the device says |
 | **clock** | read, or set after a person agreed | device time, difference to the server, where it gets its time |
-| **firmware** | nothing | version, functions that need a newer one. No updating in 1.0 |
+| **firmware** | nothing | version, functions that need a newer one |
 | **recordings** | stream, from, to | spans that exist, then their packets with recorded times |
 
 - [P] **Discovery and probe.** All drivers search side by side. Results with the same serial, MAC or address become one row that names each driver and its certainty; the most certain is chosen, a maker's before ONVIF, ONVIF before RTSP, and the user can change it. A typed login is tried once per address, so no account gets locked.
-- [P] **Transport.** RTP over the RTSP connection (TCP) first; then UDP. ONVIF demands UDP of a device and only recommends TCP [D S9], so the order is a setting. Video over TLS: question 4.
+- [P] **Transport.** RTP over the RTSP connection (TCP) first; then UDP. ONVIF demands UDP of a device and only recommends TCP [D S9], so the order is a setting. Encrypted video first (RTSP over TLS or through HTTPS), else plain with the warning `open.video`.
 - [P] **Frames.** The driver puts the network packets together into one whole frame, once, in the form `bh-media` fixes. After that all share it by reference, uncopied and undecoded. With it: codec, key frame or not, changed codec settings, packets lost before it, times.
 - [P] **Times.** The driver invents none. It hands over the RTP time, the device's clock where sent (RTCP) and the arrival; the recording server makes one time of them.
+- **decided** (N28): **sign-in** tries HTTPS before HTTP and digest before basic. [P] In each, digest, then the ONVIF token, then basic. The next way is tried only when the device does not offer the one before, never because a password was refused: that would lock the account and show the password. When a known device later offers only a weaker way, a person confirms it first, as with a changed certificate (`auth.weaker`): somebody may stand in between.
 - [P] **A slow receiver** never holds up a driver. The sink takes or refuses at once; after a refusal the driver goes on with the next key frame and counts the loss.
 - [P] **Many devices** (N15). The recording server does the list; a failed device is repeated alone. Settings with the same meaning (`stream.rate`, `stream.gop`) have the same key in all drivers.
 
@@ -101,9 +99,9 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 
 - [P] **Start** sends PLAY and asks for a key frame at once. Ways to ask: ONVIF `SetSynchronizationPoint` [D S7]; an RTCP message (PLI), the only one in plain RTSP and only recommended by ONVIF [D S9]; Axis `SET_PARAMETER` with `Renew-Stream: yes` [D S10]. If none works, the start waits for the next key frame.
 - [P] **Cost while idle.** One connection and one session in the camera for each ready stream, one small request per half session timeout (often 60 s [D S10]). For 300 cameras with two streams: 600 connections, about 20 requests a second, under 0.2 Mbit/s, estimated [U]. Whether the encoder rests meanwhile is [U].
-- [P] **PAUSE is optional for live in ONVIF** [D S9]; Axis has it [D S10]. A camera without it gets TEARDOWN and at once a new SETUP, so it is ready again (`setup`). One that drops ready sessions three times in 10 min is no longer kept ready: the description is remembered, a start does SETUP and PLAY (`cold`).
-- [P] **Few sessions.** Running streams go first, then ready ones, small before big. At the limit the driver gives up a ready session, never a running one, and remembers the limit.
-- [P] **Start time is measured**, from "start" to the first decodable frame, for every start. The stream's state holds the way used, the last value and the median of 20, beside running, ready or cold and for whom.
+- [P] **PAUSE is optional for live in ONVIF** [D S9]; Axis has it [D S10]. A camera without it gets TEARDOWN and at once a new SETUP, so it is ready again (`setup`). One that refuses or drops ready sessions three times in 10 min is no longer kept ready: the description is remembered, a start connects, signs in, does SETUP and PLAY (`cold`).
+- [P] **Few sessions.** At the limit the driver gives up a ready session (large before small), never a running one, and remembers the limit.
+- [P] **Start time is measured**, from "start" to the first decodable frame, for every start. The stream's state holds the way used, the last value and the median of 20.
 
 ## 4. Errors: the major point
 
@@ -130,9 +128,8 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 | `timeout.connect` | {address} did not answer on port {port} within {seconds} s. It is off, or a firewall is in the way. | quick |
 | `timeout.tls`, `timeout.sign_in`, `timeout.read`, `timeout.stream_start` (connected, then no answer in that step) | The device did not answer "{asked}" within {seconds} s. It may be overloaded or starting. | quick |
 | `timeout.first_frame` | {stream} was started over {transport}, but no picture came in {seconds} s. | quick |
-| `tls.not_offered` | Port {port} answers without encryption. Choose HTTP, or switch on HTTPS in the device. | no |
 | `tls.required` | The device accepts only encrypted connections. Choose HTTPS and its port. | no |
-| `tls.too_old` (no common version or cipher) | The device only offers old encryption ({offered}). Update it, or choose HTTP. | no |
+| `tls.too_old` (and no HTTP either) | The device only offers old encryption ({offered}), which we cannot speak. Update it, or switch on HTTP there. | no |
 | `tls.changed` | The certificate is not the one known since {since}. Confirm it if the device was reset; else this may be another one. | slow |
 | `tls.refused` (any other handshake failure) | The encrypted connection failed: {reason}. Check the certificate in the device. | slow |
 | `protocol.other` | {address} does not speak {wanted}. It answered: {found}. Check port and driver. | no |
@@ -147,15 +144,16 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 | `auth.wrong_password` | The device refused the user {user} or the password. Check both; ONVIF may need a user of its own. | careful |
 | `auth.locked` | The device locked {user} after too many wrong sign-ins, for {minutes} min. Then try the right password. | after the lock, once |
 | `auth.clock` | The device refused the sign-in, probably because its clock is off by {difference} (it says {device_time}). Set its clock. | slow |
-| `auth.method` | The device only offers {offered} to sign in, which we do not take, or not unencrypted. Switch on HTTPS or digest. | no |
+| `auth.method` | The device only offers {offered} to sign in, which we do not know. Switch on digest there. | no |
+| `auth.weaker` | The device was signed in to with {before} and now only offers {now}. Confirm it if somebody changed the device. | slow |
 | `auth.right_missing` (signed in, but not allowed) | {user} may not do "{asked}". Give it the right {right} in the device, or take another user. | no |
 | `firmware.too_old` | {function} needs firmware {needed}; installed is {installed}. Update the device. | no |
 | `function.missing` | This model has no {function}. | no |
 | `stream.profile_missing` | The device no longer has the stream profile {profile}. It offers: {offered}. Choose one. | slow |
-| `stream.profile_not_created` (camera refuses, or no encoder is free) | No stream of our own could be made: {reason}. In use: {big} as big and {small} as small stream. | no |
+| `stream.profile_not_created` (camera refuses, or no encoder is free) | No stream of our own could be made: {reason}. In use: {large} as large and {small} as small stream. | no |
 | `stream.ready_lost` | The camera ended the ready connection of {stream} after {seconds} s: {reason}. The next start takes about {start} ms. | at once; third time in 10 min: `cold` |
 | `stream.ready_limit` | The camera allows only {limit} sessions, so {stream} is not kept ready. It starts in about {start} ms. | when a session is free |
-| `stream.key_frame_unsupported` | The camera sends no key frame on request (tried: {ways}). A start waits up to {gop} s. Set a shorter GOP. | no |
+| `stream.key_frame_unsupported` | The camera sends no key frame on request (tried: {ways}). A start waits up to {gop} s. | no |
 | `stream.address_wrong` (RTSP 404) | The device has no stream at {path}. See the maker's manual. | no |
 | `stream.codec_unsupported` | {stream} is sent as {codec}, which is not supported. Set one of these in the device: {supported}. | slow |
 | `stream.size_unsupported` | {asked} is not possible for this stream. Possible: {offered}. | no |
@@ -180,6 +178,15 @@ Cost: from the first day every type of the contract goes through `serde`, and a 
 | `internal` (panic or broken promise) | The driver {driver} failed ({where}). This is not the device's fault. Send us the log ({log}). | quick, then slow |
 | `unexpected` (nothing above fits) | "{asked}" failed in a way we do not know: {answer}. Send us the log ({log}). | slow |
 
+**Warnings** [P]. They stop nothing. The device carries them in its state until the reason is gone. The page shows them when adding, then as a mark in lists and in the view of the camera, and can filter by them.
+
+| Code | Sentence |
+|---|---|
+| `open.password` (basic over HTTP) | The password of {user} goes to the device unprotected: anybody in the network can read it. Switch on HTTPS or digest there. |
+| `open.control` (HTTP) | Settings and commands are not encrypted, because {reason}. Switch on HTTPS there. |
+| `open.video` | The video is not encrypted, because {reason}. |
+| `stream.key_frames_far` (over 4 s) | Key frames of {stream} are {seconds} s apart, so jumps and starts take longer. Set 1 s, or turn off the dynamic distance. |
+
 Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, every other step and a silent stream 10 s, key frame twice the GOP and at least 10 s.
 
 **Clock** [P]. Digest sign-in sends no time. The older ONVIF token does; for it the driver reads the device's clock first and uses that. So `auth.clock` is rare: token refused and clock more than 5 s off. A difference is always reported, because it spoils recordings from the card.
@@ -191,11 +198,11 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 | Step | Done reads, for example |
 |---|---|
 | `find` | 192.0.2.20 answers |
-| `secure` | Encrypted, certificate remembered |
+| `secure` | Encrypted, certificate remembered; or: not encrypted, and why |
 | `identify` | ONVIF, likely (Profile T) |
 | `sign_in` | Signed in as vms with digest |
 | `read_device` | Firmware 11.2, 1 sensor, 2 inputs, clock 3 s off |
-| `read_streams` | Main 3840 x 2160 H.265, sub 640 x 360 H.264 |
+| `read_streams` | Large 3840 x 2160 H.265, small 640 x 360 H.264 |
 | `set_up` | Two profiles created; or: the camera's own are used, and why |
 | `first_frame` | A picture of each stream after 0.8 s |
 
@@ -214,7 +221,7 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 - [P] **Simulated device**, crate `bh-sim-device`: it really speaks ONVIF and RTSP, plays short H.264 and H.265 files, and is told which fault to show ("clock 14 min off", "no key frame"). `cargo xtask load` uses it too.
 - [P] **Conformance test**, crate `bh-driver-check`, for every driver, against the simulator: each fault gives its code; sentences have their values; time limits hold; cancelling ends all tasks; no secret in an error or log line; frames are whole and their times rise; a huge, cut or wrong answer gives a code, never a panic. A driver lists the codes it cannot produce.
 - **Real devices** (A 5.3): the address and login come from the environment at run time (`BH_TEST_CAMERA`, `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD`); without them the test says it was skipped. Nothing about a real device is ever written into a file: no address, serial, picture, answer or log. An odd answer becomes a simulator fault written by hand with invented values.
-- **Needs a real device**: lock after wrong logins, busy and full devices, real certificates, true limits of encoders and sessions, PAUSE, ready sessions, start times, clock, card, PTZ, days of running. First: the owner's Axis camera, model unknown.
+- **Needs a real device**: lock after wrong logins, real certificates, true limits of encoders and sessions, PAUSE, start times, clock, card, PTZ, days of running. First: the owner's Axis camera.
 
 ## 8. Order of building
 
@@ -229,15 +236,12 @@ Time limits [P], [U] until tried with real devices: connect and TLS 5 s each, ev
 9. PTZ, metadata, sound; then the card.
 10. Axis driver; the contract becomes 1.0.
 
-RTSP comes first because ONVIF video runs over it.
+**decided** (N28): RTSP just before ONVIF, whose video runs over it; ONVIF stays the first real driver.
 
 ## 9. Questions for the owner
 
 1. **Drivers by other people.** A: only built with us. B: separate processes later. C: separate processes from the start, for ours too. **Recommended: B.** C delays the first camera.
-2. **A camera's certificate.** A: remember it silently when adding, ask only when it changes. B: a person confirms each. C: do not check. **Recommended: A.** Nobody can judge B.
-3. **Weak sign-in.** Some older devices take only the ONVIF token or a plain password over HTTP. A: refuse. B: use the strongest way offered, mark the device "not encrypted", never send a plain password without TLS. C: allow all. **Recommended: B.**
-4. **RTSP client.** `retina` (MIT or Apache-2.0) is made for cameras. It has no PAUSE, keeps a session alive only while it plays, has no error type a program can read and no ONVIF replay [D S9]; key frame requests, AV1 and TLS are not named. Video would first run unencrypted, against A section 1. A: use it and offer its author these parts. B: our own client in safe Rust, fuzzed. An exception to `docs\agents\dependencies.md` (no own parsers of hostile input). **Recommended: B** (was A): N27 needs what it lacks.
-5. **Next devices**, after the Axis. **Recommended:** an inexpensive Hikvision or Dahua, then one with several sensors or PTZ.
+2. **Next devices**, after the Axis. **Recommended:** an inexpensive Hikvision or Dahua, then one with several sensors or PTZ.
 
 ## 10. Sources
 
@@ -245,7 +249,7 @@ RTSP comes first because ONVIF video runs over it.
 - S3: `DemoDriver` in `github.com/milestonesys/mipsdk-samples-plugin`
 - S5: `forum.milestonesys.com/t/mip-driver-error-handling/14087`
 - S6, S7: ONVIF Core (8.3.6) and Media2 (5.3.5, 5.7.1), 26.06. S8: `onvif.org/profiles`
-- S9: ONVIF Streaming 26.06 (5.1.1, 5.1.3, 5.2.2); `github.com/scottlamb/retina`
+- S9: ONVIF Streaming 26.06 (5.1.1, 5.1.3, 5.2.2)
 - S10: `developer.axis.com/vapix/network-video/video-streaming/`
 
 End of the guide.

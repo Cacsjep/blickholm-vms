@@ -1,6 +1,6 @@
 # Three ways to everything, from one declaration
 
-Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owner-notes.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked. All code and JSON here is a sketch.
+Marks: **decided** (by the owner, with the note: N1 to N28 are the owner's notes, see `docs\architecture.md`), **[P]** proposed, **open** (a question of `docs\architecture.md`). "Not:" names the rejected alternative. [U] is not checked. All code and JSON here is a sketch.
 
 ## 1. What is decided
 
@@ -8,7 +8,8 @@ Marks: **decided** (by the owner, with the note: N1 to N26 are `docs\agents\owne
 - **decided** (N15): everything a user can do in the page exists as an MCP tool from the day it is built. A route says what it does, takes and gives and who may call it. No step is known to the page only.
 - **decided** (N15): a setting is changed on many devices in one action. Each device shows its own progress and result, and one that failed says why and can be tried again.
 - **decided** (N16): the many are chosen by hand, by folder, by site or by model.
-- **decided** (N15): what must not run without a person's consent says so in the description.
+- **decided** (N28): MCP changes nothing by itself. Every change a program or the agent asks for waits in the page until a person confirms it. Reading within the rights of the key is allowed.
+- **decided** (N15): the description says what must not run without a person's consent. **[P]** That is `effect`: everything but `Reads`.
 - **decided** (N17): where a task has several steps or a right order, a wizard leads through it.
 
 Today there are two halves. `Router::route` in `bh-http` knows method, path, who may call and a sentence, but not the inputs. `defineNode` in `web\app\js\nodes\registry.js` knows how a kind of thing looks and what it is found by, but only in the page. `decisions.js` knows by hand which paths accept, refuse and remove a server. Neither can make a form or a tool list.
@@ -27,8 +28,7 @@ An action says:
 | `gives` | the kind of answer: nothing, a thing, a list of a kind, a value of its own |
 | `right` | the right of `access.md` it needs at each target |
 | `target` | none, one of a kind, or many of a kind |
-| `effect` | `Reads`, `Changes`, or `Loses` (something cannot be got back) |
-| `consent` | whether a person must confirm it when it does not come from their own click |
+| `effect` | `Reads`, `Changes`, or `Loses` (something cannot be got back). Over MCP all but `Reads` wait for a person |
 | `runs` | `AtOnce`, or `Job` for work that takes time |
 
 ```rust
@@ -40,7 +40,6 @@ pub const ACCEPT: Action = Action {
     right: Right::Operate,
     target: Target::Many(Kind::Server),
     effect: Effect::Changes,
-    consent: Consent::Needed,
     runs: Runs::AtOnce,
 };
 ```
@@ -67,7 +66,7 @@ A thing says: `kind`, a sentence, the kinds it lies under, the right to see it, 
 | **Command line** | later, `bh-ctl do server.accept ...`, for scripts |
 
 - **[P]** One path for all actions, also for reading. Not: a hand-made path for each, whose pieces would have to be described as well. `effect` says whether a call may be repeated safely.
-- **[P]** `Router::route` stays for what is not a function of the product: files, sign-in, the first administrator, server to server, the local channel, and streams (video, changes). A test lists every route with `Access::User` and fails when one appears that is not on that short list.
+- **[P]** `Router::route` stays for what is not a function of the product: files, sign-in, the first administrator, server to server, the local channel, the media calls of a recording server (`recording.md` 9), and the stream of changes. A test lists every route with `Access::User` and fails when one appears that is not on that short list.
 - **[P]** Texts for people are keys made from the names: `action.server.accept.label`, `.done`, `action.server.accept.site.label`. A test in `bh-management` compares the catalogue with the language files, so a new action without German text fails (N6).
 - **[P]** The page may have a better form for an action (drawing a zone, a wizard). It sends the same action with the same inputs. The built form is the default, not the limit.
 
@@ -99,7 +98,7 @@ A thing says: `kind`, a sentence, the kinds it lies under, the right to see it, 
 
 1. Find the action; check the inputs.
 2. Turn the targets into a list; check the right at each one.
-3. Ask for consent where needed (section 6).
+3. Not `Reads`, and from MCP or the agent: keep it as a plan and stop here (section 6).
 4. Find the owner of each row. Rows of another site go there as the same action (`model.md` 6), with the real user.
 5. Run the handler, once per target. Write the audit entry with the value before and after.
 6. Answer per target, or with the id of a job.
@@ -120,10 +119,13 @@ A thing says: `kind`, a sentence, the kinds it lies under, the right to see it, 
 ## 6. Consent
 
 - **[P]** A click of a signed-in person in the page or the smart bar is their consent. For `Loses`, the page asks first and names what is lost. Nothing is lost on one click (`AGENTS.md` 4).
-- **[P]** An action with `Consent::Needed` that comes over MCP or from the agent is not carried out but kept as a **plan**: action, targets, before and after, and who asked. The page shows it to that user, who confirms or refuses. The program gets the plan's id and can ask how it ended. A plan ends after one hour.
+- **decided** (N28): every change that comes over MCP or from the agent waits. **[P]** It is kept as a **plan**: action, targets, before and after, and who asked. The page shows it to the user of the key and to whoever holds the right at all its targets; one of them confirms or refuses. The program gets the plan's id and can ask how it ended.
+- **[P]** A plan waits without a time limit. On confirming, `try` runs again, and when the answer is another one than shown, the person sees the new one first. At most 100 plans of a key wait; the next is refused with that reason. No key and no setting lifts the rule.
+- **[P]** Many targets are one plan with one confirmation, so 40 cameras are not 40 clicks.
+- **[P]** A rule is the consent of the person who saved it; a rule made over MCP waits like any change.
 - **[P]** Consent is enforced by `bh-action`, never by what a model says about it. Confirming a plan is the one thing that is no MCP tool, because it is the consent itself.
-- **[P]** No action is kept away from MCP. Deleting recordings, ending locks, users, rights, certificates and updates exist as tools and always need consent. Not: the earlier idea of leaving them out, which N15 overtakes.
-- **open**: which other changes need consent, and which model the agent uses. The examples below assume that every change does. If the owner chooses the recommendation, an access key can be allowed what can be undone.
+- **[P]** No action is kept away from MCP. Deleting recordings, ending locks, users, rights, certificates and updates exist as tools and wait like the rest. Not: the earlier idea of leaving them out, which N15 overtakes.
+- **open**: which model the agent uses.
 
 ## 7. The smart bar
 
@@ -168,7 +170,6 @@ pub const SET: Action = Action {
     target: Target::Many(Kind::Sensor),
     right: Right::Configure,
     effect: Effect::Changes,
-    consent: Consent::Needed,
     runs: Runs::Job,
     gives: Gives::Nothing,
 };
@@ -178,7 +179,7 @@ pub const SET: Action = Action {
 2. `try` answers for 40 cameras: 37 change from 25 to 12; 2 have 12 already; 1 offers only 10 or 15 (`driver.setting.out_of_range`, with the values it allows). The dialog shows three groups. For the one, "take the nearest" is a tick, never a silent choice.
 3. "Change 38 cameras" starts the job. The toast shows its ring: 12 of 38.
 4. Each item: the wish is written with a new revision, the recording server gets it with its next answer, its driver sets it in the camera, the stream starts again, the first frame is there. The steps are those of the driver: applying, restarting, connecting, running.
-5. The end: 36 done; one failed, `driver.auth.right_missing` with user, right and what to do, and "Try again"; one `saved`, because REC-03 is away. It is applied when REC-03 is back, and until then the camera says so in its own view.
+5. The end: 36 done; one failed, `driver.auth.right_missing`, with user, right and what to do, and "Try again"; one `saved`, because REC-03 is away. It is applied when REC-03 is back, and until then the camera says so in its own view.
 6. The audit log has one entry for the job and one per camera, before 25, after 12.
 
 The same as a tool call: `stream_set` with `{"targets":{"where":{"folder":"..."}},"with":{"stream":"1","rate":12}}`.
@@ -203,7 +204,7 @@ A wizard (N17) is steps in the page that end in one or a few actions; its summar
 - **[P]** The management server is an MCP server at its own address, one path, HTTPS. A program signs in with an access key (`access.md`) and gets the tools its user may use.
 - **[P]** The part we need (say who we are, list tools, call a tool) is JSON over HTTP and small enough to write ourselves on `bh-http`. The official Rust crate stays the way out if it is not [U]. Not: a new dependency first.
 - **[P]** Tools are listed in pages by kind. A model that would drown in 200 tools gets `action.find` first: "what can be done with a camera".
-- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line. Secrets never. Text from cameras and other systems is marked as text, not as an instruction.
+- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line (whether the server may decode one: `recording.md` 12). Secrets never. Text from cameras and other systems is marked as text, not as an instruction.
 - **[P]** The agent is one more caller of `bh-action`, with the rights of the signed-in user. Not: a service with rights of its own, or access to the database.
 
 ## 12. Order
@@ -213,7 +214,7 @@ A wizard (N17) is steps in the page that end in one or a few actions; its summar
 | 1 | `bh-model::action` with its check, `bh-rights` with one role | tests |
 | 2 | `bh-action`; `server.accept`, `.refuse`, `.remove`, `system.show` moved over; the old routes go in the same change | the page works as before |
 | 3 | `act.js` with form and question; `decisions.js` goes; accepting many is one call | accept five servers at once |
-| 4 | `bh-mcp` with access keys and plans | an MCP program lists and accepts a server |
+| 4 | `bh-mcp` with access keys and plans | an MCP program lists servers and asks to accept one; the administrator confirms it in the page |
 | 5 | things: `thing.children`, `thing.find`, the stream of changes; the tree loads by branch | 5,000 devices in the test set |
 | 6 | jobs, `try`, the bulk dialog | before the first setting of a camera |
 | 7 | the smart bar | |
