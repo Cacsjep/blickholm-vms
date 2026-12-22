@@ -51,6 +51,7 @@ fn full() -> Settings {
             address: "vms.example:7443".to_owned(),
             fingerprint: Some(Fingerprint::parse(&"ab".repeat(32)).unwrap()),
         }),
+        role: None,
     }
 }
 
@@ -198,6 +199,23 @@ fn saved_settings_are_read_back() {
     save(&path, &full()).unwrap();
     assert_eq!(load(&path, ServiceKind::Management).unwrap(), full());
     assert_eq!(fs::read_dir(folder.0.join("new")).unwrap().count(), 1);
+}
+
+#[test]
+fn the_role_is_of_a_recording_server_only() {
+    let folder = Folder::new();
+    let mut settings = Settings::defaults(ServiceKind::Recording);
+    save(&folder.file(), &settings).unwrap();
+    assert!(!fs::read_to_string(folder.file()).unwrap().contains("role"));
+
+    settings.role = Some(RecordingRole::Failover);
+    save(&folder.file(), &settings).unwrap();
+    assert_eq!(
+        load(&folder.file(), ServiceKind::Recording).unwrap(),
+        settings
+    );
+    let refused = load(&folder.file(), ServiceKind::Management).unwrap_err();
+    assert_eq!(refused.code(), "settings.role_on_management");
 }
 
 #[test]

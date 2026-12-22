@@ -12,7 +12,7 @@ use bh_service::{Mode, Spec, Stop};
 
 use crate::node::Node;
 use crate::port;
-use crate::serve::{Ending, serve};
+use crate::serve::{Ending, serve_on};
 use crate::service::Service;
 
 /// Which program this is.
@@ -48,9 +48,10 @@ pub fn spec(kind: ServiceKind) -> Spec {
 /// Runs a service to its end; `main` returns what this returns.
 ///
 /// `features` gives the routes and the background work of the service. It is called once, when
-/// settings, certificate and port are in order, and must not wait: what can take time or fail,
+/// settings and certificate are in order, and must not wait: what can take time or fail,
 /// such as reaching the database, is background work that says in [`Node::health`] how it goes.
-/// So the tray app can ask a service what is wrong with it.
+/// So the tray app can ask a service what is wrong with it, also when the port could not be
+/// opened: then only the local channel is served and the health part `listener` says why.
 ///
 /// A service that fails ends the process itself, see [`bh_service::run`].
 pub fn run<F>(program: Program, features: F) -> ExitCode
@@ -109,8 +110,8 @@ where
         places.settings_file.display()
     );
     let node = Node::open(program, places, stop)?;
-    let listener = port::bind(node.port()).await?;
+    let listener = port::bind(node.port()).await;
     let service = features(&node);
     let local = LocalName::for_service(service_name(program.kind));
-    serve(&node, service, listener, &local).await
+    serve_on(&node, service, listener, &local).await
 }

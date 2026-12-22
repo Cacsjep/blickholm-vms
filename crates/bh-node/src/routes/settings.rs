@@ -1,9 +1,10 @@
-//! The settings as the tray app shows them, and changing the port. The settings of the database
-//! and of the management server are changed by the service that uses them.
+//! The settings as the tray app shows them, and changing the port and the role. The settings of
+//! the database and of the management server are changed by the service that uses them.
 
 use bh_config::Settings;
 use bh_http::{Access, Method, Request, Response, Router};
 use bh_model::fingerprint::Fingerprint;
+use bh_model::service::RecordingRole;
 use serde::{Deserialize, Serialize};
 
 use crate::node::Node;
@@ -18,6 +19,8 @@ pub struct SettingsView {
     pub restart_needed: bool,
     pub database: Option<DatabaseView>,
     pub management: Option<ManagementView>,
+    /// The role of a recording server; a management server has none.
+    pub role: Option<RecordingRole>,
 }
 
 /// Without the password: everybody at the computer may read it.
@@ -44,6 +47,13 @@ pub struct PortChange {
     pub port: i64,
 }
 
+/// The body of `PUT /local/settings/role`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleChange {
+    pub role: RecordingRole,
+}
+
 impl SettingsView {
     /// Also for a service that answers a change of its own part of the settings.
     pub fn new(settings: &Settings, restart_needed: bool) -> Self {
@@ -64,6 +74,7 @@ impl SettingsView {
                     address: management.address.clone(),
                     fingerprint: management.fingerprint.clone(),
                 }),
+            role: settings.role,
         }
     }
 }
@@ -83,11 +94,26 @@ pub(super) fn add(node: &Node, router: &mut Router) {
             Access::LocalAdmin,
             "Changes the network port, which counts after a restart.",
             node.handler(put_port),
+        )
+        .route(
+            Method::Put,
+            "/local/settings/role",
+            Access::LocalAdmin,
+            "Changes the role of a recording server, which counts at once.",
+            node.handler(put_role),
         );
 }
 
+/// With the role in use, which is active also when the settings name none.
+fn view(node: &Node, settings: &Settings, restart_needed: bool) -> SettingsView {
+    SettingsView {
+        role: node.info().role(),
+        ..SettingsView::new(settings, restart_needed)
+    }
+}
+
 async fn show(node: Node, _: Request) -> Response {
-    Response::json(&SettingsView::new(&node.settings(), node.restart_needed()))
+    Response::json(&view(&node, &node.settings(), node.restart_needed()))
 }
 
 async fn put_port(node: Node, request: Request) -> Result<Response, Response> {
@@ -108,7 +134,23 @@ async fn change_port(node: &Node, wanted: &PortChange) -> Result<SettingsView, R
         .change_settings(move |settings| settings.port = port)
         .await
         .map_err(|problem| settings_refused(&problem))?;
-    Ok(SettingsView::new(&changed.settings, changed.restart_needed))
+    Ok(view(node, &changed.settings, changed.restart_needed))
+}
+
+async fn put_role(node: Node, request: Request) -> Result<Response, Response> {
+    let wanted: RoleChange = request.json()?;
+    Ok(Response::json(&change_role(&node, wanted.role).await?))
+}
+
+async fn change_role(node: &Node, role: RecordingRole) -> Result<SettingsView, Response> {
+    // A management server is refused here, by the rules of the settings.
+    let changed = node
+        .change_settings(move |settings| settings.role = Some(role))
+        .await
+        .map_err(|problem| settings_refused(&problem))?;
+    node.set_role(role)
+        .map_err(|problem| Response::from_error(400, problem.api_error()))?;
+    Ok(view(node, &changed.settings, changed.restart_needed))
 }
 
 #[cfg(test)]
@@ -176,6 +218,30 @@ mod tests {
         let view = change_port(&node, &wanted).await.unwrap();
         assert_eq!((view.port, view.restart_needed), (port, true));
         assert_eq!(node.settings().port, port);
+    }
+
+    #[tokio::test]
+    async fn a_new_role_counts_at_once_and_only_on_a_recording_server() {
+        let (recording, _one) = node(ServiceKind::Recording);
+        let shown = view(&recording, &recording.settings(), false);
+        assert_eq!(shown.role, Some(RecordingRole::Active));
+        let changed = change_role(&recording, RecordingRole::Failover)
+            .await
+            .unwrap();
+        assert_eq!(changed.role, Some(RecordingRole::Failover));
+        assert!(!changed.restart_needed);
+        assert_eq!(recording.info().role(), Some(RecordingRole::Failover));
+        assert_eq!(recording.settings().role, Some(RecordingRole::Failover));
+
+        let (management, _two) = node(ServiceKind::Management);
+        let refused = change_role(&management, RecordingRole::Active).await;
+        let refused = refused.unwrap_err();
+        let problem: ApiError = serde_json::from_slice(refused.body()).unwrap();
+        assert_eq!(
+            (refused.status(), problem.code.as_str()),
+            (400, "settings.role_on_management")
+        );
+        assert_eq!(management.settings().role, None);
     }
 
     #[tokio::test]

@@ -53,18 +53,18 @@ impl Node {
     /// which give a temporary folder and `Stop::new()`.
     pub fn open(program: Program, places: Places, stop: Stop) -> Result<Self, ApiError> {
         let name = host_name().map_err(|problem| problem.api_error())?;
-        // The management server gives another role later, see `set_role`.
+        let settings = bh_config::load(&places.settings_file, program.kind)
+            .map_err(|problem| problem.api_error())?;
+        // Another role can be given while the service runs, see `set_role`.
         let role = match program.kind {
             ServiceKind::Management => None,
-            ServiceKind::Recording => Some(RecordingRole::Active),
+            ServiceKind::Recording => Some(settings.role.unwrap_or(RecordingRole::Active)),
         };
         let mut names = vec![name.as_str().to_owned()];
         if name.as_str() != "localhost" {
             names.push("localhost".to_owned());
         }
         let info = ServiceInfo::new(program.kind, role, name, program.version.to_owned())
-            .map_err(|problem| problem.api_error())?;
-        let settings = bh_config::load(&places.settings_file, program.kind)
             .map_err(|problem| problem.api_error())?;
         let failed = |problem: TlsError| certificate::tls_error(&problem);
         let identity =
@@ -110,8 +110,8 @@ impl Node {
         get(&self.inner.info)
     }
 
-    /// The role of a recording server, which is active until this is called. A management server
-    /// has none, so it is an error there.
+    /// The role of a recording server, which is that of its settings, or active, until this is
+    /// called. A management server has none, so it is an error there.
     pub fn set_role(&self, role: RecordingRole) -> Result<(), ModelError> {
         let old = self.info();
         let info = ServiceInfo::new(
@@ -129,7 +129,8 @@ impl Node {
         get(&self.inner.settings)
     }
 
-    /// The port the service listens on, which is not that of the settings after a change.
+    /// The port the service took at its start, which is not that of the settings after a change.
+    /// The health part `listener` says when it could not be opened.
     pub fn port(&self) -> u16 {
         self.inner.port
     }
@@ -319,6 +320,15 @@ mod tests {
         let (management, _two) = node(ServiceKind::Management);
         assert!(management.set_role(RecordingRole::Active).is_err());
         assert_eq!(management.info().role(), None);
+    }
+
+    #[test]
+    fn a_recording_server_starts_in_the_role_of_its_settings() {
+        let folder = Folder::new();
+        let places = folder.places();
+        std::fs::write(&places.settings_file, r#"{"role":"failover"}"#).unwrap();
+        let node = Node::open(program(ServiceKind::Recording), places, Stop::new()).unwrap();
+        assert_eq!(node.info().role(), Some(RecordingRole::Failover));
     }
 
     #[tokio::test]

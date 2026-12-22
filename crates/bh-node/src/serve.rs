@@ -39,23 +39,40 @@ pub async fn serve(
     listener: TcpListener,
     local: &LocalName,
 ) -> Result<Ending, ApiError> {
+    serve_on(node, service, Ok(listener), local).await
+}
+
+/// Like [`serve`]. Without a port only the local channel is served, so that the tray app can ask
+/// why and choose another one.
+pub(crate) async fn serve_on(
+    node: &Node,
+    service: Service,
+    listener: Result<TcpListener, ApiError>,
+    local: &LocalName,
+) -> Result<Ending, ApiError> {
     let Service { mut router, work } = service;
     routes::add(node, &mut router);
     let router = Arc::new(router);
 
     // Both live as long as the service; the first that ends without a stop ends it.
     let mut channels: JoinSet<Result<(), ApiError>> = JoinSet::new();
-    let stop = node.stop().clone();
-    let https = serve_https(
-        listener,
-        node.acceptor().clone(),
-        Arc::clone(&router),
-        async move { stop.wait().await },
-    );
-    channels.spawn(async move {
-        https.await;
-        Ok(())
-    });
+    match listener {
+        Ok(listener) => {
+            let stop = node.stop().clone();
+            let https = serve_https(
+                listener,
+                node.acceptor().clone(),
+                Arc::clone(&router),
+                async move { stop.wait().await },
+            );
+            channels.spawn(async move {
+                https.await;
+                Ok(())
+            });
+            node.health().ok("listener");
+        }
+        Err(problem) => node.health().failed("listener", problem),
+    }
     let (stop, name) = (node.stop().clone(), local.clone());
     channels.spawn(async move {
         serve_local(&name, router, async move { stop.wait().await })
@@ -65,7 +82,6 @@ pub async fn serve(
                     .with("channel", name.to_string())
             })
     });
-    node.health().ok("listener");
 
     let mut tasks = JoinSet::new();
     for (name, work) in work {
@@ -136,11 +152,15 @@ fn why_ended(ended: Option<Result<Result<(), ApiError>, JoinError>>) -> ApiError
 mod tests {
     use std::net::Ipv4Addr;
 
+    use bh_http::LocalClient;
     use bh_model::service::ServiceKind;
+    use bh_service::Stop;
 
     use super::*;
     use crate::health::PartState;
-    use crate::testing::{Running, local_name, node, soon};
+    use crate::port;
+    use crate::routes::status::Status;
+    use crate::testing::{Folder, Running, local_name, node, program, soon};
 
     #[tokio::test]
     async fn a_stop_ends_the_service_and_its_work() {
@@ -205,6 +225,43 @@ mod tests {
         assert!(second.stop().is_requested());
         running.node.stop().request();
         running.end().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_port_in_use_leaves_the_local_channel_to_say_so() {
+        let holder = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let port = holder.local_addr().unwrap().port();
+        let folder = Folder::new();
+        let places = folder.places();
+        std::fs::write(&places.settings_file, format!(r#"{{"port":{port}}}"#)).unwrap();
+        let node = Node::open(program(ServiceKind::Recording), places, Stop::new()).unwrap();
+        let local = local_name();
+        let listener = port::bind(node.port()).await;
+        let task = {
+            let (node, local) = (node.clone(), local.clone());
+            tokio::spawn(async move { serve_on(&node, Service::new(), listener, &local).await })
+        };
+        let client = LocalClient::new(local);
+        let answered = async {
+            loop {
+                if let Ok(status) = client.get_json::<Status>("/local/status").await {
+                    return status;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let status = soon(answered).await;
+        let part = status.parts.iter().find(|part| part.name == "listener");
+        assert!(
+            matches!(
+                part.map(|part| &part.state),
+                Some(PartState::Failed { why })
+                    if why.code == "node.port_in_use" && why.values["port"] == port.to_string()
+            ),
+            "{part:?}"
+        );
+        node.stop().request();
+        assert_eq!(soon(task).await.unwrap().unwrap(), Ending::Stopped);
     }
 
     #[tokio::test]

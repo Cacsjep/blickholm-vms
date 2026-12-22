@@ -15,6 +15,9 @@ pub struct Settings {
     pub port: u16,
     pub database: Option<Database>,
     pub management: Option<Management>,
+    /// Of a recording server, which is active when none is named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<RecordingRole>,
 }
 
 /// The Postgres of the management server.
@@ -76,11 +79,15 @@ impl Settings {
             port: default_port(kind),
             database: None,
             management: None,
+            role: None,
         }
     }
 
-    /// No rule differs between the kinds yet; the caller says the kind so that one can.
-    pub fn check(&self, _kind: ServiceKind) -> Result<(), ConfigError> {
+    /// Whether these can be the settings of a service of this kind.
+    pub fn check(&self, kind: ServiceKind) -> Result<(), ConfigError> {
+        if kind == ServiceKind::Management && self.role.is_some() {
+            return Err(ConfigError::RoleOnManagement);
+        }
         if self.port == 0 {
             return Err(ConfigError::ZeroPort { which: "port" });
         }

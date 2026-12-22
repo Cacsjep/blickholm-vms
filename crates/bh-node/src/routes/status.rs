@@ -13,7 +13,7 @@ pub struct Status {
     pub info: ServiceInfo,
     /// Seconds since 1970. After a restart it is another one, which shows that it happened.
     pub running_since: u64,
-    /// The port the service listens on now.
+    /// The port the service listens on now; the part `listener` says when it could not be opened.
     pub port: u16,
     /// Whether the settings hold something that only counts after a restart.
     pub restart_needed: bool,

@@ -77,4 +77,20 @@ When a customer sends logs, we must see what went on. And the product will need 
 - Secrets never reach either log (`scrub`).
 - Decided by the lead: these two and no third. A new need (events of cameras, statistics) is data of the product with its own table, not another log.
 
+## 11. Heavy data goes the direct way first; several sites from the start
+
+Decided by the owner: video, audio and archive are not always routed through the management server. A client on the same site as the recording server must not send its video over a management server somewhere else.
+
+- **Direct first.** For live streams, playback and export the client tries the recording server itself. Only when it cannot be reached does the heavy data go through the management server as a relay. The user sees which way is in use (point 2), and a relay that is in use because the direct way failed says why (point 1).
+- **The management server stays the place for everything light**: sign-in, configuration, who may see what, where a camera's video is. It tells the client the ways to a recording server (its addresses, in the order to try) and gives it what it needs to be let in there.
+- **Several sites.** A system is not one building: recording servers stand at sites, the management server may stand elsewhere, links between sites can be slow or down. A recording server keeps recording and keeps its rules while the management server cannot be reached.
+- What this asks of the base: a recording server has more than one address (local, external) and a site it belongs to; a client is recognised at the recording server without asking the management server for every request; a route between services never assumes the other side is near.
+
+## 12. Scale: thousands of devices, a recording server that needs little
+
+- **The system** handles thousands of devices, spread over recording servers.
+- **One recording server** handles 200 to 300 cameras, depending on which vision layers run.
+- **The measure is Milestone**: with plain motion detection on, its recording server runs a lot of cameras on one machine and takes very little of it. For the simple tasks (recording, motion detection) we reach that.
+- What follows for the design, to be measured and not guessed: recording never decodes (the stream is written as it comes); motion detection works on the sub stream (point 4) and does not decode every frame when key frames or a lower rate are enough; the cost of a camera is known as a number (processor, memory, disk per camera) and is part of the statistics (point 9); a test with hundreds of simulated cameras exists before the feature is called done; lists, pages and queries are built for thousands of entries from the first version.
+
 End of the guide.

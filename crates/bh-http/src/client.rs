@@ -131,6 +131,28 @@ impl LocalClient {
         read_json(&to, &body)
     }
 
+    /// Replaces a value and reads the answer; otherwise like [`LocalClient::get_json`].
+    pub async fn put_json<B: Serialize + ?Sized, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ClientError> {
+        let to = self.name.to_string();
+        let mut call = Call::post(&to, "localhost", path, body)?;
+        call.method = hyper::Method::PUT;
+        let body = self.call(call).await?;
+        read_json(&to, &body)
+    }
+
+    /// Removes something and reads the answer; otherwise like [`LocalClient::get_json`].
+    pub async fn delete_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ClientError> {
+        let to = self.name.to_string();
+        let mut call = Call::get(&to, "localhost", path);
+        call.method = hyper::Method::DELETE;
+        let body = self.call(call).await?;
+        read_json(&to, &body)
+    }
+
     async fn call(&self, call: Call<'_>) -> Result<Bytes, ClientError> {
         let to = call.to;
         within(CALL_LIMIT, to, true, async {
@@ -148,18 +170,20 @@ impl LocalClient {
 
 /// One request, whatever carries it.
 struct Call<'a> {
+    method: hyper::Method,
     /// Who is called, as an error names it.
     to: &'a str,
     /// The `Host` header.
     host: &'a str,
     path: &'a str,
-    /// JSON to post; without it the call is a GET.
+    /// The JSON that is sent, if any.
     body: Option<Vec<u8>>,
 }
 
 impl<'a> Call<'a> {
     fn get(to: &'a str, host: &'a str, path: &'a str) -> Self {
         Self {
+            method: hyper::Method::GET,
             to,
             host,
             path,
@@ -177,6 +201,7 @@ impl<'a> Call<'a> {
             reason: error.to_string(),
         })?;
         Ok(Self {
+            method: hyper::Method::POST,
             to,
             host,
             path,
@@ -191,12 +216,12 @@ impl<'a> Call<'a> {
             });
         }
         let request = hyper::Request::builder()
+            .method(self.method)
             .uri(self.path)
             .header(HOST, self.host)
             .header(ACCEPT, "application/json");
         let request = match self.body {
             Some(json) => request
-                .method(hyper::Method::POST)
                 .header(CONTENT_TYPE, "application/json")
                 .body(Full::new(Bytes::from(json))),
             None => request.body(Full::default()),
@@ -387,5 +412,48 @@ mod tests {
         let made = made.into_http().unwrap();
         assert_eq!(made.method().as_str(), "POST");
         assert_eq!(made.headers().get("host").unwrap(), "x.example:1");
+    }
+
+    #[tokio::test]
+    async fn a_put_and_a_delete_reach_their_routes() {
+        use crate::{Access, Method, Request, Response, Router, serve_local};
+
+        async fn echo(request: Request) -> Result<Response, Response> {
+            Ok(Response::json(&request.json::<u8>()?))
+        }
+        async fn nothing(_: Request) -> Response {
+            Response::empty()
+        }
+
+        let file = format!("bh-http-client-{}", std::process::id());
+        let name = if cfg!(windows) {
+            LocalName::at(format!(r"\\.\pipe\{file}"))
+        } else {
+            LocalName::at(std::env::temp_dir().join(format!("{file}.sock")))
+        };
+        let mut router = Router::new();
+        router
+            .route(Method::Put, "/a", Access::Local, "Puts.", echo)
+            .route(Method::Delete, "/a", Access::Local, "Removes.", nothing);
+        let client = LocalClient::new(name.clone());
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let stopped = async move {
+                let _ = stopped.await;
+            };
+            serve_local(&name, std::sync::Arc::new(router), stopped).await
+        });
+        let mut removed = client.delete_json::<()>("/a").await;
+        for _ in 0..100 {
+            if removed.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            removed = client.delete_json("/a").await;
+        }
+        removed.unwrap();
+        assert_eq!(client.put_json::<_, u8>("/a", &7).await.unwrap(), 7);
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 }

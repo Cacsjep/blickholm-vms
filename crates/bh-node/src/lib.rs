@@ -53,7 +53,7 @@ pub use program::{Program, run, service_name, spec};
 pub use routes::certificate::{CertificateFile, CertificateView};
 pub use routes::log::{LogPlace, LogTail};
 pub use routes::restart::Restarting;
-pub use routes::settings::{DatabaseView, ManagementView, PortChange, SettingsView};
+pub use routes::settings::{DatabaseView, ManagementView, PortChange, RoleChange, SettingsView};
 pub use routes::status::Status;
 pub use serve::{Ending, serve};
 pub use service::Service;

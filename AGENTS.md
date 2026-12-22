@@ -91,8 +91,8 @@ crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local ch
                                  routes with who may call them, the two clients
 crates\bh-node\         layer 3  what every service has in common: start and end, settings, certificate, log, health,
                                  the routes for the tray app
-crates\bh-management\   layer 4  (planned) management server (library and program)
-crates\bh-recording\    layer 4  (planned) recording server, also in the failover role (library and program)
+crates\bh-management\   layer 4  management server (library and program)
+crates\bh-recording\    layer 4  recording server, also in the failover role (library and program)
 crates\bh-tray\         layer 4  (planned) tray app, one code base for every service
 xtask\                  the checks and helpers of section 6; standard library only
 web\                    (planned) the page: plain ES modules, web\kit\ is acapkit's UI
@@ -209,9 +209,11 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - A caller is recognised by the fingerprint of its certificate, not by a chain or a name. Whoever calls `accept` or `connect` of `bh-tls` sets the time limit.
 - The tray app reaches its service only over the local channel. A route there is for everybody at the computer or for an administrator; the router checks it, not the handler.
 - A restart asked for by the tray app: the service ends with exit code 75 and the service manager starts it again. The installers set that up (Windows: failure actions that also act on an error code; systemd: `Restart=on-failure`).
+- A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
 - In V1 the database is reached without TLS, so only on the same computer.
+- After V1 (owner, `docs\agents\owner-notes.md` 11): heavy data goes from the client to the recording server directly, through the management server only when that fails; a system has several sites.
 
-**Open in the concept** (not to be settled by a change): open source or not; how the management server is made redundant; how the archive of a failed recording server stays reachable; the schema of objects and events (ONVIF Profile M or our own); video to the client through the management server or also directly; which layers and connectors come first; what the agent may change by itself.
+**Open in the concept** (not to be settled by a change): open source or not; how the management server is made redundant; how the archive of a failed recording server stays reachable; the schema of objects and events (ONVIF Profile M or our own); which layers and connectors come first; what the agent may change by itself.
 
 ---
 

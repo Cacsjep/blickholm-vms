@@ -59,6 +59,7 @@ mod tests {
             (Post, "/local/restart", LocalAdmin),
             (Get, "/local/settings", Local),
             (Put, "/local/settings/port", LocalAdmin),
+            (Put, "/local/settings/role", LocalAdmin),
             (Get, "/local/certificate", Local),
             (Post, "/local/certificate", LocalAdmin),
             (Get, "/local/log", Local),

@@ -39,6 +39,7 @@ pub enum ConfigError {
         which: &'static str,
     },
     Address(ModelError),
+    RoleOnManagement,
 }
 
 impl fmt::Display for ConfigError {
@@ -85,6 +86,9 @@ impl fmt::Display for ConfigError {
                     "The address of the management server is wrong. {problem}"
                 )
             }
+            Self::RoleOnManagement => {
+                f.write_str("A management server has no role: take \"role\" out of its settings.")
+            }
         }
     }
 }
@@ -113,6 +117,7 @@ impl ConfigError {
             Self::Empty { .. } => "settings.empty_value",
             Self::TooLong { .. } => "settings.value_too_long",
             Self::Address(_) => "settings.bad_management_address",
+            Self::RoleOnManagement => "settings.role_on_management",
         }
     }
 
@@ -139,6 +144,7 @@ impl ConfigError {
                 answer.values = problem.api_error().values;
                 answer.with("cause", problem.code())
             }
+            Self::RoleOnManagement => answer,
         }
     }
 }
@@ -182,6 +188,7 @@ mod tests {
             ConfigError::Empty { which: "port" },
             ConfigError::TooLong { which: "port" },
             address(),
+            ConfigError::RoleOnManagement,
         ];
         let codes: BTreeSet<&str> = every.iter().map(ConfigError::code).collect();
         assert_eq!(codes.len(), every.len());

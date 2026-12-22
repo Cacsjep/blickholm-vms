@@ -150,6 +150,24 @@ name = "bh-log"
 version = "0.1.0"
 
 [[package]]
+name = "bh-management"
+version = "0.1.0"
+dependencies = [
+ "bh-config",
+ "bh-db",
+ "bh-http",
+ "bh-log",
+ "bh-model",
+ "bh-node",
+ "bh-service",
+ "bh-tls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "bh-model"
 version = "0.1.0"
 dependencies = [
@@ -165,6 +183,22 @@ dependencies = [
  "bh-http",
  "bh-log",
  "bh-model",
+ "bh-service",
+ "bh-tls",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bh-recording"
+version = "0.1.0"
+dependencies = [
+ "bh-config",
+ "bh-http",
+ "bh-log",
+ "bh-model",
+ "bh-node",
  "bh-service",
  "bh-tls",
  "serde",

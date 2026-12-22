@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use bh_model::service::ServiceKind;
+use bh_model::service::{RecordingRole, ServiceKind};
 use serde::Deserialize;
 use serde_json::error::Category;
 
@@ -23,6 +23,7 @@ struct Stored {
     port: Option<u16>,
     database: Option<Database>,
     management: Option<Management>,
+    role: Option<RecordingRole>,
 }
 
 /// Reads and checks the settings. A missing file gives the defaults of the kind.
@@ -53,6 +54,7 @@ pub fn load(path: &Path, kind: ServiceKind) -> Result<Settings, ConfigError> {
         port: stored.port.unwrap_or_else(|| default_port(kind)),
         database: stored.database,
         management: stored.management,
+        role: stored.role,
     };
     settings
         .check(kind)
@@ -62,9 +64,13 @@ pub fn load(path: &Path, kind: ServiceKind) -> Result<Settings, ConfigError> {
 
 /// Checks the settings and puts them in place of the file, making its folder when it is missing.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), ConfigError> {
-    // `save` is not told the kind, and no rule depends on it.
+    // `save` is not told the kind, and only a recording server has a role.
+    let kind = match settings.role {
+        Some(_) => ServiceKind::Recording,
+        None => ServiceKind::Management,
+    };
     settings
-        .check(ServiceKind::Management)
+        .check(kind)
         .map_err(|problem| in_file(path, problem))?;
     let bytes = serde_json::to_vec_pretty(settings)
         .map_err(|problem| write_failed(path, io::Error::from(problem)))?;
