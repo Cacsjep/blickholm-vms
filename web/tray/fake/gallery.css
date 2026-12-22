@@ -1,0 +1,7 @@
+/* The layout of the gallery. The windows in it are the real page in frames. */
+html, body { height: auto; }
+#choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); padding: var(--gap); }
+#choice h1 { flex: 1; margin: 0; }
+#scenes { padding: 0 var(--gap) var(--gap); display: flex; flex-wrap: wrap; gap: var(--gap); }
+figure { margin: 0; }
+iframe { display: block; border: 0; border-radius: var(--r); }

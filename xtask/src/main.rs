@@ -8,6 +8,7 @@
 mod cargo;
 mod check;
 mod finding;
+mod json;
 mod manifest;
 mod map;
 mod rules;

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::finding::Finding;
-use crate::rules::{characters, dependencies, guide, secrets, sizes};
+use crate::rules::{characters, dependencies, guide, lang, secrets, sizes};
 use crate::tree::{read_text, walk};
 use crate::workspace;
 
@@ -40,6 +40,7 @@ fn findings(root: &Path) -> Vec<Finding> {
     );
 
     let mut crate_lines: BTreeMap<String, usize> = BTreeMap::new();
+    let mut languages: BTreeMap<String, String> = BTreeMap::new();
     for path in tree
         .files
         .iter()
@@ -60,8 +61,12 @@ fn findings(root: &Path) -> Vec<Finding> {
         if let Some(folder) = sizes::crate_of(path) {
             *crate_lines.entry(folder).or_default() += text.lines().count();
         }
+        if lang::is_language_file(path) {
+            languages.insert(path.clone(), text);
+        }
     }
     findings.extend(sizes::crates(&crate_lines));
+    findings.extend(lang::files(&languages));
     for name in guide::REQUIRED {
         if !tree.files.iter().any(|path| path == name) {
             findings.push(Finding::new(

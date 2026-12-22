@@ -1,75 +1,27 @@
-//! What the tests of this crate share: a node in a temporary folder, and a management server that
-//! serves on channels of its own. `tests/postgres.rs` takes this file in too.
+//! What the tests of this crate share beside `bh_node::testing`: refusals, health, a management
+//! server with a database, and a browser. `tests/postgres.rs` takes this file in too.
 
 // Neither of the two uses everything.
 #![allow(dead_code)]
 
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::ops::Deref;
 use std::time::Duration;
 
-use bh_config::{Places, Settings};
-use bh_http::{ClientError, LocalClient, LocalName, Response};
+use bh_config::Settings;
+use bh_http::{ClientError, Response};
 use bh_model::error::ApiError;
-use bh_model::service::{ServiceInfo, ServiceKind};
-use bh_node::{Ending, Node, PartState, Program, Service, serve};
-use bh_service::Stop;
-use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use bh_model::service::ServiceKind;
+use bh_node::testing::Running as Served;
+use bh_node::{Ending, Node, PartState, Service};
+use bh_tls::{Connector, Trust};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::sleep;
 
-/// A folder of one test, removed when the test ends, also when it fails.
-pub(crate) struct Folder(PathBuf);
-
-impl Folder {
-    pub(crate) fn new() -> Self {
-        let path = std::env::temp_dir().join(unique());
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    pub(crate) fn places(&self) -> Places {
-        Places {
-            settings_file: self.0.join("settings.json"),
-            certificate_folder: self.0.join("certificate"),
-            log_folder: self.0.join("log"),
-            data_folder: self.0.join("data"),
-        }
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn unique() -> String {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    format!(
-        "bh-management-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
-fn local_name() -> LocalName {
-    if cfg!(windows) {
-        LocalName::at(format!(r"\\.\pipe\{}", unique()))
-    } else {
-        LocalName::at(std::env::temp_dir().join(format!("{}.sock", unique())))
-    }
-}
-
-pub(crate) fn open(kind: ServiceKind, folder: &Folder) -> Node {
-    let program = Program {
-        kind,
-        version: "1.2.3",
-    };
-    Node::open(program, folder.places(), Stop::new()).unwrap()
-}
+pub(crate) use bh_node::testing::{Folder, open, soon};
 
 /// The settings of a database at a port where nothing listens.
 pub(crate) fn unreachable() -> bh_config::Database {
@@ -105,13 +57,6 @@ pub(crate) fn part(node: &Node, name: &str) -> Option<PartState> {
         .map(|part| part.state)
 }
 
-/// No test waits for ever.
-pub(crate) async fn soon<T>(work: impl Future<Output = T>) -> T {
-    timeout(Duration::from_secs(20), work)
-        .await
-        .expect("it took too long")
-}
-
 pub(crate) async fn until(mut done: impl FnMut() -> bool) {
     soon(async {
         while !done() {
@@ -122,13 +67,14 @@ pub(crate) async fn until(mut done: impl FnMut() -> bool) {
 }
 
 /// A management server that runs with the features it is given.
-pub(crate) struct Running {
-    pub(crate) node: Node,
-    pub(crate) client: LocalClient,
-    /// `host:port` of the network channel.
-    pub(crate) address: String,
-    task: JoinHandle<Result<Ending, ApiError>>,
-    _folder: Folder,
+pub(crate) struct Running(Served);
+
+impl Deref for Running {
+    type Target = Served;
+
+    fn deref(&self) -> &Served {
+        &self.0
+    }
 }
 
 impl Running {
@@ -137,37 +83,105 @@ impl Running {
         features: impl FnOnce(&Node) -> Service,
     ) -> Self {
         let folder = Folder::new();
-        let kind = ServiceKind::Management;
-        let mut settings = Settings::defaults(kind);
+        let mut settings = Settings::defaults(ServiceKind::Management);
         settings.database = database;
         bh_config::save(&folder.places().settings_file, &settings).unwrap();
-        let node = open(kind, &folder);
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let (local, service) = (local_name(), features(&node));
-        let task = {
-            let (node, local) = (node.clone(), local.clone());
-            tokio::spawn(async move { serve(&node, service, listener, &local).await })
-        };
-        let client = LocalClient::new(local);
-        soon(async {
-            while client.get_json::<ServiceInfo>("/api/info").await.is_err() {
-                sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await;
-        Self {
-            node,
-            client,
-            address,
-            task,
-            _folder: folder,
-        }
+        Self(Served::start_in(folder, features).await)
     }
 
     pub(crate) async fn end(self) {
-        self.node.stop().request();
-        let ending = soon(self.task).await.unwrap().unwrap();
-        assert_eq!(ending, Ending::Stopped);
+        self.0.node.stop().request();
+        assert_eq!(self.0.end().await.unwrap(), Ending::Stopped);
+    }
+}
+
+/// Speaks to the network channel as a browser does: it keeps the session cookie and sends it.
+pub(crate) struct Browser {
+    connector: Connector,
+    address: String,
+    /// The value of the session cookie.
+    pub(crate) cookie: Option<String>,
+}
+
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Browser {
+    pub(crate) fn new(running: &Running) -> Self {
+        Self {
+            // It has to show some certificate; nothing here depends on which one.
+            connector: Connector::new(&running.node.identity()).unwrap(),
+            address: running.address.clone(),
+            cookie: None,
+        }
+    }
+
+    pub(crate) async fn call(&mut self, method: &str, path: &str, body: Option<&Value>) -> Answer {
+        let body = body.map(Value::to_string).unwrap_or_default();
+        let cookie = match &self.cookie {
+            Some(value) => format!("cookie: bh_session={value}\r\n"),
+            None => String::new(),
+        };
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nhost: {}\r\nconnection: close\r\n\
+             content-type: application/json\r\ncontent-length: {}\r\n{cookie}\r\n{body}",
+            self.address,
+            body.len()
+        );
+        let answer = Answer::read(&soon(self.exchange(&request)).await);
+        if let Some(set) = answer.header("set-cookie") {
+            let pair = set.split(';').next().unwrap();
+            let value = pair.strip_prefix("bh_session=").unwrap();
+            self.cookie = (!value.is_empty()).then(|| value.to_owned());
+        }
+        answer
+    }
+
+    async fn exchange(&self, request: &str) -> Vec<u8> {
+        let tcp = TcpStream::connect(&self.address).await.unwrap();
+        let connected = self.connector.connect(tcp, &Trust::FirstContact).await;
+        let (mut stream, _) = connected.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        stream.flush().await.unwrap();
+        let mut received = Vec::new();
+        // How the server closes the connection does not matter; what came before is kept.
+        let _ = stream.read_to_end(&mut received).await;
+        received
+    }
+}
+
+impl Answer {
+    fn read(received: &[u8]) -> Self {
+        let end = received
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .expect("an answer with a head");
+        let head = String::from_utf8(received[..end].to_vec()).unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        Self {
+            status,
+            head,
+            body: received[end + 4..].to_vec(),
+        }
+    }
+
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.head
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn json<T: DeserializeOwned>(&self) -> T {
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    /// The status and the code of a refusal.
+    pub(crate) fn refusal(&self) -> (u16, String) {
+        (self.status, self.json::<ApiError>().code)
     }
 }

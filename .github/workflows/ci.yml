@@ -50,6 +50,15 @@ jobs:
           # Another compiler makes another target folder, so the toolchain file is part of both keys.
           key: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      # crates/bh-tray compiles on Linux only with GTK 3, WebKitGTK 4.1 and the AppIndicator library.
+      - name: Linux libraries (bh-tray)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev pkg-config
       # The runner has rustup. No third-party action: without a name it installs what rust-toolchain.toml says,
       # with its components.
       - name: Rust toolchain

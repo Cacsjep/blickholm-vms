@@ -1,0 +1,40 @@
+/* The sign-in and the first set-up: a card in the middle, the switches below it. */
+.entry { min-height: 100%; box-sizing: border-box; padding: var(--gap); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--gap); }
+.card { width: min(calc(var(--row) * 10), 100%); box-sizing: border-box; padding: calc(var(--gap) * 2); border-radius: var(--pr); background: var(--panel); }
+.card.wide { width: min(calc(var(--row) * 16), 100%); }
+.brand { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); margin-bottom: calc(var(--gap) * 2); }
+.brand h1 { margin: 0; }
+.brand .mark { height: calc(var(--row) * 1.6); }
+.look { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--gap); }
+
+.card form, .fields { display: flex; flex-direction: column; gap: var(--gap); }
+.card form > ak-field, .fields > ak-field { width: auto; }
+.card p { margin: 0; }
+.card .head { font-weight: 600; }
+.card .lead { margin-bottom: var(--gap); color: var(--sec); }
+.fields .lead { margin-bottom: 0; }
+.said:empty { display: none; }
+.said { display: flex; flex-direction: column; gap: var(--inset); }
+.group + .said { margin-top: var(--gap); }
+
+/* The steps: a disc with a number and a name each. */
+.steps { display: flex; gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.steps li { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--inset); color: var(--sec); }
+.steps .name { min-width: 0; overflow-wrap: anywhere; }
+.steps li[aria-current] { color: var(--text); font-weight: 600; }
+.steps .go { width: var(--ctl-xs); height: var(--ctl-xs); font-variant-numeric: tabular-nums; }
+.steps .go.now { background: var(--fill); color: var(--on-fill); }
+.steps .done .go { color: var(--green); }
+.steps .go ak-icon { display: grid; }
+.steps .go svg { width: 16px; height: 16px; }
+.wizard-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--gap); }
+.wizard-foot > :first-child { justify-self: start; }
+.wizard-foot > .sec { grid-column: 2; }
+.wizard-foot > :last-child { grid-column: 3; justify-self: end; }
+
+@media (max-width: 480px) {
+  .card { padding: var(--gap); }
+  .steps li:not([aria-current]) { flex: none; }
+  .steps li:not([aria-current]) .name { display: none; }
+  .wizard-foot { gap: var(--inset); }
+}

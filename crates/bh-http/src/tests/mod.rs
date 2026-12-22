@@ -21,7 +21,7 @@ fn note(number: u32) -> Note {
 }
 
 /// Differs for every test and every run at the same time.
-fn unique() -> String {
+pub(crate) fn unique() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     format!(
         "bh-http-{}-{}",

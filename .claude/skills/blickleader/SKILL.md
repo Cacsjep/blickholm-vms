@@ -36,7 +36,7 @@ and seen; anything else is marked as not yet verified.
 
 ### 1. Plan
 
-- Read `AGENTS.md`, the concept (the order of work and the acceptance list of V1) and the tree as
+- Read `AGENTS.md`, `docs\agents\v1.md` (the order of work and the acceptance list of V1), `docs\agents\owner-notes.md` and the tree as
   it is. Say in two or three lines what this sprint delivers and what it leaves out.
 - Cut it into tasks whose **file sets do not overlap**: as a rule one crate (or one folder of
   `web\`, `installer\`, `.github\`) per programmer. Two programmers never edit the same file,
@@ -148,7 +148,7 @@ when the owner asks, and never push without being asked.
 The owner is the CEO and has told you to run the work toward V1 without asking for each step
 (2026-12-22): choose the cut, the order and, among the points `AGENTS.md` section 8 calls
 proposals, the option the guide recommends; record each such choice in section 8 and tell the
-CEO in the report. Still the CEO's: what the concept leaves open, anything that costs money or
+CEO in the report. Still the CEO's: what `docs\architecture.md` section 11 leaves open, anything that costs money or
 reaches outside this machine, and a push.
 
 ## The design is yours to guard
@@ -179,7 +179,7 @@ The CEO does not review pixels; you do, before the CEO sees anything.
 - The first module of each kind (a service, a route module, a page, an installer part) is the
   model the later ones are briefed with by path. Get it right before it is copied.
 - Keep a short list of what is done and what is next against the acceptance list of the
-  concept, and tell the CEO where the product stands, not only what the sprint did.
+  V1 file (`docs\agents\v1.md`), and tell the CEO where the product stands, not only what the sprint did.
 
 ## The project stays in shape, and that is yours too
 
@@ -226,7 +226,7 @@ Never save tokens on reading a change before the build, or on the build itself.
 
 - The owner writes short and fast, in English or German. Answer in the language used, briefly.
 - The owner decides what the product is; you decide how the work is cut. Do not ask what you can
-  settle from the concept, the guide or the code.
+  settle from the owner's files in `docs\`, the guide or the code.
 - Never say "done" for what was not built and seen. Never hide a red build behind a summary.
 - When the owner asks for something that breaks a rule of `AGENTS.md` (a budget, a dependency, a
   decision), say so in one sentence and offer the way that keeps it.

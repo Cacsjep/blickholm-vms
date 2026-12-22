@@ -7,7 +7,9 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bh_model::user::User;
 use hyper::body::Incoming;
+use hyper::http::request::Parts;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -18,11 +20,13 @@ use tokio::time::{sleep, timeout};
 
 use crate::access::Caller;
 use crate::adapter::{BodyError, Stream, Timer, drain, read_body};
+use crate::files;
 use crate::local::{LocalName, system};
 use crate::path::pairs;
 use crate::request::{Method, Request};
 use crate::response::Response;
-use crate::router::Router;
+use crate::router::{Route, Router, Values};
+use crate::session::{check_origin, check_user};
 
 const MAX_CONNECTIONS: usize = 256;
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
@@ -280,19 +284,13 @@ async fn answer(router: &Router, caller: Caller, request: hyper::Request<Incomin
 
 async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incoming>) -> Response {
     let (head, mut body) = request.into_parts();
-    let path = head.uri.path();
     // Everything that can refuse comes before the body is kept.
-    let accepted = router
-        .find(Method::parse(head.method.as_str()), path, &caller)
-        .and_then(|found| match pairs(head.uri.query().unwrap_or("")) {
-            Some(query) => Ok((found, query)),
-            None => Err(Response::error(
-                400,
-                "http.bad_query",
-                "The query of the request is not valid.",
-            )),
-        });
-    let ((route, values), query) = match accepted {
+    let Accepted {
+        route,
+        values,
+        query,
+        user,
+    } = match accept(router, &caller, &head).await {
         Ok(accepted) => accepted,
         Err(refusal) => {
             drain(&mut body).await;
@@ -319,12 +317,58 @@ async fn handle(router: &Router, caller: Caller, request: hyper::Request<Incomin
     };
     let request = Request {
         method: route.method(),
-        path: path.to_owned(),
+        path: head.uri.path().to_owned(),
         values,
         query,
         headers: head.headers,
         body: content,
         caller,
+        user,
     };
     route.run(request).await
+}
+
+/// What is known of a request that may reach its handler.
+struct Accepted<'a> {
+    route: &'a Route,
+    values: Values,
+    query: Values,
+    user: Option<User>,
+}
+
+/// The route of a request, or the finished answer: a refusal, or a file of the page.
+async fn accept<'a>(
+    router: &'a Router,
+    caller: &Caller,
+    head: &Parts,
+) -> Result<Accepted<'a>, Response> {
+    let (method, path) = (head.method.as_str(), head.uri.path());
+    let (route, values) = match router.find(Method::parse(method), path, caller) {
+        Ok(found) => found,
+        Err(refusal) if refusal.status() == 404 => {
+            let Some(wanted) = router.file(method, path) else {
+                return Err(refusal);
+            };
+            return Err(files::read(wanted).await.unwrap_or(refusal));
+        }
+        Err(refusal) => return Err(refusal),
+    };
+    let Some(query) = pairs(head.uri.query().unwrap_or("")) else {
+        return Err(Response::error(
+            400,
+            "http.bad_query",
+            "The query of the request is not valid.",
+        ));
+    };
+    if matches!(caller, Caller::Network { .. }) {
+        check_origin(route.method(), &head.headers)?;
+    }
+    let user = router.user(caller, &head.headers).await;
+    check_user(route.access(), user.as_ref())?;
+    Ok(Accepted {
+        route,
+        values,
+        query,
+        user,
+    })
 }

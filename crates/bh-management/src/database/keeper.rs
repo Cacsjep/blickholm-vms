@@ -151,7 +151,7 @@ mod tests {
         let running = Running::start(Some(settings), crate::features).await;
         let node = running.node.clone();
         until(|| matches!(part(&node, "database"), Some(PartState::Failed { .. }))).await;
-        let listed = running.client.get_json::<Value>("/local/registrations");
+        let listed = running.client.get_json::<Value>("/api/setup");
         let (status, error) = refused(listed.await);
         assert_eq!((status, error.code.as_str()), (503, "database.unreachable"));
         assert_eq!(error.values["port"], port);

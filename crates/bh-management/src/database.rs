@@ -58,13 +58,14 @@ impl Database {
         database
     }
 
+    /// The database, or why there is none right now.
+    pub fn state(&self) -> Result<Db, ApiError> {
+        self.state.borrow().db.clone()
+    }
+
     /// The database, or the finished 503 that says why there is none right now.
     pub fn get(&self) -> Result<Db, Response> {
-        self.state
-            .borrow()
-            .db
-            .clone()
-            .map_err(|why| Response::from_error(503, why))
+        self.state().map_err(|why| Response::from_error(503, why))
     }
 
     /// Lets go of the database in use and begins with the one the settings name now.

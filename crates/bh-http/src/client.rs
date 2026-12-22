@@ -1,6 +1,7 @@
 //! The two clients: one over HTTPS to another server, one over the local channel.
 
 mod error;
+mod local;
 
 use std::time::Duration;
 
@@ -19,9 +20,9 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::adapter::{BodyError, Stream, read_body};
-use crate::local::{LocalName, system};
 
 pub use error::ClientError;
+pub use local::{LocalClient, RawAnswer};
 
 /// Finding the address, connecting and the TLS handshake together.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
@@ -74,7 +75,8 @@ impl Client {
         let to = call.to;
         within(CALL_LIMIT, to, true, async {
             let (stream, shown) = within(CONNECT_LIMIT, to, false, self.connect(to, trust)).await?;
-            Ok((exchange(stream, call).await?, shown))
+            let (status, body) = exchange(stream, call).await?;
+            Ok((accepted(status, body)?, shown))
         })
         .await
     }
@@ -96,75 +98,6 @@ impl Client {
                 to: addr.to_owned(),
                 error: Box::new(error),
             })
-    }
-}
-
-/// Calls a service on the same computer over its local channel.
-#[derive(Debug, Clone)]
-pub struct LocalClient {
-    name: LocalName,
-}
-
-impl LocalClient {
-    /// A client for this channel. Nothing is opened before the first call.
-    pub fn new(name: LocalName) -> Self {
-        Self { name }
-    }
-
-    /// Asks for a value. `path` starts with a slash and is percent encoded. An empty answer
-    /// reads as JSON `null`, so `()` fits it.
-    pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ClientError> {
-        let to = self.name.to_string();
-        let body = self.call(Call::get(&to, "localhost", path)).await?;
-        read_json(&to, &body)
-    }
-
-    /// Sends a value and reads the answer; otherwise like [`LocalClient::get_json`].
-    pub async fn post_json<B: Serialize + ?Sized, T: DeserializeOwned>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<T, ClientError> {
-        let to = self.name.to_string();
-        let call = Call::post(&to, "localhost", path, body)?;
-        let body = self.call(call).await?;
-        read_json(&to, &body)
-    }
-
-    /// Replaces a value and reads the answer; otherwise like [`LocalClient::get_json`].
-    pub async fn put_json<B: Serialize + ?Sized, T: DeserializeOwned>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<T, ClientError> {
-        let to = self.name.to_string();
-        let mut call = Call::post(&to, "localhost", path, body)?;
-        call.method = hyper::Method::PUT;
-        let body = self.call(call).await?;
-        read_json(&to, &body)
-    }
-
-    /// Removes something and reads the answer; otherwise like [`LocalClient::get_json`].
-    pub async fn delete_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, ClientError> {
-        let to = self.name.to_string();
-        let mut call = Call::get(&to, "localhost", path);
-        call.method = hyper::Method::DELETE;
-        let body = self.call(call).await?;
-        read_json(&to, &body)
-    }
-
-    async fn call(&self, call: Call<'_>) -> Result<Bytes, ClientError> {
-        let to = call.to;
-        within(CALL_LIMIT, to, true, async {
-            let connecting = async {
-                system::connect(self.name.path())
-                    .await
-                    .map_err(|error| unreachable(to, &error))
-            };
-            let stream = within(CONNECT_LIMIT, to, false, connecting).await?;
-            exchange(stream, call).await
-        })
-        .await
     }
 }
 
@@ -256,8 +189,8 @@ fn unreachable(to: &str, error: &std::io::Error) -> ClientError {
     }
 }
 
-/// Sends the request over a fresh connection and returns the body of a good answer.
-async fn exchange<S>(stream: S, call: Call<'_>) -> Result<Bytes, ClientError>
+/// Sends the request over a fresh connection and returns status and body of the answer.
+async fn exchange<S>(stream: S, call: Call<'_>) -> Result<(u16, Bytes), ClientError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -290,7 +223,7 @@ where
         Err(BodyError::TooLarge) => return Err(ClientError::TooLarge { to: to.to_owned() }),
         Err(BodyError::Broken(error)) => return Err(broken(error)),
     };
-    accepted(head.status.as_u16(), body)
+    Ok((head.status.as_u16(), body))
 }
 
 /// Lets the body of a good answer through and turns any other one into its refusal.
@@ -412,48 +345,5 @@ mod tests {
         let made = made.into_http().unwrap();
         assert_eq!(made.method().as_str(), "POST");
         assert_eq!(made.headers().get("host").unwrap(), "x.example:1");
-    }
-
-    #[tokio::test]
-    async fn a_put_and_a_delete_reach_their_routes() {
-        use crate::{Access, Method, Request, Response, Router, serve_local};
-
-        async fn echo(request: Request) -> Result<Response, Response> {
-            Ok(Response::json(&request.json::<u8>()?))
-        }
-        async fn nothing(_: Request) -> Response {
-            Response::empty()
-        }
-
-        let file = format!("bh-http-client-{}", std::process::id());
-        let name = if cfg!(windows) {
-            LocalName::at(format!(r"\\.\pipe\{file}"))
-        } else {
-            LocalName::at(std::env::temp_dir().join(format!("{file}.sock")))
-        };
-        let mut router = Router::new();
-        router
-            .route(Method::Put, "/a", Access::Local, "Puts.", echo)
-            .route(Method::Delete, "/a", Access::Local, "Removes.", nothing);
-        let client = LocalClient::new(name.clone());
-        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(async move {
-            let stopped = async move {
-                let _ = stopped.await;
-            };
-            serve_local(&name, std::sync::Arc::new(router), stopped).await
-        });
-        let mut removed = client.delete_json::<()>("/a").await;
-        for _ in 0..100 {
-            if removed.is_ok() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            removed = client.delete_json("/a").await;
-        }
-        removed.unwrap();
-        assert_eq!(client.put_json::<_, u8>("/a", &7).await.unwrap(), 7);
-        stop.send(()).unwrap();
-        server.await.unwrap().unwrap();
     }
 }

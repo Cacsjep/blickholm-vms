@@ -76,15 +76,20 @@ pub async fn ask(
     })
 }
 
-/// Accepts or refuses, for an administrator of this computer.
-pub async fn decide(db: &Db, id: &ServerId, decision: Decision) -> Result<Registration, Response> {
+/// Accepts or refuses. `by` is the name of the user who does it, for the log.
+pub async fn decide(
+    db: &Db,
+    id: &ServerId,
+    decision: Decision,
+    by: &str,
+) -> Result<Registration, Response> {
     let mut registration = by_id(db, id).await?;
     let before = registration.state;
     registration.state = next_state(before, decision)
         .map_err(|broken| Response::from_error(409, broken.api_error()))?;
     save(db, &registration).await?;
     bh_log::info!(
-        "A local administrator changed the recording server {} ({}) from {} to {}.",
+        "The user {by:?} changed the recording server {} ({}) from {} to {}.",
         registration.name.as_str(),
         id.as_str(),
         rules::state_text(before),
@@ -93,14 +98,14 @@ pub async fn decide(db: &Db, id: &ServerId, decision: Decision) -> Result<Regist
     Ok(registration)
 }
 
-/// Forgets a server, for an administrator of this computer.
-pub async fn remove(db: &Db, id: &ServerId) -> Result<(), Response> {
+/// Forgets a server. `by` is the name of the user who does it, for the log.
+pub async fn remove(db: &Db, id: &ServerId, by: &str) -> Result<(), Response> {
     let registration = by_id(db, id).await?;
     db.remove_registration(id)
         .await
         .map_err(|why| query_failed(&why))?;
     bh_log::info!(
-        "A local administrator removed the recording server {} ({}), which was {}.",
+        "The user {by:?} removed the recording server {} ({}), which was {}.",
         registration.name.as_str(),
         id.as_str(),
         rules::state_text(registration.state)

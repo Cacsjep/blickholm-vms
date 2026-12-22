@@ -1,27 +1,34 @@
 //! The table of routes: which one a request means, whether its caller may use it, and running
 //! its handler.
 
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use bh_model::user::User;
+use hyper::HeaderMap;
 use tokio::task::{JoinError, JoinSet};
 
 use crate::access::{Access, Caller, Verdict, verdict};
+use crate::files::{Folder, Wanted};
 use crate::path::{Pattern, segments};
 use crate::request::{Method, Request};
 use crate::response::Response;
+use crate::session::{SESSION_COOKIE, cookie};
 
-type Running = Pin<Box<dyn Future<Output = Response> + Send>>;
+type Running<T = Response> = Pin<Box<dyn Future<Output = T> + Send>>;
 type Handler = Arc<dyn Fn(Request) -> Running + Send + Sync>;
+type Authenticator = Arc<dyn Fn(String) -> Running<Option<User>> + Send + Sync>;
 /// The `{name}` segments of a path with what stood there.
-type Values = Vec<(String, String)>;
+pub(crate) type Values = Vec<(String, String)>;
 
 /// One line of the route table, for a check or a listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteDescription {
     /// The method.
     pub method: Method,
-    /// The path as it was declared, with its `{name}` segments.
+    /// The path as it was declared, with its `{name}` segments; for the files of a folder the
+    /// prefix and a `*`.
     pub path: String,
     /// Who may call it.
     pub access: Access,
@@ -39,6 +46,8 @@ pub(crate) struct Route {
 #[derive(Default)]
 pub struct Router {
     routes: Vec<Route>,
+    folders: Vec<Folder>,
+    authenticator: Option<Authenticator>,
 }
 
 impl Router {
@@ -84,6 +93,35 @@ impl Router {
         self
     }
 
+    /// Says who is signed in: `f` is given the value of the cookie [`SESSION_COOKIE`] and answers
+    /// the user of that session. It runs for every request over the network to a route that
+    /// carries the cookie, within the time limit of the request. Without an authenticator nobody
+    /// is signed in.
+    pub fn authenticator<F, Fut>(&mut self, f: F) -> &mut Self
+    where
+        F: Fn(String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Option<User>> + Send + 'static,
+    {
+        self.authenticator = Some(Arc::new(move |token: String| -> Running<Option<User>> {
+            Box::pin(f(token))
+        }));
+        self
+    }
+
+    /// Answers a GET of what no route takes under `url_prefix` with the files of a folder; a
+    /// folder in it answers its `index.html`. Everybody may read them ([`Access::Open`]).
+    ///
+    /// # Panics
+    ///
+    /// When the prefix is not a path of plain names, see [`Router::route`].
+    pub fn files(&mut self, url_prefix: &str, folder: PathBuf) -> &mut Self {
+        match Folder::new(url_prefix, folder) {
+            Some(folder) => self.folders.push(folder),
+            None => panic!("The prefix {url_prefix} for files is not valid."),
+        }
+        self
+    }
+
     fn add(&mut self, description: RouteDescription, handler: Handler) {
         let RouteDescription { method, path, .. } = &description;
         let pattern = match Pattern::parse(path) {
@@ -102,12 +140,47 @@ impl Router {
         });
     }
 
-    /// Every route in the order it was added.
+    /// Every route in the order it was added, then one line for each folder of files.
     pub fn describe(&self) -> Vec<RouteDescription> {
         self.routes
             .iter()
             .map(|route| route.description.clone())
+            .chain(self.folders.iter().map(|folder| RouteDescription {
+                method: Method::Get,
+                path: folder.shown(),
+                access: Access::Open,
+                sentence: "Sends the files of the page.".to_owned(),
+            }))
             .collect()
+    }
+
+    /// The file a request means, for a path that no route takes. `method` is its text, because a
+    /// HEAD is answered too: `hyper` leaves the body out.
+    pub(crate) fn file(&self, method: &str, path: &str) -> Option<Wanted> {
+        if !matches!(method, "GET" | "HEAD") {
+            return None;
+        }
+        let path = segments(path)?;
+        self.folders
+            .iter()
+            .filter_map(|folder| Some((folder.prefix_len(), folder.wanted(&path)?)))
+            .max_by_key(|(length, _)| *length)
+            .map(|(_, wanted)| wanted)
+    }
+
+    /// Who is signed in, going by the cookie of the request.
+    pub(crate) async fn user(&self, caller: &Caller, headers: &HeaderMap) -> Option<User> {
+        let (Caller::Network { .. }, Some(ask)) = (caller, &self.authenticator) else {
+            return None;
+        };
+        let token = cookie(headers, SESSION_COOKIE).filter(|token| !token.is_empty())?;
+        match contained(ask(token.to_owned())).await {
+            Ok(user) => user,
+            Err(reason) => {
+                bh_log::error!("Finding out who is signed in failed: {reason}");
+                None
+            }
+        }
     }
 
     /// The route a request means and its `{name}` values, or the finished refusal. `method` is
@@ -173,16 +246,16 @@ impl Route {
         self.description.method
     }
 
+    pub(crate) fn access(&self) -> Access {
+        self.description.access
+    }
+
     /// Runs the handler in a task of its own, so that a panic ends there and becomes a 500.
     pub(crate) async fn run(&self, request: Request) -> Response {
         let handler = Arc::clone(&self.handler);
-        // A set, because dropping it stops the task: the caller is gone or the time is up.
-        let mut task = JoinSet::new();
-        task.spawn(async move { handler(request).await });
-        let reason = match task.join_next().await {
-            Some(Ok(answer)) => return answer,
-            Some(Err(ended)) => panic_text(ended),
-            None => "its task was lost".to_owned(),
+        let reason = match contained(async move { handler(request).await }).await {
+            Ok(answer) => return answer,
+            Err(reason) => reason,
         };
         let RouteDescription { method, path, .. } = &self.description;
         bh_log::error!("The handler of {method} {path} failed: {reason}");
@@ -191,6 +264,20 @@ impl Route {
             "http.handler_failed",
             "The service failed while it answered this request: see the log of the service.",
         )
+    }
+}
+
+/// Runs this in a task of its own. The error says how it panicked.
+async fn contained<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Result<T, String> {
+    // A set, because dropping it stops the task: the caller is gone or the time is up.
+    let mut task = JoinSet::new();
+    task.spawn(work);
+    match task.join_next().await {
+        Some(Ok(done)) => Ok(done),
+        Some(Err(ended)) => Err(panic_text(ended)),
+        None => Err("its task was lost".to_owned()),
     }
 }
 
@@ -214,6 +301,8 @@ fn panic_text(ended: JoinError) -> String {
 
 #[cfg(test)]
 mod tests {
+    use bh_model::user::{UserId, UserRole};
+
     use super::*;
 
     const USER: Caller = Caller::Local { admin: false };
@@ -305,6 +394,73 @@ mod tests {
             (admin.path.as_str(), admin.access),
             ("/admin", Access::LocalAdmin)
         );
+    }
+
+    #[test]
+    fn a_user_route_is_not_there_on_the_local_channel() {
+        let mut router = Router::new();
+        router.route(Method::Get, "/me", Access::User, "Me.", nothing);
+        let get = Some(Method::Get);
+        assert!(router.find(get, "/me", &network()).is_ok());
+        let refusal = router.find(get, "/me", &USER).err().unwrap();
+        assert_eq!(refusal.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn the_authenticator_is_asked_with_the_cookie() {
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", "bh_session=good".parse().unwrap());
+        let mut router = Router::new();
+        assert_eq!(router.user(&network(), &headers).await, None);
+        router.authenticator(|token| async move {
+            assert_ne!(token, "broken");
+            (token == "good").then(user)
+        });
+        assert_eq!(router.user(&network(), &headers).await, Some(user()));
+        assert_eq!(router.user(&USER, &headers).await, None);
+        for other in [
+            "bh_session=bad",
+            "bh_session=",
+            "bh_session=broken",
+            "a=good",
+        ] {
+            headers.insert("cookie", other.parse().unwrap());
+            assert_eq!(router.user(&network(), &headers).await, None, "{other}");
+        }
+    }
+
+    fn user() -> User {
+        User {
+            id: UserId::new(7).unwrap(),
+            name: "one".to_owned(),
+            role: UserRole::Administrator,
+        }
+    }
+
+    #[test]
+    fn files_are_one_line_and_the_longest_prefix_is_taken() {
+        let mut router = router();
+        router
+            .files("/", PathBuf::from("all"))
+            .files("/ui", PathBuf::from("ui"));
+        let table = router.describe();
+        let paths: Vec<&str> = table.iter().map(|line| line.path.as_str()).collect();
+        assert_eq!(paths.get(5..), Some(&["/*", "/ui/*"][..]));
+
+        let expected = |prefix: &str, folder: &str| {
+            let folder = Folder::new(prefix, PathBuf::from(folder)).unwrap();
+            folder.wanted(&segments("/ui/a.js").unwrap())
+        };
+        assert_eq!(router.file("GET", "/ui/a.js"), expected("/ui", "ui"));
+        assert_eq!(router.file("HEAD", "/ui/a.js"), expected("/ui", "ui"));
+        assert_eq!(router.file("POST", "/ui/a.js"), None);
+        assert!(router.file("GET", "/a.js").is_some());
+    }
+
+    #[test]
+    #[should_panic(expected = "for files is not valid")]
+    fn a_wrong_prefix_is_refused() {
+        router().files("ui", PathBuf::new());
     }
 
     #[test]

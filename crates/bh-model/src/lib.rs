@@ -11,3 +11,4 @@ pub mod id;
 pub mod registration;
 pub mod service;
 pub mod source;
+pub mod user;

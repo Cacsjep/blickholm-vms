@@ -246,6 +246,7 @@ fn node() -> (Node, Folder) {
         certificate_folder: folder.0.join("certificate"),
         log_folder: folder.0.join("log"),
         data_folder: folder.0.join("data"),
+        web_folder: folder.0.join("web"),
     };
     let program = Program {
         kind: ServiceKind::Recording,

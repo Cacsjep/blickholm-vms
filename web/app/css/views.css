@@ -1,0 +1,24 @@
+/* The views: the bar over a list, and the strip of a server. */
+.bar { display: flex; flex-wrap: wrap; gap: var(--inset); }
+.bar > ak-field { flex: 2 1 calc(var(--row) * 6); width: auto; }
+.bar > ak-select { flex: 1 1 calc(var(--row) * 4); }
+/* What such a list chooses says itself; its name stays for a screen reader. */
+.bar .ak-fl { display: none; }
+.caprow > ak-check { flex: none; }
+
+.server a.title { width: fit-content; max-width: 100%; text-decoration: none; }
+.server a.title:hover { text-decoration: underline; }
+.server .sub.bad { color: var(--red); }
+/* The fingerprint: groups that never break inside, as many beside each other as there is room for. */
+.prints { display: flex; flex-wrap: wrap; column-gap: var(--gap); user-select: all; }
+.server .grow { padding-bottom: calc(var(--inset) * 2); }
+.pocket ak-menu .pill { background: var(--field); }
+.queue { margin-top: var(--gap); }
+.queue > .group + .group { margin-top: var(--inset); }
+
+/* Narrow: what can be done lies below what the server is, in a pocket at the foot of the strip. */
+@media (max-width: 640px) {
+  .server { flex-wrap: wrap; }
+  .server > .grow { flex-basis: calc(100% - var(--row) * 2); padding-inline-end: var(--gap); }
+  .server > .pocket { margin-inline-start: auto; }
+}

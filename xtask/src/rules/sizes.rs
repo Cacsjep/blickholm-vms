@@ -16,6 +16,9 @@ pub fn is_source(path: &str) -> bool {
     ours && !is_foreign(path) && matches!(extension(path).as_deref(), Some("rs" | "js" | "css"))
 }
 
+/// The one place that says what is not ours: `web/kit/` is a copy of an outside UI kit and
+/// `web/vendor/` holds code of others. Neither is ever changed here, so no rule about our own
+/// source (line budget, characters) is asked of them.
 pub fn is_foreign(path: &str) -> bool {
     path.starts_with("web/kit/") || path.starts_with("web/vendor/")
 }
@@ -80,6 +83,7 @@ mod tests {
         assert!(is_source("web/app/page.js"));
         assert!(is_source("web/app/page.css"));
         assert!(!is_source("web/kit/kit.js"));
+        assert!(!is_source("web/kit/elements/long.css"));
         assert!(!is_source("web/vendor/other.js"));
         assert!(!is_source("installer/build.js"));
         assert!(!is_source("crates/bh-a/README.md"));

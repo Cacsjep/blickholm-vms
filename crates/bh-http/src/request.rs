@@ -2,12 +2,14 @@
 
 use std::fmt;
 
+use bh_model::user::User;
 use hyper::HeaderMap;
 use hyper::body::Bytes;
 use serde::de::DeserializeOwned;
 
 use crate::access::Caller;
 use crate::response::Response;
+use crate::session;
 
 /// The methods a route can have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -56,6 +58,7 @@ pub struct Request {
     pub(crate) headers: HeaderMap,
     pub(crate) body: Bytes,
     pub(crate) caller: Caller,
+    pub(crate) user: Option<User>,
 }
 
 impl Request {
@@ -89,6 +92,11 @@ impl Request {
         self.headers.get(name)?.to_str().ok()
     }
 
+    /// The value of the first cookie with this name.
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        session::cookie(&self.headers, name)
+    }
+
     /// The body, at most [`crate::MAX_BODY`] bytes.
     pub fn body(&self) -> &[u8] {
         &self.body
@@ -113,6 +121,12 @@ impl Request {
     pub fn caller(&self) -> &Caller {
         &self.caller
     }
+
+    /// Who is signed in: always there in an [`crate::Access::User`] route, and in any other one
+    /// over the network when the request carries the cookie of a session.
+    pub fn user(&self) -> Option<&User> {
+        self.user.as_ref()
+    }
 }
 
 fn first<'a>(pairs: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -129,6 +143,7 @@ mod tests {
     fn request(body: &'static str) -> Request {
         let mut headers = HeaderMap::new();
         headers.insert("x-one", "yes".parse().unwrap());
+        headers.insert("cookie", "a=1; b=2".parse().unwrap());
         Request {
             method: Method::Post,
             path: "/a/7".to_owned(),
@@ -140,6 +155,7 @@ mod tests {
             headers,
             body: Bytes::from_static(body.as_bytes()),
             caller: Caller::Local { admin: false },
+            user: None,
         }
     }
 
@@ -152,6 +168,8 @@ mod tests {
         assert_eq!(request.query_pairs().len(), 2);
         assert_eq!(request.header("X-One"), Some("yes"));
         assert_eq!(request.header("not a header"), None);
+        assert_eq!(request.cookie("b"), Some("2"));
+        assert_eq!(request.cookie("c"), None);
     }
 
     #[test]

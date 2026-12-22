@@ -13,7 +13,13 @@ use crate::connect::{Db, Live};
 use crate::error::DbError;
 
 /// In order, numbered from 1 without a gap.
-const FILES: &[(&str, &str)] = &[("0001_base.sql", include_str!("../migrations/0001_base.sql"))];
+const FILES: &[(&str, &str)] = &[
+    ("0001_base.sql", include_str!("../migrations/0001_base.sql")),
+    (
+        "0002_users.sql",
+        include_str!("../migrations/0002_users.sql"),
+    ),
+];
 
 /// Rebuilding a large table takes longer than a query may. The wait for another service that
 /// migrates at the same time counts too.

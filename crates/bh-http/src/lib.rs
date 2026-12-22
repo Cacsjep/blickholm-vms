@@ -10,12 +10,14 @@
 mod access;
 mod adapter;
 mod client;
+mod files;
 mod local;
 mod path;
 mod request;
 mod response;
 mod router;
 mod serve;
+mod session;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -25,12 +27,13 @@ mod win;
 mod tests;
 
 pub use access::{Access, Caller};
-pub use client::{Client, ClientError, LocalClient};
+pub use client::{Client, ClientError, LocalClient, RawAnswer};
 pub use local::LocalName;
 pub use request::{Method, Request};
 pub use response::Response;
 pub use router::{RouteDescription, Router};
 pub use serve::{ServeError, serve_https, serve_local};
+pub use session::SESSION_COOKIE;
 
 /// The largest body of a request or an answer that is read, in bytes.
 pub const MAX_BODY: usize = 1024 * 1024;

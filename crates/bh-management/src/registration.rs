@@ -9,7 +9,7 @@ mod steps;
 use bh_http::{Access, Method, Request, Response};
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::ServerId;
-use bh_model::registration::{Decision, RegistrationRequest};
+use bh_model::registration::{Decision, Registration, RegistrationRequest};
 use bh_node::{Node, Service};
 
 use crate::database::Database;
@@ -21,14 +21,15 @@ pub use steps::{Asked, accepted, ask, decide, remove};
 /// Whoever reaches the port may ask, so what nobody has decided about yet has an upper end.
 pub const MAX_PENDING: usize = 1000;
 
+/// What the feature that shows the servers needs to decide about them. Clones are the same one.
 #[derive(Clone)]
-struct Registrations {
+pub struct Registrations {
     database: Database,
     /// Every change goes through here, so that no two run at the same time.
     changes: Queue,
 }
 
-pub fn add(node: &Node, database: &Database, service: &mut Service) {
+pub fn add(node: &Node, database: &Database, service: &mut Service) -> Registrations {
     let (changes, jobs) = queue::new();
     let stop = node.stop().clone();
     let work = queue::work(jobs, async move { stop.wait().await });
@@ -59,35 +60,29 @@ pub fn add(node: &Node, database: &Database, service: &mut Service) {
             Access::Peer,
             "Shows an accepted recording server its registration and refuses every other caller.",
             with(&this, show_accepted),
-        )
-        .route(
-            Method::Get,
-            "/local/registrations",
-            Access::Local,
-            "Lists the recording servers that asked to join.",
-            with(&this, list),
-        )
-        .route(
-            Method::Post,
-            "/local/registrations/{id}/accept",
-            Access::LocalAdmin,
-            "Accepts a recording server.",
-            with(&this, accept),
-        )
-        .route(
-            Method::Post,
-            "/local/registrations/{id}/refuse",
-            Access::LocalAdmin,
-            "Refuses a recording server, also one that was accepted.",
-            with(&this, refuse),
-        )
-        .route(
-            Method::Delete,
-            "/local/registrations/{id}",
-            Access::LocalAdmin,
-            "Forgets a recording server, which may then ask again.",
-            with(&this, delete),
         );
+    this
+}
+
+impl Registrations {
+    /// [`decide`] in its turn.
+    pub(crate) async fn decide(
+        self,
+        id: ServerId,
+        decision: Decision,
+        by: String,
+    ) -> Result<Registration, Response> {
+        let database = self.database;
+        let work = async move { decide(&database.get()?, &id, decision, &by).await };
+        self.changes.run(work).await?
+    }
+
+    /// [`remove`] in its turn.
+    pub(crate) async fn remove(self, id: ServerId, by: String) -> Result<(), Response> {
+        let database = self.database;
+        let work = async move { remove(&database.get()?, &id, &by).await };
+        self.changes.run(work).await?
+    }
 }
 
 async fn post(this: Registrations, request: Request) -> Result<Response, Response> {
@@ -127,39 +122,6 @@ async fn show_accepted(this: Registrations, request: Request) -> Result<Response
     Ok(Response::json(&server))
 }
 
-async fn list(this: Registrations, _: Request) -> Result<Response, Response> {
-    let all = steps::all(&this.database.get()?).await?;
-    Ok(Response::json(&all))
-}
-
-async fn accept(this: Registrations, request: Request) -> Result<Response, Response> {
-    decided(this, request, Decision::Accept).await
-}
-
-async fn refuse(this: Registrations, request: Request) -> Result<Response, Response> {
-    decided(this, request, Decision::Reject).await
-}
-
-async fn decided(
-    this: Registrations,
-    request: Request,
-    decision: Decision,
-) -> Result<Response, Response> {
-    let id = id(&request)?;
-    let database = this.database;
-    let work = async move { decide(&database.get()?, &id, decision).await };
-    let changed = this.changes.run(work).await??;
-    Ok(Response::json(&changed))
-}
-
-async fn delete(this: Registrations, request: Request) -> Result<Response, Response> {
-    let id = id(&request)?;
-    let database = this.database;
-    let work = async move { remove(&database.get()?, &id).await };
-    this.changes.run(work).await??;
-    Ok(Response::empty())
-}
-
 /// The certificate the caller proved to own. What the body says about it does not count.
 fn shown(request: &Request) -> Result<Fingerprint, Response> {
     // The router lets nobody without one into a `Peer` route.
@@ -172,13 +134,8 @@ fn shown(request: &Request) -> Result<Fingerprint, Response> {
     })
 }
 
-fn id(request: &Request) -> Result<ServerId, Response> {
-    ServerId::parse(request.value("id").unwrap_or_default()).map_err(Response::from)
-}
-
 #[cfg(test)]
 mod tests {
-    use bh_model::registration::Registration;
     use bh_model::service::{HostName, RecordingRole, ServiceKind};
     use bh_tls::Trust;
     use serde_json::{Value, json};
@@ -208,8 +165,6 @@ mod tests {
             let answer = peer.client().get_json::<Value>(address, path, &trust).await;
             refusals.push(refused(answer));
         }
-        let listed = running.client.get_json::<Value>("/local/registrations");
-        refusals.push(refused(listed.await));
         for (status, error) in refusals {
             assert_eq!((status, error.code.as_str()), (503, "database.not_set"));
         }
@@ -237,30 +192,6 @@ mod tests {
             let (status, error) = refused(answer);
             assert_eq!((status, error.code.as_str()), (400, code));
         }
-        running.end().await;
-    }
-
-    #[tokio::test]
-    async fn deciding_is_not_possible_over_the_network() {
-        let running = Running::start(None, crate::features).await;
-        let folder = Folder::new();
-        let peer = open(ServiceKind::Recording, &folder);
-        let path = "/local/registrations/0f8fad5b-d9cb-469f-a165-70867728950e/accept";
-        let answer = peer
-            .client()
-            .post_json::<_, Value>(&running.address, path, &(), &Trust::FirstContact)
-            .await;
-        assert_eq!(refused(answer).0, 404);
-
-        let local = running.client.post_json::<_, Value>(path, &()).await;
-        let (status, error) = refused(local);
-        // It depends on whether the tests run as administrator.
-        let expected = if status == 403 {
-            "http.administrator_needed"
-        } else {
-            "database.not_set"
-        };
-        assert_eq!(error.code, expected);
         running.end().await;
     }
 }

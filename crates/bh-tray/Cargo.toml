@@ -1,0 +1,51 @@
+[package]
+name = "bh-tray"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 4
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-config = { workspace = true }
+bh-http = { workspace = true }
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+# The names of the services and the shape of their status, so that both exist once.
+bh-node = { workspace = true }
+bh-service = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# rwh_06: the window handle that wry takes; x11: X11 beside Wayland on Linux. Left out is dbus, which
+# only follows a change of the desktop's dark mode and needs libdbus.
+tao = { version = "0.38", default-features = false, features = ["rwh_06", "x11"] }
+# rt-multi-thread: calls to the service on a thread of their own; time: the limits;
+# sync: waking the status poll.
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "sync"] }
+# libappindicator: the crate does not build on Linux without one of its two backends, and the other
+# one brings a D-Bus stack of its own. Without effect on Windows.
+tray-icon = { version = "0.28", default-features = false, features = ["libappindicator"] }
+# os-webview: the web view of the system, without it there is none; x11: as for tao; linux-body: the
+# body of a POST from the page on Linux. Left out is devtools, which would put them into a release.
+wry = { version = "0.58", default-features = false, features = ["os-webview", "x11", "linux-body"] }
+
+[target.'cfg(windows)'.dependencies]
+# Message box, file dialog, administrator rights, language and theme of the system.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros"] }

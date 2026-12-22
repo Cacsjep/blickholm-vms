@@ -93,3 +93,12 @@ fn a_manifest_that_is_not_text_is_said_once() -> io::Result<()> {
     assert_eq!(paths(&tree), vec!["crates/bh-log/Cargo.toml"]);
     Ok(())
 }
+
+#[test]
+fn language_files_are_compared() -> io::Result<()> {
+    let tree = clean("check-lang")?;
+    tree.write("web/lang/en.json", "{\"a\": \"A\"}\n")?;
+    tree.write("web/lang/de.json", "{}\n")?;
+    assert_eq!(paths(&tree), vec!["web/lang/de.json"]);
+    Ok(())
+}

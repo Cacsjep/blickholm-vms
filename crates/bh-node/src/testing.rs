@@ -1,4 +1,8 @@
-//! What the tests of this crate share: a node in a temporary folder, and one that serves.
+//! For tests only: a node in a temporary folder, and a management server that serves. The tests
+//! of this crate and of the services use it; no program does.
+
+// The exception for tests in clippy.toml does not reach a module that is always built.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -17,22 +21,31 @@ use tokio::time::{sleep, timeout};
 use crate::{Ending, Node, Program, Service, serve};
 
 /// A folder of one test, removed when the test ends, also when it fails.
-pub(crate) struct Folder(pub(crate) PathBuf);
+pub struct Folder(pub PathBuf);
+
+impl Default for Folder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Folder {
-    pub(crate) fn new() -> Self {
+    /// An empty folder of its own.
+    pub fn new() -> Self {
         let path = std::env::temp_dir().join(unique());
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
 
-    pub(crate) fn places(&self) -> Places {
+    /// The places of a service that lives in this folder.
+    pub fn places(&self) -> Places {
         Places {
             settings_file: self.0.join("settings.json"),
             certificate_folder: self.0.join("certificate"),
             log_folder: self.0.join("log"),
             data_folder: self.0.join("data"),
+            web_folder: self.0.join("web"),
         }
     }
 }
@@ -52,7 +65,8 @@ fn unique() -> String {
     )
 }
 
-pub(crate) fn local_name() -> LocalName {
+/// A local channel that no other test uses.
+pub fn local_name() -> LocalName {
     if cfg!(windows) {
         LocalName::at(format!(r"\\.\pipe\{}", unique()))
     } else {
@@ -60,40 +74,56 @@ pub(crate) fn local_name() -> LocalName {
     }
 }
 
-pub(crate) fn program(kind: ServiceKind) -> Program {
+/// A program of this kind with the version `1.2.3`.
+pub fn program(kind: ServiceKind) -> Program {
     Program {
         kind,
         version: "1.2.3",
     }
 }
 
-pub(crate) fn node(kind: ServiceKind) -> (Node, Folder) {
+/// The node of a service that lives in this folder.
+pub fn open(kind: ServiceKind, folder: &Folder) -> Node {
+    Node::open(program(kind), folder.places(), Stop::new()).unwrap()
+}
+
+/// A node with a folder of its own.
+pub fn node(kind: ServiceKind) -> (Node, Folder) {
     let folder = Folder::new();
-    let node = Node::open(program(kind), folder.places(), Stop::new()).unwrap();
-    (node, folder)
+    (open(kind, &folder), folder)
 }
 
 /// No test waits for ever.
-pub(crate) async fn soon<T>(work: impl Future<Output = T>) -> T {
+pub async fn soon<T>(work: impl Future<Output = T>) -> T {
     timeout(Duration::from_secs(20), work)
         .await
         .expect("it took too long")
 }
 
 /// A management server that serves on channels of its own.
-pub(crate) struct Running {
-    pub(crate) node: Node,
-    pub(crate) client: LocalClient,
-    pub(crate) local: LocalName,
+pub struct Running {
+    /// The node that serves.
+    pub node: Node,
+    /// A client of its local channel.
+    pub client: LocalClient,
+    /// The name of its local channel.
+    pub local: LocalName,
     /// `host:port` of the network channel.
-    pub(crate) address: String,
-    pub(crate) folder: Folder,
+    pub address: String,
+    /// Where it lives.
+    pub folder: Folder,
     task: JoinHandle<Result<Ending, ApiError>>,
 }
 
 impl Running {
-    pub(crate) async fn start(features: impl FnOnce(&Node) -> Service) -> Self {
-        let (node, folder) = node(ServiceKind::Management);
+    /// Starts with the features it is given and returns when it answers.
+    pub async fn start(features: impl FnOnce(&Node) -> Service) -> Self {
+        Self::start_in(Folder::new(), features).await
+    }
+
+    /// Like [`Running::start`], in a folder that may already hold settings.
+    pub async fn start_in(folder: Folder, features: impl FnOnce(&Node) -> Service) -> Self {
+        let node = open(ServiceKind::Management, &folder);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let (local, service) = (local_name(), features(&node));
@@ -118,7 +148,8 @@ impl Running {
         panic!("the service did not start");
     }
 
-    pub(crate) async fn end(self) -> Result<Ending, ApiError> {
+    /// Waits until the service has ended; it does not ask it to.
+    pub async fn end(self) -> Result<Ending, ApiError> {
         soon(self.task).await.unwrap()
     }
 }

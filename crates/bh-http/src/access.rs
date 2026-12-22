@@ -12,6 +12,9 @@ pub enum Access {
     /// Over the network only, and the client showed a certificate. Whether that certificate is
     /// welcome is the handler's decision.
     Peer,
+    /// Over the network only, by a signed-in user of the page. A change that a page of another
+    /// server asks for is refused.
+    User,
     /// Over the local channel only.
     Local,
     /// Over the local channel only, and the caller is an administrator.
@@ -57,7 +60,10 @@ pub(crate) enum Verdict {
 
 pub(crate) fn verdict(access: Access, caller: &Caller) -> Verdict {
     match (access, caller) {
-        (Access::Open, _) | (Access::Local, Caller::Local { .. }) => Verdict::Allowed,
+        // Whether somebody is signed in is asked later, because it needs the database.
+        (Access::Open, _)
+        | (Access::User, Caller::Network { .. })
+        | (Access::Local, Caller::Local { .. }) => Verdict::Allowed,
         (Access::Peer, Caller::Network { fingerprint, .. }) => match fingerprint {
             Some(_) => Verdict::Allowed,
             None => Verdict::NeedsCertificate,
@@ -69,7 +75,7 @@ pub(crate) fn verdict(access: Access, caller: &Caller) -> Verdict {
                 Verdict::NeedsAdministrator
             }
         }
-        (Access::Peer, Caller::Local { .. })
+        (Access::Peer | Access::User, Caller::Local { .. })
         | (Access::Local | Access::LocalAdmin, Caller::Network { .. }) => Verdict::Hidden,
     }
 }
@@ -96,6 +102,7 @@ mod tests {
         let table = [
             (Access::Open, [Allowed, Allowed, Allowed, Allowed]),
             (Access::Peer, [NeedsCertificate, Allowed, Hidden, Hidden]),
+            (Access::User, [Allowed, Allowed, Hidden, Hidden]),
             (Access::Local, [Hidden, Hidden, Allowed, Allowed]),
             (
                 Access::LocalAdmin,

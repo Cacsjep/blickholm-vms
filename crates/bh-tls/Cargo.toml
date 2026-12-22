@@ -18,7 +18,7 @@ bh-model = { workspace = true }
 # Makes the self-signed certificate; its PEM output is not needed (src/pem.rs writes every file).
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # SHA-256 for the fingerprint; rustls brings the crate anyway.
-ring = { version = "0.17", default-features = false }
+ring = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Reads PFX files; pbes1 is the encryption older Windows versions write them with.
 p12-keystore = { version = "0.4", default-features = false, features = ["pbes1"] }

@@ -138,4 +138,19 @@ How to decide what the owner leaves to the lead: look at how the enterprise syst
 
 Where a task has several steps or a right order, the page leads through it instead of leaving the user to find the places: add hardware, first set-up of a server, join a site, set up a detector. It should feel natural that such a wizard is there. The rules for building one are in the skill `blickdesign` ("Wizards").
 
+## 18. A layer names its streams, and a decoded stream is shared
+
+(The word is still open: "vision layer" or "image layer". Until the owner chooses, the documents say vision layer.)
+
+- **Each layer says which streams it works on.** A privacy mask is set for one stream or for several streams of a camera. Motion detection takes the smallest stream. The choice is part of the layer's settings, with a sensible default (the smallest stream for analysis, every shown stream for a mask).
+- **What is decoded once is used by all.** When several layers, or several other parts, use the same stream, it is fetched and decoded one time and the result is shared inside the server. Nothing decodes the same stream twice, and a second user of a stream costs almost nothing.
+- This belongs with point 4 (main and sub stream), point 5 (layers build on each other) and point 12 (cost per camera).
+
+## 19. The tray app is small; the web page is the product
+
+- The tray app is only for the service itself and for what the web page cannot do: state, restart, port, certificate, log, the database of the management server, the management server's address on a recording server. No list of recording servers, no role, no fingerprint, no set-up code.
+- Everything else is done in the web page, which is built from the start the way it will look later (sign-in, the system tree as in OpenXClient, the settings views), reduced to what exists.
+- A fresh management server needs no set-up code: the first administrator is created in the web page right after installation.
+- Everything in the web page can be tested without a person at the computer (a browser driven by a script, the command-line tool, a database made for the run).
+
 End of the guide.

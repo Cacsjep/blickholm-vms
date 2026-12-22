@@ -4,19 +4,25 @@ use bh_model::error::{ApiError, ModelError};
 use http_body_util::Full;
 use hyper::StatusCode;
 use hyper::body::Bytes;
-use hyper::header::{ALLOW, CACHE_CONTROL, CONTENT_TYPE, HeaderValue, X_CONTENT_TYPE_OPTIONS};
+use hyper::header::{
+    ALLOW, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, LOCATION,
+    SET_COOKIE, X_CONTENT_TYPE_OPTIONS,
+};
 use serde::Serialize;
 
 const JSON: &str = "application/json";
 
-/// One answer: a status and JSON or a file, or a status alone.
+/// What a file of the page may load and who may show it in a frame.
+const PAGE_POLICY: &str = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
+
+/// One answer: a status and JSON or a file, or a status alone, and cookies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     status: u16,
     body: Bytes,
     content_type: Option<&'static str>,
-    /// The methods a 405 names.
-    allow: Option<String>,
+    /// What only some answers carry. They go over the fixed headers of [`Self::into_http`].
+    extra: Vec<(HeaderName, HeaderValue)>,
 }
 
 impl Response {
@@ -36,7 +42,7 @@ impl Response {
             status: 204,
             body: Bytes::new(),
             content_type: None,
-            allow: None,
+            extra: Vec::new(),
         }
     }
 
@@ -46,8 +52,63 @@ impl Response {
             status: 200,
             body: body.into(),
             content_type: Some(content_type),
-            allow: None,
+            extra: Vec::new(),
         }
+    }
+
+    /// A file of the page: a browser asks each time whether it is still the same.
+    pub(crate) fn page_file(content_type: &'static str, body: Vec<u8>) -> Self {
+        let mut answer = Self::file(content_type, body);
+        answer.extra = vec![
+            (CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            (
+                CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(PAGE_POLICY),
+            ),
+        ];
+        answer
+    }
+
+    /// 303: the browser gets this address instead, which is a path or a whole address.
+    pub fn redirect(to: &str) -> Self {
+        let Ok(location) = HeaderValue::from_str(to) else {
+            bh_log::error!("A redirect to {to:?} cannot be sent: it is not a valid address.");
+            return Self::error(
+                500,
+                "http.answer_not_written",
+                "The answer could not be written: see the log of the service.",
+            );
+        };
+        Self {
+            status: 303,
+            body: Bytes::new(),
+            content_type: None,
+            extra: vec![(LOCATION, location)],
+        }
+    }
+
+    /// Lets the browser keep a cookie for this long. Scripts do not see it, it goes over HTTPS
+    /// only, and no page of another server makes the browser send it. A name or value with a
+    /// character that a cookie cannot have is not sent, which the log says.
+    pub fn with_cookie(mut self, name: &str, value: &str, max_age_seconds: u32) -> Self {
+        let text = format!(
+            "{name}={value}; Max-Age={max_age_seconds}; HttpOnly; Secure; SameSite=Strict; Path=/"
+        );
+        let good = !name.is_empty() && is_cookie_text(name) && is_cookie_text(value);
+        match HeaderValue::from_str(&text) {
+            Ok(mut cookie) if good => {
+                // Keeps the token out of a log line that prints the answer.
+                cookie.set_sensitive(true);
+                self.extra.push((SET_COOKIE, cookie));
+            }
+            _ => bh_log::error!("The cookie {name:?} cannot be sent: it has a wrong character."),
+        }
+        self
+    }
+
+    /// Lets the browser forget a cookie.
+    pub fn without_cookie(self, name: &str) -> Self {
+        self.with_cookie(name, "", 0)
     }
 
     /// A refusal, see [`Response::from_error`]. The page shows its text for the code (such as
@@ -67,7 +128,7 @@ impl Response {
             status,
             body: serde_json::to_vec(&error).unwrap_or_default().into(),
             content_type: Some(JSON),
-            allow: None,
+            extra: Vec::new(),
         }
     }
 
@@ -86,11 +147,11 @@ impl Response {
 
     pub(crate) fn method_not_allowed(allow: String) -> Self {
         let sentence = format!("This path does not take that method: it takes {allow}.");
-        let refusal = Self::error(405, "http.method_not_allowed", sentence);
-        Self {
-            allow: Some(allow.clone()),
-            ..refusal.with_value("allowed", allow)
-        }
+        let mut refusal = Self::error(405, "http.method_not_allowed", sentence);
+        refusal
+            .extra
+            .extend(HeaderValue::from_str(&allow).map(|list| (ALLOW, list)));
+        refusal.with_value("allowed", allow)
     }
 
     /// The HTTP status.
@@ -109,7 +170,7 @@ impl Response {
                 status,
                 body: json.into(),
                 content_type: Some(JSON),
-                allow: None,
+                extra: Vec::new(),
             },
             Err(broken) => {
                 bh_log::error!("An answer could not be written as JSON: {broken}");
@@ -135,11 +196,22 @@ impl Response {
         {
             headers.insert(CONTENT_TYPE, kind);
         }
-        if let Some(allow) = self.allow.and_then(|list| HeaderValue::try_from(list).ok()) {
-            headers.insert(ALLOW, allow);
+        for (name, value) in self.extra {
+            // Each cookie is a header of its own.
+            if name == SET_COOKIE {
+                headers.append(name, value);
+            } else {
+                headers.insert(name, value);
+            }
         }
         answer
     }
+}
+
+/// Letters, digits and signs, without those that end a value.
+fn is_cookie_text(text: &str) -> bool {
+    text.bytes()
+        .all(|c| c.is_ascii_graphic() && !matches!(c, b';' | b',' | b'"' | b'\\' | b'='))
 }
 
 /// A broken rule of the data model is a 400 with the rule's code, values and sentence.
@@ -201,6 +273,61 @@ mod tests {
         assert_eq!((answer.status(), answer.body()), (200, &b"a{}"[..]));
         let sent = answer.into_http();
         assert_eq!(sent.headers().get("content-type").unwrap(), "text/css");
+    }
+
+    #[test]
+    fn a_file_of_the_page_may_load_only_from_here() {
+        let sent = Response::page_file("text/html", b"<p>".to_vec()).into_http();
+        let headers = sent.headers();
+        assert_eq!(headers.get("cache-control").unwrap(), "no-cache");
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(
+            headers.get("content-security-policy").unwrap(),
+            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+        );
+    }
+
+    #[test]
+    fn a_redirect_names_its_target() {
+        let sent = Response::redirect("/ui/").into_http();
+        assert_eq!(sent.status().as_u16(), 303);
+        assert_eq!(sent.headers().get("location").unwrap(), "/ui/");
+        assert_eq!(Response::redirect("/a\r\nX: y").status(), 500);
+    }
+
+    #[test]
+    fn cookies_are_set_and_forgotten() {
+        let answer = Response::empty()
+            .with_cookie("one", "abc", 60)
+            .without_cookie("two");
+        assert!(!format!("{answer:?}").contains("abc"), "{answer:?}");
+        let sent = answer.into_http();
+        let cookies: Vec<&str> = sent
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|cookie| cookie.to_str().unwrap())
+            .collect();
+        assert_eq!(
+            cookies,
+            [
+                "one=abc; Max-Age=60; HttpOnly; Secure; SameSite=Strict; Path=/",
+                "two=; Max-Age=0; HttpOnly; Secure; SameSite=Strict; Path=/",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cookie_cannot_bring_attributes_of_its_own() {
+        for (name, value) in [
+            ("a", "b; Domain=x"),
+            ("a", "b\r\nX: y"),
+            ("a=b", "c"),
+            ("", "c"),
+        ] {
+            let answer = Response::empty().with_cookie(name, value, 60);
+            assert_eq!(answer, Response::empty(), "{name:?} {value:?}");
+        }
     }
 
     #[test]

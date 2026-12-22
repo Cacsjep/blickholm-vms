@@ -15,10 +15,19 @@ pub fn run(root: &Path) -> Result<ExitCode, String> {
              tests, because the tests write to it."
         ));
     }
-    let args = ["test", "-p", "bh-db", "--locked", "--", "--ignored"];
+    let args = [
+        "test",
+        "-p",
+        "bh-db",
+        "-p",
+        "bh-management",
+        "--locked",
+        "--",
+        "--ignored",
+    ];
     let status = cargo::command(root, &args)
         .status()
-        .map_err(|error| cargo::not_started("cargo test -p bh-db", &error))?;
+        .map_err(|error| cargo::not_started("cargo test -p bh-db -p bh-management", &error))?;
     Ok(exit_code(status.code()))
 }
 

@@ -5,6 +5,8 @@
 // The exception for tests in clippy.toml does not reach the helpers of a file in tests/.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "postgres/page.rs"]
+mod page;
 #[path = "../src/testing.rs"]
 mod testing;
 
@@ -15,12 +17,14 @@ use bh_db::{ConnectOptions, Db};
 use bh_http::ClientError;
 use bh_management::database::{self, DatabaseChange};
 use bh_management::registration::{accepted, ask, decide, remove};
+use bh_management::session::Limits;
+use bh_management::system::SystemView;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::registration::{Decision, Registration, RegistrationRequest, RegistrationState};
 use bh_model::service::{HostName, RecordingRole, ServiceKind};
 use bh_node::{Node, PartState, Service};
 use bh_tls::Trust;
-use testing::{Folder, Running, code_of, open, part, refused, until};
+use testing::{Browser, Folder, Running, code_of, open, part, refused, until};
 use tokio_postgres::config::Host;
 use tokio_postgres::{Client, Config, NoTls};
 
@@ -149,20 +153,15 @@ impl Peer {
     }
 }
 
-/// Over the route when the tests run as administrator, otherwise with the function behind it.
-async fn decided(running: &Running, db: &Db, of: &Registration, decision: Decision) {
+async fn decided(browser: &mut Browser, of: &Registration, decision: Decision) {
     let (word, expected) = match decision {
         Decision::Accept => ("accept", RegistrationState::Accepted),
         Decision::Reject => ("refuse", RegistrationState::Rejected),
     };
-    let path = format!("/local/registrations/{}/{word}", of.id.as_str());
-    let answer = running.client.post_json::<_, Registration>(&path, &());
-    let changed = match answer.await {
-        Err(ClientError::Refused { status: 403, .. }) => {
-            decide(db, &of.id, decision).await.unwrap()
-        }
-        answer => answer.unwrap(),
-    };
+    let path = format!("/api/servers/{}/{word}", of.id.as_str());
+    let answer = browser.call("POST", &path, None).await;
+    assert_eq!(answer.status, 200);
+    let changed: Registration = answer.json();
     assert_eq!((&changed.id, changed.state), (&of.id, expected));
 }
 
@@ -170,9 +169,8 @@ async fn decided(running: &Running, db: &Db, of: &Registration, decision: Decisi
 #[ignore = "needs Postgres: cargo xtask test-db"]
 async fn a_recording_server_joins_and_is_taken_away_again() {
     with_database(|settings| async move {
-        let running = Running::start(Some(settings.clone()), bh_management::features).await;
-        ready(&running.node).await;
-        let db = connect(&settings).await;
+        let running = page::start(settings, Limits::default()).await;
+        let mut browser = page::set_up(&running).await;
         let peer = Peer::new(&running);
         let own = "/api/registrations/self";
         let guarded = "/api/servers/self";
@@ -193,25 +191,26 @@ async fn a_recording_server_joins_and_is_taken_away_again() {
         let (_, error) = refused(peer.get(guarded).await);
         assert_eq!(error.values["state"], "pending");
 
-        decided(&running, &db, &first, Decision::Accept).await;
+        decided(&mut browser, &first, Decision::Accept).await;
         let server = peer.get(guarded).await.unwrap();
         assert_eq!(server.state, RegistrationState::Accepted);
         let newer = peer.ask(&request("rec-02.vms.example", "0.2.0")).await;
         assert_eq!((&newer.id, newer.version.as_str()), (&first.id, "0.2.0"));
         assert_eq!(newer.state, RegistrationState::Accepted);
-        let listed = running
-            .client
-            .get_json::<Vec<Registration>>("/local/registrations")
-            .await
-            .unwrap();
-        assert_eq!(listed, [newer]);
+        let system: SystemView = browser.call("GET", "/api/system", None).await.json();
+        assert_eq!((system.servers, system.servers_error), (vec![newer], None));
 
-        decided(&running, &db, &first, Decision::Reject).await;
+        decided(&mut browser, &first, Decision::Reject).await;
         let (status, error) = refused(peer.get(guarded).await);
         assert_eq!((status, error.values["state"].as_str()), (403, "rejected"));
 
-        remove(&db, &first.id).await.unwrap();
+        let path = format!("/api/servers/{}", first.id.as_str());
+        assert_eq!(browser.call("DELETE", &path, None).await.status, 204);
         assert_eq!(refused(peer.get(own).await).0, 404);
+        let again = browser.call("DELETE", &path, None).await;
+        assert_eq!(again.refusal(), (404, "registration.not_found".to_owned()));
+        let wrong = browser.call("DELETE", "/api/servers/x", None).await;
+        assert_eq!(wrong.refusal(), (400, "server_id.invalid".to_owned()));
         running.end().await;
     })
     .await;
@@ -227,16 +226,20 @@ async fn steps_that_make_no_sense_are_refused() {
         let wanted = request("rec-01.vms.example", "0.1.0");
         let id = ask(&db, &shown, &wanted, 1).await.unwrap().registration.id;
 
-        decide(&db, &id, Decision::Accept).await.unwrap();
+        decide(&db, &id, Decision::Accept, "admin").await.unwrap();
         assert!(accepted(&db, &shown).await.is_ok());
-        let twice = decide(&db, &id, Decision::Accept).await.unwrap_err();
+        let twice = decide(&db, &id, Decision::Accept, "admin")
+            .await
+            .unwrap_err();
         assert_eq!(twice.status(), 409);
         assert_eq!(code_of(&twice), "registration.already_in_state");
 
-        remove(&db, &id).await.unwrap();
+        remove(&db, &id, "admin").await.unwrap();
         for gone in [
-            remove(&db, &id).await.unwrap_err(),
-            decide(&db, &id, Decision::Reject).await.unwrap_err(),
+            remove(&db, &id, "admin").await.unwrap_err(),
+            decide(&db, &id, Decision::Reject, "admin")
+                .await
+                .unwrap_err(),
         ] {
             assert_eq!(gone.status(), 404);
             assert_eq!(code_of(&gone), "registration.not_found");
@@ -264,7 +267,7 @@ async fn pending_registrations_have_an_upper_end() {
         assert!(!ask(&db, &shown("bb"), &wanted, 2).await.unwrap().is_new);
 
         let id = first.registration.id;
-        decide(&db, &id, Decision::Accept).await.unwrap();
+        decide(&db, &id, Decision::Accept, "admin").await.unwrap();
         assert!(ask(&db, &shown("cc"), &wanted, 2).await.unwrap().is_new);
     })
     .await;

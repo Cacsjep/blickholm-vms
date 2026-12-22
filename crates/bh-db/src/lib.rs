@@ -11,6 +11,7 @@ mod error;
 mod migrate;
 mod registration;
 mod setting;
+mod user;
 
 pub use connect::{ConnectOptions, Db};
 pub use error::DbError;

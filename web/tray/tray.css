@@ -1,0 +1,44 @@
+/* The layout of the tray window. The kit and css/product.css do the rest. */
+.tray { height: 100%; box-sizing: border-box; padding: var(--inset); display: flex; flex-direction: column; gap: var(--inset); }
+.tray main { max-width: calc(var(--row) * 18); margin: 0 auto; }
+/* No notch lies at the bottom, so its room is not kept free. */
+.tray .pad { padding-inline: var(--gap); padding-bottom: calc(var(--gap) * 2); }
+#foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--inset) var(--gap); }
+
+/* Everything of a service or a long language breaks instead of widening the window. */
+main, ak-dialog, ak-banner, ak-empty, .ak-toast { overflow-wrap: anywhere; }
+.row > .val { min-width: 0; }
+.acts .pill, .notes .pill { max-width: 100%; }
+
+.about { color: var(--sec); }
+/* A fact beside the name of a strip, on the same line as long as there is room. */
+.fact { margin-inline-start: var(--inset); font-weight: 400; color: var(--sec); }
+
+/* What an action says: that it runs, how it ended. */
+.notes { display: flex; flex-direction: column; gap: var(--inset); }
+.notes:not(:empty) { margin-block: var(--gap); }
+.acts { display: flex; flex-wrap: wrap; gap: var(--inset); margin-top: var(--gap); }
+
+/* A strip that unfolds in place. What it holds stands a step to the right below it. */
+.unfolded { padding: var(--inset) 0 var(--gap) var(--gap); }
+[aria-expanded] .go ak-icon { transition: transform var(--t2) var(--ease-out); }
+[aria-expanded='true'] .go ak-icon { transform: rotate(180deg); }
+
+/* A step that is still to come is quiet; one that is done is not. */
+.row.wait :is(.title, .badge) { color: var(--sec); font-weight: 400; }
+
+/* A busy button: it cannot be pressed, but what it does stays readable. */
+.pill[aria-busy='true'] { opacity: 1; }
+.pill[aria-busy='true'] ak-spinner { color: inherit; }
+
+/* A field in a strip has no room for its sentence, so the sentence stands below the strip. */
+.row .ak-fh { display: none; }
+.hint.bad { color: var(--red); }
+
+/* A fingerprint in groups that the eye can compare. */
+.print { display: grid; grid-template-columns: repeat(2, max-content); column-gap: var(--gap); user-select: all; }
+
+.log { max-height: 50vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .error { color: var(--red); }
+.log .warn { color: var(--orange); }
+.log .debug { color: var(--sec); }

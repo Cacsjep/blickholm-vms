@@ -4,8 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bh_model::user::{User, UserId, UserRole};
 use bh_tls::{Acceptor, Connector, Identity, Trust, load_or_create};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
@@ -95,6 +97,96 @@ async fn two_servers_talk_and_know_each_other() {
         matches!(refused, Err(ClientError::Tls { .. })),
         "{refused:?}"
     );
+
+    stop.send(()).unwrap();
+    timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+async fn me(request: Request) -> Response {
+    Response::json(&request.user().map(|user| user.name.as_str()))
+}
+
+/// Sends a request with these header lines and returns the whole answer as text.
+async fn raw(connector: &Connector, addr: &str, line: &str, headers: &str) -> String {
+    let tcp = TcpStream::connect(addr).await.unwrap();
+    let (mut stream, _) = connector.connect(tcp, &Trust::FirstContact).await.unwrap();
+    let request =
+        format!("{line} HTTP/1.1\r\nHost: vms.example\r\nConnection: close\r\n{headers}\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+    let mut answer = Vec::new();
+    let end = stream.read_to_end(&mut answer);
+    timeout(Duration::from_secs(5), end).await.unwrap().unwrap();
+    String::from_utf8(answer).unwrap()
+}
+
+#[tokio::test]
+async fn a_user_route_needs_the_cookie_of_a_session() {
+    let (server, caller) = (Made::new(), Made::new());
+    let web = server.folder.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), "<p>").unwrap();
+    let mut router = Router::new();
+    router
+        .route(Method::Get, "/me", Access::User, "Me.", me)
+        .route(Method::Post, "/me", Access::User, "Me.", me)
+        .route(Method::Get, "/open", Access::Open, "Open.", me)
+        .route(Method::Post, "/open", Access::Open, "Open.", me)
+        .files("/", web)
+        .authenticator(|token| async move {
+            (token == "good").then(|| User {
+                id: UserId::new(7).unwrap(),
+                name: "one".to_owned(),
+                role: UserRole::Administrator,
+            })
+        });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let acceptor = Acceptor::new(&server.identity).unwrap();
+    let task = tokio::spawn(serve_https(
+        listener,
+        acceptor,
+        Arc::new(router),
+        async move {
+            let _ = stopped.await;
+        },
+    ));
+    let connector = Connector::new(&caller.identity).unwrap();
+
+    let good = "Cookie: bh_session=good\r\n";
+    let own = "Cookie: bh_session=good\r\nOrigin: https://vms.example\r\n";
+    let other = "Cookie: bh_session=good\r\nOrigin: https://other.example\r\n";
+    for (line, headers, status, end) in [
+        ("GET /me", "", "401", r#""error":"Nobody is signed in"#),
+        (
+            "GET /me",
+            "Cookie: bh_session=bad\r\n",
+            "401",
+            "session.none",
+        ),
+        ("GET /me", good, "200", "\"one\""),
+        ("GET /me", other, "200", "\"one\""),
+        ("POST /me", own, "200", "\"one\""),
+        ("POST /me", other, "403", "http.other_origin"),
+        ("GET /open", "", "200", "null"),
+        ("POST /open", other, "403", "http.other_origin"),
+        ("POST /open", own, "200", "\"one\""),
+        ("POST /open", "", "200", "null"),
+        ("GET /open", good, "200", "\"one\""),
+        ("GET /", "", "200", "<p>"),
+        ("HEAD /index.html", "", "200", "content-length: 3"),
+        ("GET /missing.js", "", "404", "http.not_found"),
+    ] {
+        let answer = raw(&connector, &addr, line, headers).await;
+        let start = format!("HTTP/1.1 {status} ");
+        assert!(answer.starts_with(&start), "{line} {headers}: {answer}");
+        assert!(answer.contains(end), "{line} {headers}: {answer}");
+        assert_eq!(answer.contains("<p>"), line == "GET /", "{answer}");
+    }
 
     stop.send(()).unwrap();
     timeout(Duration::from_secs(5), task)

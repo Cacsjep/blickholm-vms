@@ -1,7 +1,8 @@
 //! What the management server and the recording server have in common: start and end of the
 //! service, its settings, certificate and log, how it is ([`Health`]), and the routes the tray
 //! app asks every service for. It may use `serde`, `tokio` and our crates of layer 0 to 2 except
-//! `bh-db`; what only one of the services does belongs into that service.
+//! `bh-db`; what only one of the services does belongs into that service. [`testing`] is for the
+//! tests of this crate and of the services, not for a program.
 //!
 //! The `main` of a service only calls [`run`]. Each feature of the service is a module that adds
 //! its routes and its background work:
@@ -44,8 +45,7 @@ mod routes;
 mod serve;
 mod service;
 mod settings;
-#[cfg(test)]
-mod testing;
+pub mod testing;
 
 pub use health::{Activity, Health, Part, PartState};
 pub use node::Node;

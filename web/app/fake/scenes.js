@@ -1,0 +1,63 @@
+// The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
+import { failed, failure } from '../../tray/fake/data.js';
+import { idOf, server, world } from './data.js';
+
+const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: 'localhost', port: '5432', reason: 'connection refused' });
+
+/** `change(world)` says how the server stands; `start` is what the page begins with. */
+const scene = (change = () => {}, start = {}) => ({
+  start,
+  make() {
+    const it = world();
+    change(it);
+    return it;
+  },
+});
+
+const signedOut = (signIn, change = () => {}) => scene((it) => {
+  it.signedIn = false;
+  change(it);
+}, { signIn });
+
+const several = (it) => {
+  it.system.servers = [server(1, 'accepted'), server(2, 'pending'), server(3, 'pending'), server(4, 'rejected'), server(5, 'pending'), server(1, 'accepted', 'failover')];
+  it.failsOnce.add(idOf(3));
+};
+
+/** Every seventh waits, every eleventh is refused. */
+const stateOf = (number) => {
+  if (number % 7 === 0) return 'pending';
+  return number % 11 ? 'accepted' : 'rejected';
+};
+
+export const SCENES = {
+  // Any step: `&step=language`, `administrator` or `summary`.
+  'setup-needed': scene((it) => {
+    it.needsSetup = true;
+    it.signedIn = false;
+  }),
+  signin: signedOut({}),
+  'signin-wrong': signedOut({ name: 'admin', problem: failure('session.wrong_login', 'The name or the password is wrong.') }),
+  'signin-too-many': signedOut({ name: 'admin', problem: failure('session.too_many_attempts', 'Too many attempts.', { seconds: '30' }) }),
+  'signin-database-down': signedOut({}, (it) => { it.down = unreachable(); }),
+  'system-empty': scene(),
+  'servers-empty': scene(() => {}, { hash: '#/system/recording/local' }),
+  'system-waiting': scene(several),
+  'servers-waiting': scene(several, { hash: '#/system/recording/local' }),
+  'system-many': scene((it) => {
+    const numbers = Array.from({ length: 300 }, (_, at) => at + 1);
+    it.system.servers = [...numbers.map((number) => server(number, stateOf(number))), server(1, 'accepted', 'failover'), server(2, 'pending', 'failover')];
+  }, { hash: '#/system/recording/local' }),
+  'server-detail': scene(several, { hash: `#/system/server/${idOf(2)}` }),
+  'server-missing': scene(several, { hash: `#/system/server/${idOf(999)}` }),
+  management: scene(several, { hash: '#/system/management/local' }),
+  'management-problem': scene((it) => {
+    const why = unreachable();
+    it.system.management.parts = it.system.management.parts.map((part) => (part.name === 'database' ? failed('database', why) : part));
+    it.system.servers_error = why;
+  }, { hash: '#/system/management/local' }),
+  'session-expired': scene((it) => {
+    several(it);
+    it.expires = true;
+  }, { hash: '#/system/recording/local' }),
+};

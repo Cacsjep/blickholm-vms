@@ -6,7 +6,7 @@
 
 > **Firm rule 2: keep the guide current and small.** Behaviour, command, decision or rule changes: the guide changes in the same change. Section 9.
 
-The concept (vision, V1, what comes after) is `VMS von Grund auf neu Konzept.md`, in German, written by the owner. It says **what** and **why**. This file says **how to work here**. Where they disagree, section 8 lists it and the owner decides.
+What the owner wants is written in three files: `docs\agents\v1.md` (what V1 must do, the order of work, the vision), `docs\agents\owner-notes.md` (his standing wishes, binding) and `docs\architecture.md` (the heart after V1: decided, proposed, open). They say **what** and **why**. This file says **how to work here**. Where they disagree, the owner decides.
 
 Labels for facts: **[M]** measured (say where and when), **[D]** from documentation, not tried, **[U]** uncertain: measure before relying on it. Never turn a guess into [M].
 
@@ -16,7 +16,7 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 **Blickholm VMS** is a video-native enterprise video management system: vision layers, one event layer, IoT connectors and an AI agent are part of the core, not plug-ins. High availability is in the first design. Not a PSIM, not building management.
 
-**V1 is only the base**: management server, recording server (also in the failover role, the same program) and a tray app per service install, run, update and uninstall cleanly on Windows and on Debian/Ubuntu. Every connection is encrypted from the start. The web UI has no function in V1. The acceptance list and the order of work are in the concept ("Erster Meilenstein").
+**V1 is only the base**: management server, recording server (also in the failover role, the same program) and a tray app per service install, run, update and uninstall cleanly on Windows and on Debian/Ubuntu. Every connection is encrypted from the start. The web UI has no function in V1. The acceptance list and the order of work are in `docs\agents\v1.md`.
 
 - Rust for the services, Postgres for all configuration, HTTP with JSON as the only protocol. No gRPC, no message bus.
 - Service to service: HTTPS, both sides show their certificate. Tray app to service: the same API over a named pipe (Windows) or a Unix socket (Linux), no open port.
@@ -84,6 +84,7 @@ crates\bh-log\          layer 1  log lines and files (standard library only); te
 crates\bh-tls\          layer 1  the service's certificate as files, made when missing, exchanged while running;
                                  connections in which each side is recognised by its fingerprint
 crates\bh-service\      layer 1  running under the Windows service manager, systemd or by hand; stop and restart
+crates\bh-auth\         layer 1  password hashes and session tokens (ring)
 crates\bh-config\       layer 1  the settings a service reads before it reaches the database, and where its files are
 crates\bh-db\           layer 1  Postgres: connection, migrations, the queries
 crates\bh-http\         layer 2  HTTP with JSON over HTTPS and over the local channel (named pipe, Unix socket),
@@ -92,9 +93,11 @@ crates\bh-node\         layer 3  what every service has in common: start and end
                                  the routes for the tray app
 crates\bh-management\   layer 4  management server (library and program)
 crates\bh-recording\    layer 4  recording server, also in the failover role (library and program)
-crates\bh-tray\         layer 4  (planned) tray app, one code base for every service
+crates\bh-tray\         layer 4  tray app, one code base for every service
+crates\bh-ctl\          layer 4  the command line for a service on the same computer (servers without a desktop, tests)
 xtask\                  the checks and helpers of section 6; standard library only
-web\                    (planned) the page: plain ES modules, web\kit\ is acapkit's UI
+web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,
+                        lang\ (texts, en and de), brand\
 installer\              (planned) WiX for Windows (brings Postgres on a port of its own), .deb for Debian and Ubuntu
 .github\                ci.yml (every pull request and push to main, Windows and Linux; require `ci-success`),
                         dependencies.yml (cargo audit, what a pull request adds to Cargo.lock), dependabot.yml
@@ -191,17 +194,9 @@ V1 has no feature, so its only product is the pattern every later service and fe
 
 ## 8. Decisions and open points
 
-**Decided by the owner (concept):** Rust and Postgres; HTTP with JSON only; one repository, one workspace; WiX and .deb; certificates as files beside the service, not in the Windows store; registration without tokens; few dependencies; acapkit as the UI.
+**Decided by the owner:** Rust and Postgres; HTTP with JSON only; one repository, one workspace; WiX and .deb; certificates as files beside the service, not in the Windows store; registration without tokens; few dependencies; acapkit as the UI.
 
-**Proposed by this guide, the owner confirms** (each differs from a suggestion in the concept, for the sake of section 2):
-
-| Point | Concept suggests | Proposal | Why |
-| --- | --- | --- | --- |
-| Language of the page | TypeScript, types generated with ts-rs or specta | Plain ES modules as in acapkit; the shapes of the API written once in `bh-model` and checked by a test against the page's fake data | acapkit has no build step, and a generator is a procedural macro in the lowest crate |
-| Tray app | Tauri | Decide after measuring: Tauri's build time and number of packages [U] against a small native tray icon whose window is the service's local page | The tray app must not become the slowest crate of a workspace whose services are small |
-| Database crate | sqlx | tokio-postgres, no build-time query checks (2.3) | A build must not need a database |
-| HTTP | axum | hyper with a small router of our own, in `bh-http` | Fewer packages; routes carry who may call them |
-| How `web\kit\` gets here | not said | A copy with its licence, as OpenXClient has it, or a submodule | Owner's choice |
+**Decided since** (each differs from a first suggestion, for the sake of section 2): the page is plain ES modules as in acapkit, no TypeScript and no generated types; Postgres through tokio-postgres without build-time query checks; HTTP through hyper with a small router of our own, no axum; `web\kit\` is an unchanged copy of acapkit's `ui\` with its licence; the tray app is Rust (`tray-icon`, `tao`, `wry`: a native icon and a web view that shows `web\tray\`), no Tauri, no .NET; the look is OpenXClient's (skill `blickdesign`).
 
 **How the base works** (decided while building it):
 
@@ -212,7 +207,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - In V1 the database is reached without TLS, so only on the same computer.
 - After V1 (owner, `docs\agents\owner-notes.md` 11): heavy data goes from the client to the recording server directly, through the management server only when that fails; a system has several sites.
 
-**Open in the concept** (not to be settled by a change): open source or not; how the management server is made redundant; how the archive of a failed recording server stays reachable; the schema of objects and events (ONVIF Profile M or our own); which layers and connectors come first; what the agent may change by itself.
+**Open** (not to be settled by a change): the questions of `docs\architecture.md` section 11.
 
 ---
 

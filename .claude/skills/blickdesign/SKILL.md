@@ -242,3 +242,20 @@ Guide the user where a task has several steps or a right order: add hardware, fi
 - Everything a wizard does can also be done and changed afterwards in the normal pages, and exists as a route (and MCP tool) without the wizard.
 - A wizard that is left can be picked up again or leaves nothing half done.
 - Built from the kit's parts and the cut out border shapes like every page; texts through the language files.
+
+## Theme and language switches (owner's rule)
+
+Every surface a person sees (web page, tray window, later the client) has both switches, small, in the same place everywhere (the foot of a tray window, the user menu of a page).
+
+- **Theme**: three choices, System, Dark, Light. The default is System: it follows the theme of the operating system and changes with it while open. A choice made is kept for that user and surface.
+- **Language**: the default is the language of the operating system or browser if the product has it, else English. The switch names each language in itself ("English", "Deutsch") and takes effect at once, without reload where possible. A choice made is kept.
+- **Both are icon switches, not words** (owner's rule). Theme: three icon buttons in one group, a screen for System, a moon for Dark, a sun for Light, the chosen one marked. Language: one globe icon button that opens a small menu with the languages named in themselves, the chosen one marked. Each icon has a tooltip and an accessible name from the language files. Icons are inline SVG from the kit's set; where the kit lacks one, it is added in acapkit, and until then drawn in the same line weight in the product's own icons file.
+- Native parts that belong to a surface (tray menu, tooltip, message boxes, installer) follow the same language choice; their texts come from the same language files.
+
+## Dates, times and numbers follow the region (owner's rule)
+
+How a date, a time or a number is written follows the **region** of the user's system, not the language chosen for the texts: 24 hours outside the United States, 12 hours with AM and PM in the United States, the region's order of day and month, its decimal sign. The words in it (month, weekday) are in the chosen language.
+
+- One place formats: `web\js\lang.js`. It builds the `Intl` locale from the chosen language and the system's region (`navigator.language`, in the tray the region the tray program reports): English on an Austrian system is `en-AT`, so 24 hours. No component calls `Intl` or formats by hand.
+- A service never formats for a person: it sends times as numbers or ISO text in UTC, and the page shows them in the user's time zone, saying the zone where it matters (recordings, events).
+- The gallery has a way to set the region, so 12 and 24 hours are both seen.

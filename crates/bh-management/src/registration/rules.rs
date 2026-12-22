@@ -70,15 +70,15 @@ pub(super) fn admit(
     let reason = match may_connect(&known, shown) {
         Ok(()) => return Ok(known),
         Err(Refusal::NotAcceptedYet) => {
-            "is not accepted yet: accept it in the tray app of the management server"
+            "is not accepted yet: accept it in the page of the management server"
         }
         Err(Refusal::Rejected) => {
-            "was refused by an administrator: accept it in the tray app of the management server \
-             if it belongs to the system"
+            "was refused by an administrator: accept it in the page of the management server if \
+             it belongs to the system"
         }
         Err(Refusal::OtherCertificate) => {
             "showed another certificate than the one that was accepted: remove its registration \
-             in the tray app of the management server and accept it anew"
+             in the page of the management server and accept it anew"
         }
     };
     Err(not_accepted(state_text(known.state), reason))
@@ -109,7 +109,7 @@ pub(super) fn not_found(id: &ServerId) -> ApiError {
 pub(super) fn too_many(limit: usize) -> ApiError {
     let sentence = format!(
         "{limit} recording servers already wait to be accepted, and no more are taken: accept, \
-         refuse or remove some of them in the tray app of the management server, then ask again."
+         refuse or remove some of them in the page of the management server, then ask again."
     );
     ApiError::new("registration.too_many_pending", sentence).with("limit", limit.to_string())
 }

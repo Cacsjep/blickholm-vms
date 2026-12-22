@@ -12,15 +12,42 @@ use crate::service::RecordingRole;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelError {
-    BadServerId { given: String },
-    BadFingerprint { given: String },
-    BadHostName { given: String },
-    BadAddress { given: String },
-    BadAddressHost { given: String },
-    BadPort { given: String },
-    RoleOnManagement { role: RecordingRole },
+    BadServerId {
+        given: String,
+    },
+    BadFingerprint {
+        given: String,
+    },
+    BadHostName {
+        given: String,
+    },
+    BadAddress {
+        given: String,
+    },
+    BadAddressHost {
+        given: String,
+    },
+    BadPort {
+        given: String,
+    },
+    RoleOnManagement {
+        role: RecordingRole,
+    },
     MissingRole,
-    AlreadyInState { state: RegistrationState },
+    AlreadyInState {
+        state: RegistrationState,
+    },
+    BadUserId {
+        given: String,
+    },
+    BadUserRole {
+        given: String,
+    },
+    BadUserName {
+        given: String,
+    },
+    /// Without the password: an error is shown and logged.
+    WeakPassword,
 }
 
 impl fmt::Display for ModelError {
@@ -69,6 +96,22 @@ impl fmt::Display for ModelError {
                 "This registration is already {}: only a different decision changes it.",
                 state_text(*state)
             ),
+            Self::BadUserId { given } => write!(
+                f,
+                "{given:?} is not a user id: it must be a number from 1 upwards."
+            ),
+            Self::BadUserRole { given } => write!(
+                f,
+                "{given:?} is not a role of a user: it must be administrator."
+            ),
+            Self::BadUserName { given } => write!(
+                f,
+                "{given:?} is not a user name: it must be 1 to 64 characters without control \
+                 characters, and must not start or end with a space."
+            ),
+            Self::WeakPassword => {
+                f.write_str("The password is not accepted: it must have 10 to 256 characters.")
+            }
         }
     }
 }
@@ -88,6 +131,10 @@ impl ModelError {
             Self::RoleOnManagement { .. } => "role.not_on_management",
             Self::MissingRole => "role.missing",
             Self::AlreadyInState { .. } => "registration.already_in_state",
+            Self::BadUserId { .. } => "user.id_invalid",
+            Self::BadUserRole { .. } => "user.role_invalid",
+            Self::BadUserName { .. } => "user.name_invalid",
+            Self::WeakPassword => "user.password_weak",
         }
     }
 
@@ -100,9 +147,12 @@ impl ModelError {
             | Self::BadHostName { given }
             | Self::BadAddress { given }
             | Self::BadAddressHost { given }
-            | Self::BadPort { given } => answer.with("given", given),
+            | Self::BadPort { given }
+            | Self::BadUserId { given }
+            | Self::BadUserRole { given }
+            | Self::BadUserName { given } => answer.with("given", given),
             Self::RoleOnManagement { role } => answer.with("role", role_text(*role)),
-            Self::MissingRole => answer,
+            Self::MissingRole | Self::WeakPassword => answer,
             Self::AlreadyInState { state } => answer.with("state", state_text(*state)),
         }
     }
@@ -201,6 +251,10 @@ mod tests {
             ModelError::AlreadyInState {
                 state: RegistrationState::Accepted,
             },
+            ModelError::BadUserId { given: given() },
+            ModelError::BadUserRole { given: given() },
+            ModelError::BadUserName { given: given() },
+            ModelError::WeakPassword,
         ]
     }
 

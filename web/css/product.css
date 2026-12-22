@@ -1,0 +1,16 @@
+/* The look of the product on top of the unchanged kit (decided by the owner: that of OpenXClient).
+   Every surface loads it after the kit. */
+:root { --type: 13px; --heading: 22px; }
+
+/* No text is larger than this; only headings are. The kit's own larger sizes are brought down. */
+body, .pill, .pill.small, .row > .pill:last-child, .pocket > .pill, .cap, ak-seg button, ak-spinner, ak-banner .ak-bt, .ak-toast { font-size: var(--type); }
+
+h1 { font-size: var(--heading); overflow-wrap: anywhere; }
+
+.cap { color: var(--accent); }
+
+/* Messages that pass come at the top right. */
+.ak-toasts { inset: var(--row) 0 auto auto; margin: 0; padding: var(--gap); align-items: flex-end; }
+
+/* The mark is the owner's file. As a mask it takes the colour of the text, so it fits both themes. */
+.mark { flex: none; height: calc(var(--ctl-xs) - var(--inset)); aspect-ratio: 78 / 113; background: var(--text); mask: url('../brand/blickholm-diamond-white.svg') center / contain no-repeat; }

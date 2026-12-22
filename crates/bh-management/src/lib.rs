@@ -1,13 +1,20 @@
 //! The management server: what it does beside the things every service does, which are in
-//! `bh-node`. It keeps the database and decides which recording servers belong to the system. It
-//! may use `serde`, `tokio` and every crate of ours in a lower layer.
+//! `bh-node`. It keeps the database, decides which recording servers belong to the system, and
+//! serves the page with the users who may sign in to it. It may use `serde`, `tokio` and every
+//! crate of ours in a lower layer.
 //!
-//! Each feature is a module that adds its routes and its background work; [`features`] names them
-//! all. A feature that stores something gets the handle [`database::Database`] and asks it for the
-//! connection anew for every request, because the database can be exchanged while the service runs.
+//! Each feature is a module that adds its routes and its background work; [`features_with`] names
+//! them all. A feature that stores something gets the handle [`database::Database`] and asks it
+//! for the connection anew for every request, because the database can be exchanged while the
+//! service runs. Everything a user can do in the page is a route that works without the page.
 
 pub mod database;
+mod page;
+mod password;
 pub mod registration;
+pub mod session;
+pub mod setup;
+pub mod system;
 #[cfg(test)]
 mod testing;
 
@@ -16,9 +23,18 @@ use bh_node::{Node, Service};
 
 /// The features of the management server, for [`bh_node::run`].
 pub fn features(node: &Node) -> Service {
+    features_with(node, session::Limits::default())
+}
+
+/// Like [`features`], with the limits of the sign-in, which the tests take shorter.
+pub fn features_with(node: &Node, limits: session::Limits) -> Service {
     let mut service = Service::new();
     let database = database::add(node, &mut service);
-    registration::add(node, &database, &mut service);
+    let registrations = registration::add(node, &database, &mut service);
+    let sessions = session::add(node, &database, limits, &mut service);
+    setup::add(node, &database, &sessions, &mut service);
+    system::add(node, &database, &registrations, &mut service);
+    page::add(node, &mut service);
     service
 }
 
@@ -38,7 +54,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use bh_http::Access::{Local, LocalAdmin, Peer};
+    use bh_http::Access::{Local, LocalAdmin, Open, Peer, User};
     use bh_http::Method::{Delete, Get, Post, Put};
     use bh_model::service::ServiceKind;
 
@@ -49,10 +65,12 @@ mod tests {
     fn every_route_has_its_access() {
         let folder = Folder::new();
         let node = open(ServiceKind::Management, &folder);
+        // The files of the page are not named here.
         let found: Vec<_> = features(&node)
             .routes()
             .describe()
             .into_iter()
+            .filter(|route| route.path.starts_with("/api/") || route.path.starts_with("/local/"))
             .map(|route| (route.method, route.path, route.access))
             .collect();
         let expected = [
@@ -61,10 +79,16 @@ mod tests {
             (Post, "/api/registrations", Peer),
             (Get, "/api/registrations/self", Peer),
             (Get, "/api/servers/self", Peer),
-            (Get, "/local/registrations", Local),
-            (Post, "/local/registrations/{id}/accept", LocalAdmin),
-            (Post, "/local/registrations/{id}/refuse", LocalAdmin),
-            (Delete, "/local/registrations/{id}", LocalAdmin),
+            (Post, "/api/session", Open),
+            (Get, "/api/session", Open),
+            (Delete, "/api/session", User),
+            (Get, "/local/setup", Local),
+            (Get, "/api/setup", Open),
+            (Post, "/api/setup", Open),
+            (Get, "/api/system", User),
+            (Post, "/api/servers/{id}/accept", User),
+            (Post, "/api/servers/{id}/refuse", User),
+            (Delete, "/api/servers/{id}", User),
         ]
         .map(|(method, path, access)| (method, path.to_owned(), access));
         assert_eq!(found, expected);
