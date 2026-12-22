@@ -16,9 +16,9 @@ Labels for facts: **[M]** measured (say where and when), **[D]** from documentat
 
 **Blickholm VMS** is a video-native enterprise video management system: vision layers, one event layer, IoT connectors and an AI agent are part of the core, not plug-ins. High availability is in the first design. Not a PSIM, not building management.
 
-**V1 is only the base**: management server, recording server (also in the failover role, the same program) and a tray app per service install, run, update and uninstall cleanly on Windows and on Debian/Ubuntu. Every connection is encrypted from the start. The web UI has no function in V1. The acceptance list and the order of work are in `docs\agents\v1.md`.
+**V1 is only the base**: management server, recording server (also in the failover role, the same program) and a tray app per service install, run, update and uninstall cleanly on Windows and on Debian/Ubuntu. Every connection is encrypted from the start. The acceptance list and the order of work are in `docs\agents\v1.md`.
 
-- Rust for the services, Postgres for all configuration, HTTP with JSON as the only protocol. No gRPC, no message bus.
+- Rust for the services, Postgres for all configuration, HTTP with JSON for everything but video (`docs\architecture\recording.md` 8). No gRPC, no message bus.
 - Service to service: HTTPS, both sides show their certificate. Tray app to service: the same API over a named pipe (Windows) or a Unix socket (Linux), no open port.
 - A recording server joins in two steps: type the management server's address in its tray app, accept the registration once on the management server, which then remembers the certificate.
 - Names: `Blickholm VMS` (what a person reads), `blickholm-vms` (repository), `bh-` (prefix of every crate), `BH_` (environment variables).
@@ -107,7 +107,7 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 ```
 
 - `cargo xtask map` prints what each crate is for, from its head comment; this list only says where things are.
-- A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). Layer 1 crates use `bh-model` and `bh-log` only; layers 2 to 4 use any lower layer.
+- A crate states its layer in its `Cargo.toml` (`[package.metadata.bh] layer`). `bh-model` uses no crate of ours; other layer 0 crates use `bh-model` only; layer 1 crates use layer 0 crates and `bh-log`; layers 2 to 4 use any lower layer.
 - Outside crates that more than one of our crates may name are listed in the root `Cargo.toml` (`[workspace.metadata.bh] shared`); every other outside crate has one home (2.2).
 
 ---
@@ -115,7 +115,7 @@ docs\agents\            topic files of this guide, made when a topic outgrows th
 ## 4. The page and the tray app
 
 - **acapkit is the UI**: its design tokens, elements and components, the way OpenXClient carries them in `web\kit\`. The look to follow is OpenXClient for pages and XP Remote (the owner's tray app, a product of its own) for the tray window. All of it is written down in the skill `blickdesign` (`.claude\skills\`): load it for every task with UI, and before judging one.
-- acapkit's rules hold here: nothing loaded from another host, system fonts, inline SVG icons; no UI framework, no helper library, no build step; no inline scripts, event attributes or styles; sizes and colours from tokens, never typed numbers; every component shows every state (loading, empty, error, not allowed) with fake data; a state is a `.badge` with a tone; a destructive action never happens on one click; a text says what happened, **why**, and what to do; every action shows that it runs and how it ended (`docs\agents\owner-notes.md`: the owner's notes, read them); every text a person reads has a key in a language file (English and German from the start), and an error from a service carries a code and its values beside the English sentence; no em dashes anywhere.
+- acapkit's rules hold here: nothing loaded from another host, system fonts, inline SVG icons; no UI framework, no helper library, no build step; no inline scripts, event attributes or styles; sizes and colours from tokens, never typed numbers; every component shows every state (loading, empty, error, not allowed) with fake data; a state is a `.badge` with a tone; a destructive action never happens on one click; a text says what happened, **why**, and what to do; every action shows that it runs and how it ended; every text a person reads has a key in a language file (English and German from the start), and an error from a service carries a code and its values beside the English sentence; no em dashes anywhere.
 - **When the kit lacks something or is wrong, fix it in acapkit**, not here, and never copy and change kit code in this repository.
 - Text reaches the page as text, never through `innerHTML`. What the page hides the service refuses too.
 
@@ -196,7 +196,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 
 ## 8. Decisions and open points
 
-**Decided by the owner:** Rust and Postgres; HTTP with JSON only; one repository, one workspace; WiX and .deb; certificates as files beside the service, not in the Windows store; registration without tokens; few dependencies; acapkit as the UI.
+**Decided by the owner:** Rust and Postgres; HTTP with JSON; one repository, one workspace; WiX and .deb; certificates as files beside the service, not in the Windows store; registration without tokens; few dependencies; acapkit as the UI.
 
 **Decided since** (each differs from a first suggestion, for the sake of section 2): the page is plain ES modules as in acapkit, no TypeScript and no generated types; Postgres through tokio-postgres without build-time query checks; HTTP through hyper with a small router of our own, no axum; `web\kit\` is an unchanged copy of acapkit's `ui\` with its licence; the tray app is Rust (`tray-icon`, `tao`, `wry`: a native icon and a web view that shows `web\tray\`), no Tauri, no .NET; the look is OpenXClient's (skill `blickdesign`).
 
@@ -209,7 +209,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - In V1 the database is reached without TLS, so only on the same computer. The installer sets it up through `bh-setup`; no page asks for it. On Windows Postgres is the service `blickholm-vms-postgres`, on 127.0.0.1 from port 54320.
 - After V1: `docs\architecture.md` section 3 lists what is decided.
 
-**Open** (not to be settled by a change): the questions of `docs\architecture.md` section 4.
+**Open** (not to be settled by a change): the trials and measurements of `docs\architecture.md` section 4.
 
 ---
 

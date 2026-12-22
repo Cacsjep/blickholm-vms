@@ -61,18 +61,19 @@ pub fn layers(crates: &[Member]) -> Vec<Finding> {
 /// Why the crate `own` may not name `other`; `None` when it may. A crate without a valid layer has
 /// a finding of its own, so nothing is said about it here.
 fn refusal(own: &str, layer: u8, other: &str, other_layer: Option<u8>) -> Option<String> {
-    if layer == 1 {
-        let allowed: &[&str] = if own == "bh-log" {
-            &["bh-model"]
-        } else {
-            &["bh-model", "bh-log"]
-        };
-        return (!allowed.contains(&other)).then(|| {
-            let allowed = allowed.join("` and `");
-            format!("of our crates, `{own}` in layer 1 may name only `{allowed}`")
-        });
+    if own == "bh-model" {
+        return Some(format!("`{own}` may name no crate of ours"));
+    }
+    if layer == 0 {
+        return (other != "bh-model")
+            .then(|| format!("of our crates, `{own}` in layer 0 may name only `bh-model`"));
     }
     let other_layer = other_layer?;
+    if layer == 1 {
+        return (other_layer != 0 && other != "bh-log").then(|| {
+            format!("of our crates, `{own}` in layer 1 may name only those of layer 0 and `bh-log`")
+        });
+    }
     (other_layer >= layer).then(|| {
         format!(
             "it is in layer {other_layer}, and a crate of layer {layer} may name only lower ones"

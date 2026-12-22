@@ -83,21 +83,38 @@ fn layers_2_and_3_name_any_lower_layer() {
 }
 
 #[test]
-fn layer_1_names_only_the_model_and_the_log() {
-    let crate_ = member("bh-http", Some(1), &["bh-model", "bh-log", "bh-db"]);
-    let found = layers_with(crate_);
+fn layer_1_names_layer_0_and_the_log() {
+    let mut crates = base();
+    crates.push(member("bh-rights", Some(0), &["bh-model"]));
+    let lower = &["bh-model", "bh-rights", "bh-log"];
+    crates.push(member("bh-archive", Some(1), lower));
+    assert_eq!(layers(&crates), Vec::<Finding>::new());
+
+    let found = layers_with(member("bh-http", Some(1), &["bh-model", "bh-log", "bh-db"]));
     assert_eq!(found.len(), 1);
     assert!(found.iter().all(|f| f.text.contains("`bh-db`")));
+}
 
-    let other_base = member("bh-base", Some(0), &[]);
+#[test]
+fn layer_0_names_only_the_model() {
     let mut crates = base();
-    crates.push(other_base);
-    crates.push(member("bh-http", Some(1), &["bh-base"]));
+    crates.push(member("bh-media", Some(0), &["bh-model"]));
+    assert_eq!(layers(&crates), Vec::<Finding>::new());
+    crates.push(member("bh-mp4", Some(0), &["bh-media"]));
     assert_eq!(layers(&crates).len(), 1);
 }
 
 #[test]
-fn the_log_names_only_the_model() {
+fn the_model_names_no_crate_of_ours() {
+    let crates = [
+        member("bh-model", Some(0), &["bh-rights"]),
+        member("bh-rights", Some(0), &[]),
+    ];
+    assert_eq!(layers(&crates).len(), 1);
+}
+
+#[test]
+fn the_log_names_no_crate_of_its_layer() {
     let crates = [
         member("bh-model", Some(0), &[]),
         member("bh-db", Some(1), &[]),
