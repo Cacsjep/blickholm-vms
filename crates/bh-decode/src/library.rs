@@ -3,6 +3,7 @@
 use std::env;
 use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf, absolute};
 use std::sync::Arc;
 
@@ -29,8 +30,9 @@ impl fmt::Debug for Library {
 }
 
 /// Loads FFmpeg 7 or 6, the newer one first. With `dir` only that folder is searched. Without, it
-/// is the folder `ffmpeg` beside the running program on Windows, and where the system keeps its
-/// libraries elsewhere.
+/// is the folder `ffmpeg` beside the running program, where the installers put it. Only when that
+/// folder is absent, and not on Windows, the libraries of the system are taken. A folder that is
+/// there but incomplete or wrong is an error.
 pub fn load(dir: Option<&Path>) -> Result<Library, LoadError> {
     let loaded = match folder(dir)? {
         Some(folder) => from_folder(&folder),
@@ -66,17 +68,33 @@ impl Library {
 
 /// `None`: the usual search of the system. A path is made whole, because Windows takes no other.
 fn folder(dir: Option<&Path>) -> Result<Option<PathBuf>, LoadError> {
-    let no_folder = |error: std::io::Error| LoadError::NoFolder {
+    let no_folder = |error: io::Error| LoadError::NoFolder {
         reason: error.to_string(),
     };
     if let Some(dir) = dir {
         return absolute(dir).map(Some).map_err(no_folder);
     }
-    if !cfg!(windows) {
-        return Ok(None);
+    let ours = beside(&env::current_exe().map_err(no_folder)?);
+    let there = is_there(&ours);
+    Ok(ours_or_system(ours, there, cfg!(windows)))
+}
+
+fn beside(program: &Path) -> PathBuf {
+    program.with_file_name("ffmpeg")
+}
+
+/// Only a clear no counts as absent: a folder we may not read, or a link to nowhere, has to show
+/// as an error and not as the libraries of the system.
+fn is_there(folder: &Path) -> bool {
+    match fs::symlink_metadata(folder) {
+        Ok(_) => true,
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
     }
-    let program = env::current_exe().map_err(no_folder)?;
-    Ok(Some(program.with_file_name("ffmpeg")))
+}
+
+/// Windows has no place of its own for such libraries, so there it is always our folder.
+fn ours_or_system(ours: PathBuf, there: bool, windows: bool) -> Option<PathBuf> {
+    (there || windows).then_some(ours)
 }
 
 fn from_folder(folder: &Path) -> Result<Loaded, LoadError> {
@@ -140,8 +158,9 @@ fn seen(folder: &Path) -> String {
     names.join(", ")
 }
 
-/// Loads the parts of one release. First what the others need, so that they get it from the same
-/// place: a library that is loaded is not looked for again.
+/// Loads the parts of one release, each after those it needs. On Linux libavcodec asks for the
+/// others by name only, and the system gives it those that are loaded already, so our folder needs
+/// no search path. [U] So glibc works as far as we know (musl may not); not tried yet.
 fn open(release: &Release, path: impl Fn(String) -> PathBuf) -> Result<Loaded, LoadError> {
     let shown = |part, major| path(file_name(part, major)).display().to_string();
     let module = |part, major| {
@@ -151,11 +170,17 @@ fn open(release: &Release, path: impl Fn(String) -> PathBuf) -> Result<Loaded, L
         })
     };
     let avutil = module("avutil", release.avutil)?;
-    // A small build of libavcodec does not need it. One that does says so itself.
-    let swresample = module("swresample", release.swresample).ok();
+    // A small build of libavcodec does not need it, so it may be missing, but not be broken. For
+    // the libraries of the system this is a bare name and no file: libavcodec brought it along.
+    let swresample = if path(file_name("swresample", release.swresample)).is_file() {
+        Some(module("swresample", release.swresample)?)
+    } else {
+        None
+    };
+    let swscale = module("swscale", release.swscale)?;
     let modules = Modules {
         avcodec: module("avcodec", release.avcodec)?,
-        swscale: module("swscale", release.swscale)?,
+        swscale,
         _swresample: swresample,
         avutil,
     };
@@ -192,6 +217,37 @@ fn open(release: &Release, path: impl Fn(String) -> PathBuf) -> Result<Loaded, L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_folder_is_beside_the_program() {
+        let program = Path::new("programs").join("bh-worker");
+        assert_eq!(beside(&program), Path::new("programs").join("ffmpeg"));
+    }
+
+    #[test]
+    fn the_system_is_asked_only_without_our_folder_and_not_on_windows() {
+        let ours = || PathBuf::from("ffmpeg");
+        assert_eq!(ours_or_system(ours(), true, false), Some(ours()));
+        assert_eq!(ours_or_system(ours(), false, false), None);
+        assert_eq!(ours_or_system(ours(), true, true), Some(ours()));
+        assert_eq!(ours_or_system(ours(), false, true), Some(ours()));
+    }
+
+    #[test]
+    fn a_folder_that_is_there_is_seen() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        assert!(is_there(&source));
+        assert!(!is_there(&source.join("no-such-folder")));
+    }
+
+    #[test]
+    fn our_folder_without_libraries_is_an_error() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        assert!(matches!(
+            from_folder(&source),
+            Err(LoadError::NotFound { .. })
+        ));
+    }
 
     #[test]
     fn a_folder_that_is_not_there_is_named() {

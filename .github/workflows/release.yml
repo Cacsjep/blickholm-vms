@@ -2,9 +2,10 @@ name: release
 
 # From a tag "v1.2.3" to a draft release: docs/agents/release.md says how a release is made.
 #   version   the tag must be the version of the workspace in Cargo.toml
+#   ffmpeg    our FFmpeg libraries, built anew (ffmpeg.yml)
 #   windows   the installer (.exe and .msi), installed and uninstalled once
 #   debian    the packages, tried in containers
-#   sums      all files in one place, with SHA256SUMS
+#   sums      all files in one place, with the source of FFmpeg, as its licence asks, and SHA256SUMS
 #   publish   a DRAFT release: a person looks at it and publishes it
 # Started by hand it is a dry run: everything but "publish", and the files stay with the run for some days.
 # No cache, neither of builds nor of downloads: what is released is built from the sources alone, with the newest
@@ -51,9 +52,18 @@ jobs:
           echo "version: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  ffmpeg:
+    name: FFmpeg
+    needs: [version]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ffmpeg.yml
+    with:
+      cached: false
+
   windows:
     name: Windows installer
-    needs: [version]
+    needs: [version, ffmpeg]
     runs-on: windows-latest
     timeout-minutes: 80
     permissions:
@@ -65,6 +75,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+          path: installer/out/ffmpeg
       - name: Rust toolchain
         shell: bash
         run: |
@@ -117,7 +131,7 @@ jobs:
 
   debian:
     name: Debian packages
-    needs: [version]
+    needs: [version, ffmpeg]
     # As in ci.yml: the build runs in a container of Ubuntu 22.04.
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -130,6 +144,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+          path: installer/out/ffmpeg
       - name: Rust toolchain
         shell: bash
         run: |
@@ -175,15 +193,20 @@ jobs:
           pattern: release-*
           path: files
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+          path: ffmpeg
       - name: Sums
         shell: bash
         run: |
           set -euo pipefail
+          mv ffmpeg/source/ffmpeg-*.tar.xz files/
           cd files
-          sha256sum -- *.exe *.msi *.deb > SHA256SUMS
+          sha256sum -- *.exe *.msi *.deb *.tar.xz > SHA256SUMS
           cat SHA256SUMS
-          # The .exe, the .msi and four packages.
-          if [ "$(wc -l < SHA256SUMS)" -ne 6 ]; then echo "::error::Six files were expected."; exit 1; fi
+          # The .exe, the .msi, four packages and the source of FFmpeg.
+          if [ "$(wc -l < SHA256SUMS)" -ne 7 ]; then echo "::error::Seven files were expected."; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: all-files

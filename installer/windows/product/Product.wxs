@@ -50,6 +50,7 @@
       <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot; OR BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
       <ComponentRef Id="RecordingProgram" />
       <ComponentRef Id="WorkerProgram" />
+      <ComponentGroupRef Id="FfmpegFiles" />
       <ComponentRef Id="RecordingShortcuts" />
       <ComponentRef Id="RecordingFirewall" />
     </Feature>

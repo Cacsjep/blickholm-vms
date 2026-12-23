@@ -135,7 +135,8 @@ function Assert-Kept {
 
 function Assert-Installed {
     $missing = foreach ($path in 'bh-management.exe', 'bh-recording.exe', 'bh-worker.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe', 'LICENSE.md',
-        'web\app\index.html', 'web\tray\index.html', 'web\lang\de.json', 'postgres\bin\postgres.exe') {
+        'web\app\index.html', 'web\tray\index.html', 'web\lang\de.json', 'postgres\bin\postgres.exe',
+        'ffmpeg\avutil-59.dll', 'ffmpeg\swscale-8.dll', 'ffmpeg\avcodec-61.dll', 'ffmpeg\COPYING.LGPLv2.1', 'ffmpeg\LICENSE.md', 'ffmpeg\SOURCE.txt') {
         if (-not (Test-Path -LiteralPath (Join-Path $programFolder $path))) { $path }
     }
     if ($missing) { Stop-Because "all programs and the page in $programFolder" "missing: $($missing -join ', ')" }

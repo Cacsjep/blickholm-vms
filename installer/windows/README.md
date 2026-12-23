@@ -30,19 +30,23 @@ cargo build --release --workspace --exclude bh-sim-device --locked
 `bh-sim-device` is a test program. Built together with the others, its features would get into the programs that are shipped.
 
 - `-Version` (else from `Cargo.toml`; three numbers), `-Output`, `-Cache` (downloads, else in the temporary folder; it is kept).
+- **FFmpeg** must be in `installer\out\ffmpeg\windows-x64`, or the script stops: CI builds it (`.github\workflows\ffmpeg.yml`), locally `bash tools/ffmpeg/build.sh` does (needs Docker). `-Ffmpeg <folder>` takes the three DLLs `avutil-59.dll`, `swscale-8.dll` and `avcodec-61.dll` from elsewhere.
 - **What is fetched is checked:** Postgres against the SHA-256 pinned in `build.ps1` (a new version needs a new value), the two files of Microsoft by their signature, because their addresses always give the newest file. The output of the build names version and SHA-256 of what it carried. Delete the cache to get newer ones.
 - **`assets\blickholm.ico`** (inside: 16, 20, 24, 32, 40, 48, 64 and 256 pixels, 32 bit) and **`assets\blickholm.png`** (64 x 64 pixels) are made from `web\brand\favicon.svg`, never redrawn. Without them the script stops.
-- **Signing** is not done yet. Its one place is `Invoke-Signing` in `build.ps1`.
+- **Signing** is not done yet. Its one place is `Invoke-Signing` in `build.ps1`. It gets our programs, the MSI and the bundle, not the files of Postgres and FFmpeg.
 
 ## What it brings from others
 
-The addresses and versions are at the top of `build.ps1`.
+The addresses and versions are at the top of `build.ps1`, those of FFmpeg in `tools\ffmpeg\build.sh`.
 
 | Part | Version | From | Installed |
 | --- | --- | --- | --- |
 | Postgres | 16.16, Windows x64 | the zip archive of EDB (`get.enterprisedb.com`), without tools and documentation | with a management server |
 | Visual C++ 2015-2022 runtime, x64 | the newest 14.x on the day of the download | Microsoft (`aka.ms/vs/17/release/vc_redist.x64.exe`); Postgres needs it | silently, when none from 14.40 on is there |
 | WebView2 runtime, x64 | the newest on the day of the download | Microsoft (Evergreen Standalone Installer) | silently, when none is there for the whole computer |
+| FFmpeg, x64 | see `tools\ffmpeg\build.sh` | our own build of the unchanged source | with a recording server, in `ffmpeg\` beside `bh-worker.exe` |
+
+**Licence of FFmpeg:** GNU LGPL 2.1 or later. Its text (`COPYING.LGPLv2.1`, `LICENSE.md`) is installed beside the DLLs, and `SOURCE.txt` there says where the source is: at `ffmpeg.org`, and with every release of Blickholm VMS. Anyone may replace the DLLs by their own build of the same major versions.
 
 ## Install
 
@@ -64,7 +68,7 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 
 | Where | What |
 | --- | --- |
-| `C:\Program Files\Blickholm VMS\` | programs, `web\`, `postgres\` with a management server, and `bh-worker.exe` (looks for motion) with a recording server |
+| `C:\Program Files\Blickholm VMS\` | programs, `web\`, `postgres\` with a management server, and `bh-worker.exe` (looks for motion) and `ffmpeg\` with a recording server |
 | `C:\ProgramData\Blickholm VMS\<service>\` | settings, certificate, log, data |
 | `C:\ProgramData\Blickholm VMS\postgres\` | the database |
 | Services | `BlickholmManagement`, `BlickholmRecording` (LocalSystem), `blickholm-vms-postgres` (NetworkService). Ours start again after a failure and after exit code 75 |

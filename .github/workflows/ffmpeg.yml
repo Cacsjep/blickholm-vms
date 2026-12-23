@@ -1,0 +1,50 @@
+name: ffmpeg
+
+# Our FFmpeg libraries (tools/ffmpeg), for ci.yml and release.yml. The artifact "ffmpeg" holds linux-x64, windows-x64
+# and source; who needs it unpacks it to installer/out/ffmpeg, where the script puts it on a developer's computer too.
+on:
+  workflow_call:
+    inputs:
+      cached:
+        description: Take the result of an earlier run of the same script when there is one.
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version=\([0-9.]*\)$/\1/p' tools/ffmpeg/build.sh)"
+          echo "version=${version:?}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        if: inputs.cached
+        with:
+          path: installer/out/ffmpeg
+          key: ffmpeg-${{ steps.version.outputs.version }}-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/ffmpeg/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg
+          path: installer/out/ffmpeg
+          if-no-files-found: error
+          retention-days: 5

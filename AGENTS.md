@@ -88,6 +88,7 @@ crates\<name>\    one folder a crate; `cargo xtask map` says what each is for
             bh-setup (what the installers run), bh-worker (decodes for the recording server), bh-sim-device (a simulated camera for tests, never installed)
 xtask\                  the checks and helpers of section 6; standard library only
 tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
+tools\ffmpeg\           the script that builds our own FFmpeg libraries (CI runs it; `ffmpeg.yml`)
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,
                         lang\ (texts, en and de), brand\
 installer\              windows\ (WiX 5: a bundle and an MSI, brings Postgres), debian\ (.deb packages); each has a README.md

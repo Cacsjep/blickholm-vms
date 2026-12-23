@@ -13,6 +13,8 @@ param(
     [Parameter(Mandatory = $true)] [string] $Binaries,
     # Without it: the version of the workspace in Cargo.toml.
     [string] $Version,
+    # A folder with the three DLLs of FFmpeg. Without it: installer\out\ffmpeg\windows-x64, where our own build puts them.
+    [string] $Ffmpeg,
     [string] $Output,
     # Downloads are kept here and used again.
     [string] $Cache = (Join-Path $env:TEMP 'blickholm-vms-installer-cache')
@@ -53,6 +55,8 @@ $downloads = @{
 $microsoftSigner = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
 $wixVersion = '5.0.2'
 $programs = 'bh-management.exe', 'bh-recording.exe', 'bh-worker.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe'
+$ffmpegLibraries = 'avutil-59.dll', 'swscale-8.dll', 'avcodec-61.dll'
+$ffmpegTexts = 'COPYING.LGPLv2.1', 'LICENSE.md', 'SOURCE.txt'
 
 function Invoke-Program([string] $Program, [string[]] $Arguments) {
     & $Program @Arguments | Out-Host
@@ -62,6 +66,7 @@ function Invoke-Program([string] $Program, [string[]] $Arguments) {
 # ===============================================================================================================
 # SIGNING GOES HERE. Every file of ours passes this one place: our programs before they are packed, the MSI
 # before it goes into the bundle, the bundle at the end. Nothing is signed yet.
+# What others made (Postgres, FFmpeg) does not pass here: it is not ours to sign.
 # The bundle needs two steps, or Windows refuses it after the signing: take its engine out, sign that, put it back,
 # then sign the whole file:
 #   wix burn detach <bundle> -engine <engine>;  sign <engine>;  wix burn reattach <bundle> -engine <engine> -o <bundle>
@@ -193,6 +198,13 @@ $Binaries = (Resolve-Path $Binaries).Path
 foreach ($program in $programs) {
     if (-not (Test-Path (Join-Path $Binaries $program))) { throw "$program is not in ${Binaries}: build the release first (cargo build --release --workspace --exclude bh-sim-device --locked)." }
 }
+$isOurFfmpeg = -not $Ffmpeg
+if ($isOurFfmpeg) { $Ffmpeg = Join-Path $repository 'installer\out\ffmpeg\windows-x64' }
+$missing = @($ffmpegLibraries + $ffmpegTexts | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Ffmpeg $_)) })
+if ($isOurFfmpeg -and $missing -or ($missing | Where-Object { $ffmpegLibraries -contains $_ })) {
+    throw "FFmpeg is not complete in ${Ffmpeg}: $($missing -join ', ') missing. CI builds it (.github\workflows\ffmpeg.yml): unpack its artifact 'ffmpeg' to installer\out\ffmpeg, or run 'bash tools/ffmpeg/build.sh' (needs Docker), or name a folder with $($ffmpegLibraries -join ', ') with -Ffmpeg."
+}
+if ($missing) { Write-Warning "$Ffmpeg has no $($missing -join ', '). FFmpeg may not be passed on without its licence: use this installer only for yourself." }
 $assets = Join-Path $here 'assets'
 foreach ($asset in 'blickholm.ico', 'blickholm.png') {
     if (-not (Test-Path (Join-Path $assets $asset))) { throw "$asset is not in ${assets}. It is made from web\brand\favicon.svg; README.md says in which sizes." }
@@ -226,6 +238,10 @@ try {
     [void][IO.Directory]::CreateDirectory((Join-Path $stage 'bin'))
     foreach ($program in $programs) { Copy-Item -LiteralPath (Join-Path $Binaries $program) -Destination (Join-Path $stage 'bin') }
     Invoke-Signing ($programs | ForEach-Object { Join-Path $stage "bin\$_" })
+    [void][IO.Directory]::CreateDirectory((Join-Path $stage 'ffmpeg'))
+    foreach ($file in $ffmpegLibraries + $ffmpegTexts) {
+        if ($missing -notcontains $file) { Copy-Item -LiteralPath (Join-Path $Ffmpeg $file) -Destination (Join-Path $stage 'ffmpeg') }
+    }
     Copy-Item -LiteralPath (Join-Path $repository 'LICENSE.md') -Destination $stage
     Copy-Web (Join-Path $repository 'web') (Join-Path $stage 'web')
     Expand-Postgres $fetched.Postgres (Join-Path $stage 'postgres')

@@ -28,6 +28,26 @@ at_end() {
     done
 }
 trap at_end EXIT
+
+# has_worker <package>: the worker and our FFmpeg are in it, and the worker loads them as the user
+# of the service. It says so in its first message (bh-worker-link, wire.rs), without a camera, and
+# ends with its input: 0b is the message, 01 that it can decode; otherwise the reason follows.
+has_worker() {
+    local file listed
+    [ -x $lib/bh-worker ] || fail "$1 has no bh-worker"
+    for file in libavutil.so.59 libswscale.so.8 libavcodec.so.61; do
+        [ -f "$lib/ffmpeg/$file" ] || fail "$1 has no $file"
+    done
+    # Images leave out most of /usr/share/doc, so the list of the package is asked.
+    listed=$(dpkg -L "$1")
+    for file in COPYING.LGPLv2.1 LICENSE.md SOURCE.txt; do
+        [[ "$listed" == *"/usr/share/doc/$1/ffmpeg/$file"* ]] || fail "$1 has no $file"
+    done
+    timeout 30 setpriv --reuid=blickholm-vms --regid=blickholm --clear-groups \
+        $lib/bh-worker </dev/null >/tmp/hello || fail "bh-worker ended with an error"
+    [ "$(od -An -tx1 -N2 /tmp/hello | tr -d ' \n')" = 0b01 ] ||
+        fail "bh-worker cannot decode: $(tail -c +12 /tmp/hello)"
+}
 apt_get() { timeout 900 apt-get -y -q -o Dpkg::Use-Pty=0 "$@" </dev/null; }
 install_ours() { apt_get install --no-install-recommends "$@"; }
 
@@ -167,7 +187,7 @@ stop
 
 step "the recording server, then the failover server in its place"
 install_ours "$(file $recording)"
-[ -x $lib/bh-worker ] || fail "the worker does not lie beside the recording server"
+has_worker $recording
 start recording
 # It has no management server yet, which its status may say.
 answers recording 2
@@ -175,7 +195,7 @@ has_role active
 stop
 install_ours "$(file $failover)"
 apt_get purge $recording
-[ -x $lib/bh-worker ] || fail "the worker is not in the failover package"
+has_worker $failover
 [ -f /etc/blickholm-vms/recording/settings.json ] || fail "the purge took what is in use"
 start recording
 answers recording 2

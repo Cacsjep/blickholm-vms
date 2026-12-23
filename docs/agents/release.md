@@ -11,7 +11,7 @@ The workflow is `.github\workflows\release.yml`. It builds with the same scripts
 5. The workflow checks that the tag is the version, builds on both systems with `--locked` and without a cache, installs and uninstalls the Windows installer on its runner, installs, updates and purges the packages in containers, writes `SHA256SUMS`, and makes a **draft** release with generated notes.
 6. A person downloads the files **from the draft**, goes through the acceptance run below, corrects the notes, and publishes.
 
-The draft holds seven files: `BlickholmVMS-<v>-x64.exe` and `.msi`, four `blickholm-vms-*_<v>_amd64.deb`, and `SHA256SUMS` (`sha256sum --check SHA256SUMS`; on Windows compare with `Get-FileHash`).
+The draft holds eight files: `BlickholmVMS-<v>-x64.exe` and `.msi`, four `blickholm-vms-*_<v>_amd64.deb`, the source archive of FFmpeg (its licence asks for it, `tools\ffmpeg\README.md`; it stays attached as long as the release is offered), and `SHA256SUMS` (`sha256sum --check SHA256SUMS`; on Windows compare with `Get-FileHash`).
 
 When something is wrong, delete the draft and the tag, and tag again. Delete the draft also before a run is repeated, or there are two. After publishing, a fix is a new version.
 

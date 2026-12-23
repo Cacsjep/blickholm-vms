@@ -11,6 +11,8 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
 programs='bh-management bh-recording bh-worker bh-tray bh-ctl bh-setup'
 maintainer=${BH_MAINTAINER:-Blickholm <packages@blickholm.example>}
+libraries='libavutil.so.59 libswscale.so.8 libavcodec.so.61'
+licences='COPYING.LGPLv2.1 LICENSE.md SOURCE.txt'
 version='' binaries='' output='' arch=amd64
 
 stop() {
@@ -42,8 +44,8 @@ deb_version=$(printf '%s' "$version" | tr '-' '~')
 
 # The machine of an ELF file: two bytes at offset 18.
 case "$arch" in
-    amd64) machine=3e00 ;;
-    arm64) machine=b700 ;;
+    amd64) machine=3e00 ffmpeg=linux-x64 ;;
+    arm64) machine=b700 ffmpeg=linux-arm64 ;;
     *) stop "the architecture '$arch' is not known: amd64 or arm64." ;;
 esac
 
@@ -60,6 +62,15 @@ done
 for program in $programs; do
     found=$(od -An -tx1 -j18 -N2 "$binaries/$program" | tr -d ' \n')
     [ "$found" = "$machine" ] || stop "$binaries/$program is not a Linux program for $arch."
+done
+ffmpeg=$root/installer/out/ffmpeg/$ffmpeg
+[ -d "$ffmpeg" ] || stop "$ffmpeg is missing: run bash tools/ffmpeg/build.sh first."
+for file in $libraries $licences; do
+    [ -f "$ffmpeg/$file" ] || stop "$ffmpeg has no $file: run bash tools/ffmpeg/build.sh again."
+done
+for file in $libraries; do
+    found=$(od -An -tx1 -j18 -N2 "$ffmpeg/$file" | tr -d ' \n')
+    [ "$found" = "$machine" ] || stop "$ffmpeg/$file is not a Linux library for $arch."
 done
 for file in LICENSE.md web/app/index.html web/tray/index.html web/brand/favicon.svg; do
     [ -f "$root/$file" ] || stop "$root/$file is missing."
@@ -166,12 +177,22 @@ make_common() {
 # make_service <short name> <service> <role> <title>
 make_service() {
     begin "$@"
-    # The recording server starts bh-worker from its own folder.
+    install -m 0755 "$binaries/bh-$service" "$lib/bh-$service"
     set -- "bh-$service"
-    [ "$service" != recording ] || set -- "$@" bh-worker
-    for program in "$@"; do
-        install -m 0755 "$binaries/$program" "$lib/$program"
-    done
+    if [ "$service" = recording ]; then
+        # The recording server starts bh-worker from its own folder, and that looks for our FFmpeg
+        # in the folder beside itself.
+        install -m 0755 "$binaries/bh-worker" "$lib/bh-worker"
+        set -- "$@" bh-worker
+        mkdir -p "$lib/ffmpeg" "$doc/ffmpeg"
+        for file in $libraries; do
+            install -m 0644 "$ffmpeg/$file" "$lib/ffmpeg/$file"
+            set -- "$@" "$ffmpeg/$file"
+        done
+        for file in $licences; do
+            install -m 0644 "$ffmpeg/$file" "$doc/ffmpeg/$file"
+        done
+    fi
     libc=$(libc_of "$@")
     # /etc/xdg/autostart is empty here: postinst puts a link into it, and dpkg takes the folder away.
     mkdir -p "$tree/usr/lib/systemd/system" "$share/applications" "$tree/etc/xdg/autostart"

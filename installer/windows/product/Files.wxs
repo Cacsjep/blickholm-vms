@@ -6,6 +6,7 @@
       <Directory Id="INSTALLFOLDER" Name="Blickholm VMS">
         <Directory Id="WebFolder" Name="web" />
         <Directory Id="PostgresFolder" Name="postgres" />
+        <Directory Id="FfmpegFolder" Name="ffmpeg" />
       </Directory>
     </StandardDirectory>
   </Fragment>
@@ -34,7 +35,7 @@
     </Component>
   </Fragment>
 
-  <!-- Every file of the two folders, each a component of its own. build.ps1 has left out what is not wanted. -->
+  <!-- Every file of the three folders, each a component of its own. build.ps1 has left out what is not wanted. -->
   <Fragment>
     <ComponentGroup Id="WebFiles" Directory="WebFolder">
       <Files Include="$(Stage)\web\**" />
@@ -43,6 +44,12 @@
   <Fragment>
     <ComponentGroup Id="PostgresFiles" Directory="PostgresFolder">
       <Files Include="$(Stage)\postgres\**" />
+    </ComponentGroup>
+  </Fragment>
+  <!-- bh-worker.exe looks for it beside itself. With its licence and where its source is. -->
+  <Fragment>
+    <ComponentGroup Id="FfmpegFiles" Directory="FfmpegFolder">
+      <Files Include="$(Stage)\ffmpeg\**" />
     </ComponentGroup>
   </Fragment>
 </Wix>
