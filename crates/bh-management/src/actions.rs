@@ -104,7 +104,7 @@ fn caller(request: &Request) -> Result<Caller, Response> {
     Ok(Caller {
         user: session::user(request)?.clone(),
         way: Way::Page,
-        from: session::place(session::address(request.caller())),
+        from: session::place(request.caller().address()),
     })
 }
 

@@ -8,18 +8,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bh_db::Db;
-use bh_http::{Access, Caller, Method, Request, Response, SESSION_COOKIE};
+use bh_http::{Access, Method, Request, Response, Router, SESSION_COOKIE, with};
 use bh_model::access::{Held, Right, may};
 use bh_model::error::ApiError;
 use bh_model::id::UserId;
 use bh_model::user::{User, check_user_name};
-use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
-use crate::database::{Database, query_failed};
 use crate::password::{Passwords, auth_failed};
-use crate::with;
+use crate::{Database, query_failed};
 use failures::{Failures, Key};
 
 pub use failures::Limits;
@@ -65,22 +63,13 @@ pub struct UserView {
     pub rights: Vec<Right>,
 }
 
-pub fn add(node: &Node, database: &Database, limits: Limits, service: &mut Service) -> Sessions {
+pub fn add(database: &Database, limits: Limits, router: &mut Router) -> Sessions {
     let this = Sessions {
         database: database.clone(),
         passwords: Passwords::new(),
         failures: Arc::new(Mutex::new(Failures::new(limits))),
         trouble: Arc::default(),
     };
-    let (stop, cleaned) = (node.stop().clone(), database.clone());
-    service.work("sessions", async move {
-        tokio::select! {
-            biased;
-            () = stop.wait() => {}
-            () = clean(&cleaned) => {}
-        }
-    });
-    let router = service.routes();
     let known = this.clone();
     router.authenticator(move |token: String| {
         let known = known.clone();
@@ -114,7 +103,7 @@ pub fn add(node: &Node, database: &Database, limits: Limits, service: &mut Servi
 async fn post(this: Sessions, request: Request) -> Result<Response, Response> {
     let SignIn { name, password } = request.json()?;
     let db = this.database.get()?;
-    let from = address(request.caller());
+    let from = request.caller().address();
     let (by_name, by_address) = (Key::name(&name), Key::address(from));
     let keys = [by_name.clone(), by_address.clone()];
     this.failures()
@@ -182,7 +171,7 @@ async fn delete(this: Sessions, request: Request) -> Result<Response, Response> 
 }
 
 /// The user who sent the request. The router lets nobody else into a `User` route.
-pub(crate) fn user(request: &Request) -> Result<&User, Response> {
+pub fn user(request: &Request) -> Result<&User, Response> {
     request.user().ok_or_else(nobody)
 }
 
@@ -250,7 +239,7 @@ impl Sessions {
 
     /// Whether the session of a connection that is still open has ended. As long as the database
     /// is away nobody knows, and that ends nothing.
-    pub(crate) async fn is_over(&self, token: &str) -> bool {
+    pub async fn is_over(&self, token: &str) -> bool {
         if !is_token(token) {
             return true;
         }
@@ -281,8 +270,17 @@ impl Sessions {
     }
 }
 
-/// Takes sessions that are over out of the database. They no longer count before that.
-async fn clean(database: &Database) {
+/// The work that takes sessions that are over out of the database, until `stop`. They no longer
+/// count before that.
+pub async fn clean(database: Database, stop: impl Future<Output = ()>) {
+    tokio::select! {
+        biased;
+        () = stop => {}
+        () = clean_always(&database) => {}
+    }
+}
+
+async fn clean_always(database: &Database) {
     loop {
         sleep(CLEAN_PAUSE).await;
         // Without a database there is nothing to do, and its health part says why.
@@ -308,15 +306,8 @@ fn is_news(last: &mut Option<String>, why: &ApiError) -> bool {
     is_news
 }
 
-/// `None` is this computer.
-pub(crate) fn address(caller: &Caller) -> Option<IpAddr> {
-    match caller {
-        Caller::Network { addr, .. } => Some(addr.ip().to_canonical()),
-        Caller::Local { .. } => None,
-    }
-}
-
-pub(crate) fn place(from: Option<IpAddr>) -> String {
+/// Where a caller is, for a person; `None` is this computer.
+pub fn place(from: Option<IpAddr>) -> String {
     from.map_or_else(|| "this computer".to_owned(), |address| address.to_string())
 }
 
@@ -360,10 +351,8 @@ fn too_many(wait: Duration) -> Response {
 mod tests {
     use bh_model::access::{BuiltInRole, Scope};
     use bh_model::id::SiteId;
-    use serde_json::json;
 
     use super::*;
-    use crate::testing::{Browser, Running, code_of};
 
     #[test]
     fn a_cookie_is_looked_up_only_when_it_can_be_a_token() {
@@ -401,27 +390,9 @@ mod tests {
         for (wait, seconds) in [(1, "1"), (1000, "1"), (1001, "2"), (300_000, "300")] {
             let refusal = too_many(Duration::from_millis(wait));
             assert_eq!(refusal.status(), 429);
-            assert_eq!(code_of(&refusal), "session.too_many_attempts");
             let error: ApiError = serde_json::from_slice(refusal.body()).unwrap();
+            assert_eq!(error.code, "session.too_many_attempts");
             assert_eq!(error.values["seconds"], seconds);
         }
-    }
-
-    #[tokio::test]
-    async fn without_a_database_nobody_is_signed_in() {
-        let running = Running::start(None, crate::features).await;
-        let mut browser = Browser::new(&running);
-        let login = json!({ "name": "admin", "password": "only-for-this-test" });
-        let answer = browser.call("POST", "/api/session", Some(&login)).await;
-        assert_eq!(answer.refusal(), (503, "database.not_set".to_owned()));
-        let answer = browser.call("POST", "/api/session", Some(&json!({}))).await;
-        assert_eq!(answer.refusal(), (400, "http.bad_json".to_owned()));
-
-        browser.cookie = Some("0123456789abcdef".to_owned());
-        for method in ["GET", "DELETE"] {
-            let answer = browser.call(method, "/api/session", None).await;
-            assert_eq!(answer.refusal(), (401, "session.none".to_owned()));
-        }
-        running.end().await;
     }
 }

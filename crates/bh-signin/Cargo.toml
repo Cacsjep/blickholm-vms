@@ -1,0 +1,27 @@
+[package]
+name = "bh-signin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 3
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-auth = { workspace = true }
+bh-db = { workspace = true }
+bh-http = { workspace = true }
+bh-log = { workspace = true }
+bh-model = { workspace = true }
+serde = { workspace = true }
+# rt: a password is worked on apart from the requests; sync: only a few at the same time;
+# time: the pauses and limits; macros: select! and the tests.
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

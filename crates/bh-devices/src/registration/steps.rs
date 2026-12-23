@@ -11,7 +11,7 @@ use bh_model::registration::RegistrationRequest;
 use bh_model::server::{Decision, Server};
 
 use super::rules;
-use crate::database::{query_error, query_failed};
+use crate::refusal::{query_error, query_failed};
 
 /// What came of asking to join.
 #[derive(Debug, Clone, PartialEq, Eq)]

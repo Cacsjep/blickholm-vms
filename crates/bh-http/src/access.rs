@@ -1,6 +1,6 @@
 //! Who calls, who may call, and the one rule that compares the two.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use bh_model::fingerprint::Fingerprint;
 
@@ -44,6 +44,14 @@ impl Caller {
     pub fn fingerprint(&self) -> Option<&Fingerprint> {
         match self {
             Self::Network { fingerprint, .. } => fingerprint.as_ref(),
+            Self::Local { .. } => None,
+        }
+    }
+
+    /// Where the caller is; `None` is this computer.
+    pub fn address(&self) -> Option<IpAddr> {
+        match self {
+            Self::Network { addr, .. } => Some(addr.ip().to_canonical()),
             Self::Local { .. } => None,
         }
     }

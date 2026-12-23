@@ -67,6 +67,7 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 | `bh-upward` | 2 | configuration and reports between recording and management server | |
 | `bh-cameras` | 3 | what a recording server knows of cameras through their drivers; the search | |
 | `bh-devices` | 3 | devices, cameras, rules, storages at the management server; the configuration for recording servers | |
+| `bh-signin` | 3 | sign-in, sessions, the first set-up at the management server | |
 | `bh-mcp` | 3 | MCP for programs, access keys, plans | none |
 | `bh-management`, `bh-recording` | 4 | the programs | |
 | `bh-sim-device` | 4 | a simulated RTSP camera, for tests only | |

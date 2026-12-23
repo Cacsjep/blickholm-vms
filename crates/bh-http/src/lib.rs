@@ -47,3 +47,19 @@ pub use session::SESSION_COOKIE;
 
 /// The largest body of a request or an answer that is read, in bytes.
 pub const MAX_BODY: usize = 1024 * 1024;
+
+/// Makes the handler of a route or an action of an `async fn(State, Request)` or
+/// `async fn(State, Order<...>)`.
+pub fn with<S, A, H, Fut>(
+    state: &S,
+    handler: H,
+) -> impl Fn(A) -> Fut + Send + Sync + 'static + use<S, A, H, Fut>
+where
+    S: Clone + Send + Sync + 'static,
+    A: 'static,
+    H: Fn(S, A) -> Fut + Send + Sync + 'static,
+    Fut: Future + Send + 'static,
+{
+    let state = state.clone();
+    move |asked| handler(state.clone(), asked)
+}

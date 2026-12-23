@@ -7,31 +7,32 @@
 //! them all. A feature that stores something gets the handle [`database::Database`] and asks it
 //! for the connection anew for every request, because the database can be exchanged while the
 //! service runs. What a user can do is an action of `bh-action`: a constant beside its handler in
-//! the module of its feature, and `catalogue` names those modules. Devices, rules and storages are
-//! in `bh-devices`.
+//! the module of its feature, and `catalogue` names those modules. Registrations, devices, rules
+//! and storages are in `bh-devices`, signing in and the first set-up in `bh-signin`.
 
 mod actions;
 pub mod database;
+#[cfg(test)]
+mod entry_tests;
 mod media;
 mod page;
-mod password;
 mod programs;
-pub mod registration;
 mod search;
-pub mod session;
-pub mod setup;
 pub mod system;
 #[cfg(test)]
 mod testing;
 
 use bh_action::{Catalogue, CatalogueError};
 use bh_auth::SealKey;
-use bh_devices::{Config, Queue, with};
+use bh_devices::Config;
+use bh_http::with;
 use bh_mcp::Plans;
 use bh_node::{Node, Service};
 
 use database::Database;
-use registration::Registrations;
+
+pub use bh_devices::registration;
+pub use bh_signin::{session, setup};
 
 /// The key for the passwords of devices, beside the data of the service: only the service and
 /// administrators may read that folder. It seals the inputs of plans too.
@@ -46,15 +47,14 @@ pub fn features(node: &Node) -> Service {
 pub fn features_with(node: &Node, limits: session::Limits) -> Service {
     let mut service = Service::new();
     let database = database::add(node, &mut service);
-    let (changes, config) = devices(node, &database, &mut service);
-    let registrations = registration::add(&database, &changes, &mut service);
-    let sessions = session::add(node, &database, limits, &mut service);
-    setup::add(node, &database, &sessions, &mut service);
+    let config = devices(node, &database, &mut service);
+    registration::add(&config, service.routes());
+    let sessions = sign_in(node, &database, limits, &mut service);
     service.work("forget", bh_devices::daily(config.clone()));
     bh_devices::add_routes(&config, service.routes());
     media::add(node, &config, &sessions, &mut service);
     let plans = programs::plans(node, &config);
-    let catalogue = catalogue(node, &config, &registrations, &plans);
+    let catalogue = catalogue(node, &config, &plans);
     let catalogue = catalogue.unwrap_or_else(|mistake| {
         // A test builds the same catalogue, so this never leaves our house.
         bh_log::error!("{mistake} No action can be used.");
@@ -66,14 +66,9 @@ pub fn features_with(node: &Node, limits: session::Limits) -> Service {
 }
 
 /// Everything a user can do, whoever asks for it: the page, or a program.
-fn catalogue(
-    node: &Node,
-    config: &Config,
-    registrations: &Registrations,
-    plans: &Plans,
-) -> Result<Catalogue, CatalogueError> {
+fn catalogue(node: &Node, config: &Config, plans: &Plans) -> Result<Catalogue, CatalogueError> {
     let mut catalogue = Catalogue::new();
-    registrations.register(&mut catalogue)?;
+    registration::register(config, &mut catalogue)?;
     system::register(node, config, &mut catalogue)?;
     bh_devices::add_actions(config, &mut catalogue)?;
     media::register(node, config, &mut catalogue)?;
@@ -82,14 +77,36 @@ fn catalogue(
     Ok(catalogue)
 }
 
-/// The queue of all changes, and what the features of `bh-devices` need of this service.
-fn devices(node: &Node, database: &Database, service: &mut Service) -> (Queue, Config) {
+/// What `bh-signin` needs of this service, and its work.
+fn sign_in(
+    node: &Node,
+    database: &Database,
+    limits: session::Limits,
+    service: &mut Service,
+) -> session::Sessions {
+    let state = database.clone();
+    let database = bh_signin::Database::new(move || state.state());
+    let (cleaned, stop) = (database.clone(), node.stop().clone());
+    service.work("sessions", async move {
+        session::clean(cleaned, stop.wait()).await;
+    });
+    let (reminded, stop) = (database.clone(), node.stop().clone());
+    service.work("setup", async move {
+        setup::remind(reminded, stop.wait()).await;
+    });
+    let sessions = session::add(&database, limits, service.routes());
+    setup::add(&database, &sessions, service.routes());
+    sessions
+}
+
+/// What the features of `bh-devices` need of this service, with the queue of all changes.
+fn devices(node: &Node, database: &Database, service: &mut Service) -> Config {
     let stop = node.stop().clone();
     let (changes, work) = bh_devices::queue(async move { stop.wait().await });
     service.work("changes", work);
     let key = SealKey::load_or_create(&node.places().data_folder.join(KEY_FILE));
     let (database, stop) = (database.clone(), node.stop().clone());
-    let config = Config::new(
+    Config::new(
         move || database.current(),
         &changes,
         key,
@@ -98,8 +115,7 @@ fn devices(node: &Node, database: &Database, service: &mut Service) -> (Queue, C
             let stop = stop.clone();
             Box::pin(async move { stop.wait().await })
         },
-    );
-    (changes, config)
+    )
 }
 
 #[cfg(test)]

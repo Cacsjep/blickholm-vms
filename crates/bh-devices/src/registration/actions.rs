@@ -5,12 +5,12 @@ use bh_model::access::Right;
 use bh_model::action::{Action, Effect, Gives, Input, Kind, Runs, Target, Type};
 use bh_model::error::ApiError;
 use bh_model::id::{ServerId, SiteId};
-use bh_model::server::{Decision, Server};
+use bh_model::server::Decision;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Registrations;
 use super::steps::{self, Change};
+use crate::config::{Config, json};
 use crate::with;
 
 pub const ACCEPT: Action = Action {
@@ -55,51 +55,44 @@ struct Accept {
     site: Option<SiteId>,
 }
 
-impl Registrations {
-    pub(crate) fn register(&self, catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
-        catalogue.register(ACCEPT, with(self, accept))?;
-        catalogue.register(REFUSE, with(self, refuse))?;
-        catalogue.register(REMOVE, with(self, remove))
-    }
+pub(super) fn register(config: &Config, catalogue: &mut Catalogue) -> Result<(), CatalogueError> {
+    catalogue.register(ACCEPT, with(config, accept))?;
+    catalogue.register(REFUSE, with(config, refuse))?;
+    catalogue.register(REMOVE, with(config, remove))
 }
 
-async fn accept(this: Registrations, order: Order<Accept>) -> Result<Done, ApiError> {
-    let Registrations { database, changes } = this;
+async fn accept(this: Config, order: Order<Accept>) -> Result<Done, ApiError> {
+    let config = this.clone();
     let id: ServerId = order.id()?;
     let work = async move {
         let (site, by) = (order.inputs.site.clone(), &order.caller.user.name);
-        steps::accept(&database.state()?, &id, site, by, order.trial).await
+        steps::accept(&config.db()?, &id, site, by, order.trial).await
     };
-    decided(&changes.run(work).await??)
+    decided(&this.change(work).await?)
 }
 
-async fn refuse(this: Registrations, order: Order<NoInputs>) -> Result<Done, ApiError> {
-    let Registrations { database, changes } = this;
+async fn refuse(this: Config, order: Order<NoInputs>) -> Result<Done, ApiError> {
+    let config = this.clone();
     let id: ServerId = order.id()?;
     let work = async move {
         let by = &order.caller.user.name;
-        steps::decide(&database.state()?, &id, Decision::Reject, by, order.trial).await
+        steps::decide(&config.db()?, &id, Decision::Reject, by, order.trial).await
     };
-    decided(&changes.run(work).await??)
+    decided(&this.change(work).await?)
 }
 
-async fn remove(this: Registrations, order: Order<NoInputs>) -> Result<Done, ApiError> {
-    let Registrations { database, changes } = this;
+async fn remove(this: Config, order: Order<NoInputs>) -> Result<Done, ApiError> {
+    let config = this.clone();
     let id: ServerId = order.id()?;
     let work = async move {
         let by = &order.caller.user.name;
-        steps::remove(&database.state()?, &id, by, order.trial).await
+        steps::remove(&config.db()?, &id, by, order.trial).await
     };
-    let removed = changes.run(work).await??;
+    let removed = this.change(work).await?;
     Ok(Done::nothing().changed(json(&removed), Value::Null))
 }
 
 fn decided(change: &Change) -> Result<Done, ApiError> {
     let done = Done::giving(&change.after)?;
     Ok(done.changed(json(&change.before), json(&change.after)))
-}
-
-/// Writing a server cannot fail: it is plain fields with names.
-fn json(server: &Server) -> Value {
-    serde_json::to_value(server).unwrap_or_default()
 }

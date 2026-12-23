@@ -51,6 +51,7 @@ bh-node = { path = "crates/bh-node" }
 bh-action = { path = "crates/bh-action" }
 bh-mcp = { path = "crates/bh-mcp" }
 bh-devices = { path = "crates/bh-devices" }
+bh-signin = { path = "crates/bh-signin" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.
 [workspace.metadata.bh]

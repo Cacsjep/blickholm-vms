@@ -23,6 +23,7 @@ bh-log = { workspace = true }
 bh-mcp = { workspace = true }
 bh-model = { workspace = true }
 bh-node = { workspace = true }
+bh-signin = { workspace = true }
 bh-tls = { workspace = true }
 serde = { workspace = true }
 # The values before and after a change, for the audit log and for the answer to a trial.

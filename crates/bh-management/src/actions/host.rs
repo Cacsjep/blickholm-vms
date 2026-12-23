@@ -209,7 +209,7 @@ mod tests {
         let node = open(ServiceKind::Management, folder);
         let mut service = Service::new();
         let database = crate::database::add(&node, &mut service);
-        let (_, config) = crate::devices(&node, &database, &mut service);
+        let config = crate::devices(&node, &database, &mut service);
         Installation::new(&config, &crate::programs::plans(&node, &config))
     }
 

@@ -4,15 +4,13 @@
 use std::time::Duration;
 
 use bh_db::{Db, DbError};
-use bh_http::{Access, Method, Request, Response};
+use bh_http::{Access, Method, Request, Response, Router, with};
 use bh_model::user::{check_password, check_user_name};
-use bh_node::{Node, Service};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
-use crate::database::{Database, query_failed};
 use crate::session::{self, Sessions};
-use crate::with;
+use crate::{Database, query_failed};
 
 const REMIND_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// How soon it is looked again while the database does not answer, as it is right after the start.
@@ -38,21 +36,12 @@ struct FirstUser {
     password: String,
 }
 
-pub fn add(node: &Node, database: &Database, sessions: &Sessions, service: &mut Service) {
-    let (stop, reminded) = (node.stop().clone(), database.clone());
-    service.work("setup", async move {
-        tokio::select! {
-            biased;
-            () = stop.wait() => {}
-            () = remind(&reminded) => {}
-        }
-    });
+pub fn add(database: &Database, sessions: &Sessions, router: &mut Router) {
     let this = SetUp {
         database: database.clone(),
         sessions: sessions.clone(),
     };
-    service
-        .routes()
+    router
         .route(
             Method::Get,
             "/local/setup",
@@ -101,7 +90,7 @@ async fn post(this: SetUp, request: Request) -> Result<Response, Response> {
     bh_log::info!(
         "The first set-up is done: the administrator {:?} was made from {}.",
         user.name,
-        session::place(session::address(request.caller()))
+        session::place(request.caller().address())
     );
 
     let signed_in = session::signed_in(&db, user).await?;
@@ -115,9 +104,18 @@ async fn is_needed(db: &Db) -> Result<bool, DbError> {
     Ok(db.user_count().await? == 0)
 }
 
-/// Warns as soon as the database answers and then every hour, while there is no user. It goes on
-/// after the set-up, because the database can be exchanged for an empty one.
-async fn remind(database: &Database) {
+/// The work that warns as soon as the database answers and then every hour, while there is no
+/// user, until `stop`. It goes on after the set-up, because the database can be exchanged for an
+/// empty one.
+pub async fn remind(database: Database, stop: impl Future<Output = ()>) {
+    tokio::select! {
+        biased;
+        () = stop => {}
+        () = remind_always(&database) => {}
+    }
+}
+
+async fn remind_always(database: &Database) {
     loop {
         let needed = match database.state() {
             Ok(db) => is_needed(&db).await.ok(),
@@ -141,33 +139,4 @@ fn not_needed() -> Response {
         "setup.not_needed",
         "The set-up was not done again, because this system already has a user: sign in instead.",
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::testing::{Browser, Running, refused};
-
-    #[tokio::test]
-    async fn without_a_database_every_route_says_why() {
-        let running = Running::start(None, crate::features).await;
-        let mut browser = Browser::new(&running);
-        let body = json!({ "name": "admin", "password": "only-for-this-test" });
-        let not_set = (503, "database.not_set".to_owned());
-        let answer = browser.call("GET", "/api/setup", None).await;
-        assert_eq!(answer.refusal(), not_set);
-        let answer = browser.call("POST", "/api/setup", Some(&body)).await;
-        assert_eq!(answer.refusal(), not_set);
-        let answer = browser.call("POST", "/api/setup", Some(&json!({}))).await;
-        assert_eq!(answer.refusal(), (400, "http.bad_json".to_owned()));
-
-        let answer = browser.call("GET", "/local/setup", None).await;
-        assert_eq!(answer.status, 404);
-        let local = running.client.get_json::<Needed>("/local/setup").await;
-        let (status, error) = refused(local);
-        assert_eq!((status, error.code), not_set);
-        running.end().await;
-    }
 }

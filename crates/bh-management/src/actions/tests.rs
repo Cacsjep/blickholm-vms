@@ -54,7 +54,7 @@ fn actions(folder: &Folder, catalogue: Catalogue) -> Actions {
     let node = open(ServiceKind::Management, folder);
     let mut service = Service::new();
     let database = crate::database::add(&node, &mut service);
-    let (_, config) = crate::devices(&node, &database, &mut service);
+    let config = crate::devices(&node, &database, &mut service);
     Actions {
         catalogue: Arc::new(catalogue),
         plans: crate::programs::plans(&node, &config),
@@ -164,10 +164,9 @@ fn all() -> Vec<Action> {
     let node = open(ServiceKind::Management, &folder);
     let mut service = Service::new();
     let database = crate::database::add(&node, &mut service);
-    let (changes, config) = crate::devices(&node, &database, &mut service);
-    let registrations = crate::registration::add(&database, &changes, &mut service);
+    let config = crate::devices(&node, &database, &mut service);
     let plans = crate::programs::plans(&node, &config);
-    let catalogue = crate::catalogue(&node, &config, &registrations, &plans);
+    let catalogue = crate::catalogue(&node, &config, &plans);
     let catalogue = catalogue.unwrap_or_else(|mistake| panic!("{mistake}"));
     catalogue.all().copied().collect()
 }

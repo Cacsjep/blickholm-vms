@@ -332,6 +332,7 @@ dependencies = [
  "bh-model",
  "bh-node",
  "bh-service",
+ "bh-signin",
  "bh-tls",
  "serde",
  "serde_json",
@@ -504,6 +505,20 @@ dependencies = [
  "bh-model",
  "bh-node",
  "bh-service",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "bh-signin"
+version = "0.1.0"
+dependencies = [
+ "bh-auth",
+ "bh-db",
+ "bh-http",
+ "bh-log",
+ "bh-model",
+ "serde",
  "serde_json",
  "tokio",
 ]

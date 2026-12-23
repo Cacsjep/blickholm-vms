@@ -6,7 +6,7 @@ mod routes;
 
 use std::sync::Arc;
 
-use bh_db::{ConnectOptions, Db, DbError};
+use bh_db::{ConnectOptions, Db};
 use bh_http::Response;
 use bh_model::error::ApiError;
 use bh_node::{Activity, Health, Node, Service};
@@ -136,16 +136,6 @@ impl News {
     }
 }
 
-/// The answer to a request whose query failed.
-pub(crate) fn query_failed(problem: &DbError) -> Response {
-    let status = match problem {
-        DbError::Duplicate { .. } => 409,
-        DbError::BadValue { .. } | DbError::Other { .. } => 500,
-        _ => 503,
-    };
-    Response::from_error(status, query_error(problem))
-}
-
 fn not_set() -> ApiError {
     ApiError::new(
         "database.not_set",
@@ -233,21 +223,5 @@ mod tests {
         assert_eq!(code_of(&refusal), "database.not_set");
         let why = not_set();
         assert_eq!(part(&node, PART), Some(PartState::Failed { why }));
-    }
-
-    #[test]
-    fn a_failed_query_has_the_status_of_its_cause() {
-        let said = || "x".to_owned();
-        let cases = [
-            (DbError::TimedOut, 503),
-            (DbError::ConnectionLost { said: said() }, 503),
-            (DbError::Other { said: said() }, 500),
-            (DbError::Duplicate { rule: said() }, 409),
-        ];
-        for (problem, status) in cases {
-            let answer = query_failed(&problem);
-            assert_eq!(answer.status(), status, "{problem}");
-            assert_eq!(code_of(&answer), problem.code());
-        }
     }
 }
