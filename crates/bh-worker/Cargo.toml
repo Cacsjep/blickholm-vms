@@ -1,0 +1,20 @@
+[package]
+name = "bh-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 4
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-decode = { workspace = true }
+bh-media = { workspace = true }
+bh-model = { workspace = true }
+bh-motion = { workspace = true }
+bh-worker-link = { workspace = true }

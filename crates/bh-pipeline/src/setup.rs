@@ -7,7 +7,7 @@ use bh_model::id::{SensorId, ServerId, StorageId, StreamId};
 use bh_model::rule::{RecordedStream, Rule};
 use bh_model::stream::{Codec, StreamKind};
 
-use crate::motion::Sensitivity;
+use crate::motion::{Sensitivity, Threshold};
 
 /// A stream of a camera, as the database has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +65,7 @@ pub struct CameraSetup {
     pub rules: Arc<[Rule]>,
     pub storage: StorageId,
     pub sensitivity: Sensitivity,
+    pub threshold: Threshold,
 }
 
 impl CameraSetup {

@@ -20,14 +20,24 @@ use std::sync::Arc;
 
 use bh_cameras::search::{self, Place};
 use bh_node::{Node, Service};
+use bh_pipeline::Pipeline;
+use bh_worker_link::Workers;
 
 pub use management::{LinkState, LinkView, ManagementChange};
+
+/// With the worker beside this program. Where the folder of the program is not known, the name
+/// alone stands in the notice that it does not start.
+fn pipeline() -> Pipeline {
+    let name = format!("bh-worker{}", std::env::consts::EXE_SUFFIX);
+    let ours = std::env::current_exe().unwrap_or_default();
+    Pipeline::with_analysis(Arc::new(Workers::new(ours.with_file_name(name))))
+}
 
 /// The routes and the background work of a recording server.
 pub fn features(node: &Node) -> Service {
     let mut service = Service::new();
     let belonging = management::add(node, &mut service);
-    let cameras = cameras::Cameras::new(node, Arc::new(cameras::driver));
+    let cameras = cameras::Cameras::new(node, Arc::new(cameras::driver), pipeline());
     cameras.add(&mut service);
     config::add(node, &belonging, &cameras, &mut service);
     let (ours, named) = (belonging.clone(), node.clone());

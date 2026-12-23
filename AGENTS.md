@@ -80,12 +80,12 @@ The numbers are the owner's to change, not excepted in the script. The two time 
 
 ```
 crates\<name>\    one folder a crate; `cargo xtask map` says what each is for
-  layer 0   bh-model (the one data model, no I/O), bh-media, bh-ws
-  layer 1   bh-log, bh-tls, bh-service, bh-auth, bh-config, bh-db (Postgres), bh-driver, bh-mp4, bh-rtp, bh-rtsp-wire, bh-soap (ONVIF messages, XML)
+  layer 0   bh-model (the one data model, no I/O), bh-media, bh-ws, bh-motion
+  layer 1   bh-log, bh-tls, bh-service, bh-auth, bh-config, bh-db (Postgres), bh-driver, bh-mp4, bh-rtp, bh-rtsp-wire, bh-soap (ONVIF messages, XML), bh-decode (FFmpeg, loaded at run time), bh-worker-link
   layer 2   bh-http, bh-action, bh-rtsp, bh-onvif, bh-archive, bh-upward, bh-fake-camera (the invented RTSP camera of the tests)
   layer 3   bh-node (what every service has in common), bh-devices, bh-signin, bh-pipeline, bh-session, bh-cameras, bh-mcp, bh-driver-rtsp, bh-driver-onvif
   layer 4   bh-management, bh-recording (also the failover role), bh-tray, bh-ctl,
-            bh-setup (what the installers run), bh-sim-device (a simulated camera for tests, never installed)
+            bh-setup (what the installers run), bh-worker (decodes for the recording server), bh-sim-device (a simulated camera for tests, never installed)
 xtask\                  the checks and helpers of section 6; standard library only
 tools\e2e\              the end-to-end test of the page against real services: plain Node.js, no packages
 web\                    the pages: plain ES modules; kit\ (acapkit's UI, never changed here), app\ (the web page), tray\,

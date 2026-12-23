@@ -12,9 +12,10 @@ use bh_model::stream::Codec;
 use tokio::time::sleep;
 
 use crate::testing::{FakeCamera, Folder, at, number_at, shown};
-use crate::{CameraSetup, NeededBy, Phase, Pipeline, Sensitivity, StreamSetup, Uses};
+use crate::{CameraSetup, NeededBy, Phase, Pipeline, Sensitivity, StreamSetup, Threshold, Uses};
 
 mod parts;
+mod pictures;
 
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const OTHER: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -55,12 +56,16 @@ fn always() -> Rule {
 
 impl Scene {
     async fn new(rules: Vec<Rule>) -> Self {
+        Self::with(rules, Pipeline::new()).await
+    }
+
+    async fn with(rules: Vec<Rule>, pipeline: Pipeline) -> Self {
         let folder = Folder::new();
         let archive = Storage::open(folder.path()).unwrap();
         let scene = Self {
             archive,
             camera: Arc::default(),
-            pipeline: Pipeline::new(),
+            pipeline,
             _folder: folder,
         };
         let name = DisplayName::parse("Disk").unwrap();
@@ -99,6 +104,7 @@ impl Scene {
             rules: rules.into(),
             storage: StorageId::parse(ID).unwrap(),
             sensitivity: Sensitivity::USUAL,
+            threshold: Threshold::USUAL,
         }
     }
 

@@ -12,6 +12,7 @@ use bh_model::fingerprint::Fingerprint;
 use bh_model::service::ServiceKind;
 use bh_node::Node;
 use bh_node::testing::{Folder, node};
+use bh_pipeline::Pipeline;
 
 use crate::cameras::Cameras;
 
@@ -44,7 +45,7 @@ impl Rig {
             Ok(Box::new(played.clone()))
         };
         Self {
-            cameras: Cameras::new(&node, Arc::new(driver)),
+            cameras: Cameras::new(&node, Arc::new(driver), Pipeline::new()),
             node,
             folder,
             asked,

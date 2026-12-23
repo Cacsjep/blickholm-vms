@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use bh_http::{Access, Method, Request, Response};
 use bh_node::Service;
 use bh_node::testing::{Running, soon};
+use bh_pipeline::Pipeline;
 use serde_json::{Value, json};
 
 use super::*;
@@ -90,7 +91,7 @@ async fn it_is_asked_for_applied_reported_and_kept() {
     sending.abort();
 
     // After a start without the management server the last one counts.
-    let cameras = Cameras::new(&rig.node, Arc::new(fake));
+    let cameras = Cameras::new(&rig.node, Arc::new(fake), Pipeline::new());
     let away = Belonging::fixed(Some(target), false);
     let supply = tokio::spawn(Supply::new(&rig.node, &away, &cameras).run());
     soon(async {

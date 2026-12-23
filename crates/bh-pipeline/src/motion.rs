@@ -2,12 +2,13 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use bh_media::{Frame, UtcMicros};
+use bh_media::UtcMicros;
 use bh_model::id::SensorId;
 use tokio::sync::{Notify, broadcast, watch};
 
-/// How little is enough for motion, from 1 to 100. There is motion from the value
-/// `100 - sensitivity` on: with 100 the smallest stir counts, with 1 only the greatest.
+/// How little is enough for motion, from 1 to 100: with 100 the smallest stir counts, with 1 only
+/// the greatest. Where pictures are looked at, it is how little a spot must change to count. Where
+/// only the sizes of the frames are, there is motion from the value `100 - sensitivity` on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sensitivity(u8);
 
@@ -24,10 +25,38 @@ impl Sensitivity {
         self.0
     }
 
-    /// The value from which on there is motion, for the line in the page.
+    /// The value from which on there is motion where only the sizes of the frames are known.
     pub fn threshold(self) -> u8 {
         100 - self.0.min(100)
     }
+}
+
+/// The value from which on there is motion, from 1 to 100, where pictures are looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Threshold(u8);
+
+impl Threshold {
+    /// What a camera begins with.
+    pub const USUAL: Self = Self(50);
+
+    /// `None` when it is not from 1 to 100.
+    pub fn new(number: u8) -> Option<Self> {
+        (1..=100).contains(&number).then_some(Self(number))
+    }
+
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+/// Who finds the motion of a camera now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectedBy {
+    /// The worker, which decodes the stream and compares its pictures.
+    Pictures,
+    /// Nothing is decoded: it is guessed from the sizes of the frames, and the threshold has no
+    /// effect.
+    FrameSizes,
 }
 
 /// What a source of motion says at one moment.
@@ -36,18 +65,6 @@ pub(crate) struct Reading {
     pub is_on: bool,
     /// How much moves, from 0 to 100.
     pub value: u8,
-}
-
-/// Finds motion in the frames of one stream. Another source, such as a detector that decodes or
-/// the events of the camera, does its work elsewhere and hands over here what it found.
-pub(crate) trait MotionSource: Send {
-    /// Is asked at every frame and returns at once. `None`: nothing new.
-    fn frame(&mut self, frame: &Frame) -> Option<Reading>;
-
-    /// The stream ended or was paused: what comes next does not follow.
-    fn lost(&mut self);
-
-    fn set_sensitivity(&mut self, sensitivity: Sensitivity);
 }
 
 /// The motion of a camera now. The value changes with every frame, for a page that draws it.

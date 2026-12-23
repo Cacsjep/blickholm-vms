@@ -7,8 +7,9 @@ use bh_media::UtcMicros;
 use bh_model::error::ApiError;
 use bh_model::id::{RuleId, SensorId, StreamId};
 use bh_model::stream::StreamKind;
+use bh_motion::Cells;
 
-use crate::motion::{Motion, Sensitivity};
+use crate::motion::{DetectedBy, Motion, Sensitivity};
 
 /// How far a stream is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +98,16 @@ pub struct CameraState {
     pub sensor: SensorId,
     pub motion: Motion,
     pub sensitivity: Sensitivity,
+    /// The value from which on it is motion, for whoever decides now: the threshold of the camera
+    /// for pictures, else what follows from the sensitivity.
+    pub threshold: u8,
+    pub detected_by: DetectedBy,
+    /// Why no pictures are looked at, as a notice: motion is still found by the sizes of the
+    /// frames, without the threshold. `None` also while nobody waits for motion and in the moment
+    /// before the first picture.
+    pub detected_why: Option<ApiError>,
+    /// What changed in the newest picture that was compared, while pictures are looked at.
+    pub cells: Option<Cells>,
     /// A rule names a storage that this server does not have; the camera's own is used.
     pub missing_storage: Option<String>,
     /// Of the video.

@@ -233,6 +233,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-decode"
+version = "0.1.0"
+dependencies = [
+ "bh-media",
+ "bh-model",
+ "bh-rtp",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "bh-devices"
 version = "0.1.0"
 dependencies = [
@@ -367,6 +377,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-motion"
+version = "0.1.0"
+
+[[package]]
 name = "bh-mp4"
 version = "0.1.0"
 dependencies = [
@@ -412,6 +426,8 @@ dependencies = [
  "bh-log",
  "bh-media",
  "bh-model",
+ "bh-motion",
+ "bh-worker-link",
  "tokio",
 ]
 
@@ -435,6 +451,7 @@ dependencies = [
  "bh-session",
  "bh-tls",
  "bh-upward",
+ "bh-worker-link",
  "serde",
  "serde_json",
  "tokio",
@@ -590,6 +607,28 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "bh-worker"
+version = "0.1.0"
+dependencies = [
+ "bh-decode",
+ "bh-media",
+ "bh-model",
+ "bh-motion",
+ "bh-worker-link",
+]
+
+[[package]]
+name = "bh-worker-link"
+version = "0.1.0"
+dependencies = [
+ "bh-log",
+ "bh-media",
+ "bh-model",
+ "bh-motion",
+ "serde_json",
 ]
 
 [[package]]

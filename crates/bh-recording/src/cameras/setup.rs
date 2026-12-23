@@ -10,7 +10,7 @@ use bh_model::error::ApiError;
 use bh_model::id::StorageId;
 use bh_model::rule::Rule;
 use bh_model::stream::{Stream, StreamKind, StreamUse, serving};
-use bh_pipeline::{CameraSetup, Sensitivity, StreamSetup, Uses};
+use bh_pipeline::{CameraSetup, Sensitivity, StreamSetup, Threshold, Uses};
 
 use super::{Connection, parts};
 use crate::config::World;
@@ -69,7 +69,10 @@ pub(super) fn setup(
         parts: parts::setups(rules, sensor, &streams),
         rules: rules.clone(),
         storage,
-        sensitivity: sensitivity(device, sensor),
+        sensitivity: of_motion(device, "sensitivity", sensor, Sensitivity::new)
+            .unwrap_or(Sensitivity::USUAL),
+        threshold: of_motion(device, "threshold", sensor, Threshold::new)
+            .unwrap_or(Threshold::USUAL),
     })
 }
 
@@ -135,14 +138,17 @@ fn transports(device: &Device, large: &Stream) -> Vec<Transport> {
     }
 }
 
-fn sensitivity(device: &Device, sensor: &Sensor) -> Sensitivity {
-    let number = match of_part(device, "sensitivity", sensor.id.as_str()) {
-        Some(Value::Whole(number)) => u8::try_from(*number).ok(),
+/// A number of the motion detection of a camera; `None` when there is none, or a wrong one.
+fn of_motion<T>(
+    device: &Device,
+    setting: &str,
+    sensor: &Sensor,
+    make: fn(u8) -> Option<T>,
+) -> Option<T> {
+    match of_part(device, setting, sensor.id.as_str()) {
+        Some(Value::Whole(number)) => make(u8::try_from(*number).ok()?),
         _ => None,
-    };
-    number
-        .and_then(Sensitivity::new)
-        .unwrap_or(Sensitivity::USUAL)
+    }
 }
 
 fn no_stream(sensor: &Sensor) -> ApiError {
@@ -176,7 +182,10 @@ mod tests {
         let large = &world.streams[LARGE];
         let usual = [Transport::Udp, Transport::Tcp];
         assert_eq!(transports(device, large), usual);
-        assert_eq!(sensitivity(device, sensor), Sensitivity::USUAL);
+        let number = |device: &Device, setting: &str| {
+            of_motion(device, setting, sensor, Threshold::new).map(Threshold::get)
+        };
+        assert_eq!(number(device, "sensitivity"), None);
 
         let mut device = device.clone();
         let of = |id: &str, value| Value::Object(BTreeMap::from([(id.to_owned(), value)]));
@@ -192,10 +201,11 @@ mod tests {
         device.settings.insert("transport".into(), way("http"));
         assert!(is_through_http(&device) && !is_through_tls(&device));
         assert_eq!(transports(&device, large), [Transport::Http]);
-        for (number, expected) in [(80, 80), (0, 50), (101, 50), (-1, 50)] {
-            let value = of(SENSOR, Value::Whole(number));
-            device.settings.insert("sensitivity".into(), value);
-            assert_eq!(sensitivity(&device, sensor).get(), expected, "{number}");
+        for (given, expected) in [(80, Some(80)), (0, None), (101, None), (-1, None)] {
+            let value = of(SENSOR, Value::Whole(given));
+            device.settings.insert("threshold".into(), value);
+            assert_eq!(number(&device, "threshold"), expected, "{given}");
+            assert_eq!(number(&device, "sensitivity"), None);
         }
     }
 

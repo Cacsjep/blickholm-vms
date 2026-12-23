@@ -18,8 +18,9 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::buffer::{Buffer, Held};
+use crate::detector::Detector;
 use crate::disk::Recorder;
-use crate::motion::{CameraMotion, MotionSource, Reading, Sensitivity};
+use crate::motion::{CameraMotion, Reading, Sensitivity, Threshold};
 use crate::recording::{Begin, Recording};
 use crate::state::{Counts, NeededBy, Phase, RecordingState, StreamState};
 use crate::viewer::{Seat, Viewer};
@@ -63,7 +64,8 @@ struct Inner {
     /// A session is kept ready also while nobody needs it.
     is_kept: bool,
     recording: Option<Recording>,
-    source: Option<Box<dyn MotionSource>>,
+    /// Of the analysis stream.
+    detector: Option<Detector>,
     ended: Option<DriverError>,
     key_wanted: bool,
     key_asked: Option<Instant>,
@@ -103,7 +105,7 @@ impl Hub {
                 needs: Vec::new(),
                 is_kept: false,
                 recording: None,
-                source: None,
+                detector: None,
                 ended: None,
                 key_wanted: false,
                 key_asked: None,
@@ -131,13 +133,13 @@ impl Hub {
 
     // For the camera, which knows the rules.
 
-    pub fn set_source(&self, source: Option<Box<dyn MotionSource>>) {
-        self.lock().source = source;
+    pub fn set_detector(&self, detector: Detector) {
+        self.lock().detector = Some(detector);
     }
 
-    pub fn set_sensitivity(&self, sensitivity: Sensitivity) {
-        if let Some(source) = &mut self.lock().source {
-            source.set_sensitivity(sensitivity);
+    pub fn set_motion(&self, sensitivity: Sensitivity, threshold: Threshold) {
+        if let Some(detector) = &mut self.lock().detector {
+            detector.set(sensitivity, threshold);
         }
     }
 
@@ -146,6 +148,9 @@ impl Hub {
     pub fn set_needs(&self, needs: Vec<NeededBy>, before: u8, is_kept: bool) {
         let mut inner = self.lock();
         inner.buffer.set_before(before);
+        if let Some(detector) = &mut inner.detector {
+            detector.set_wanted(needs.contains(&NeededBy::Motion));
+        }
         if inner.needs != needs || inner.is_kept != is_kept {
             inner.needs = needs;
             inner.is_kept = is_kept;
@@ -364,8 +369,8 @@ impl Hub {
             recording.pause(reason);
         }
         let at = inner.counts.last_frame;
-        if let Some(source) = &mut inner.source {
-            source.lost();
+        if let Some(detector) = &mut inner.detector {
+            detector.lost();
             if let Some(at) = at {
                 self.motion.read(Reading::default(), at);
             }

@@ -1,5 +1,5 @@
 //! Activity in the stream: motion guessed from the size of the encoded frames, without a look at a
-//! picture. A frame between two key frames holds what changed, so it is small while nothing moves.
+//! picture, for as long as no worker does that. A frame between two key frames holds what changed, so it is small while nothing moves.
 //!
 //! What it cannot see: where something moves and what. It is blind where the camera sends a fixed
 //! bit rate, because then all frames are of one size, and it takes rain or a flickering lamp for
@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use bh_media::Frame;
 
-use crate::motion::{MotionSource, Reading, Sensitivity};
+use crate::motion::{Reading, Sensitivity};
 
 /// The mean over this much video counts.
 const WINDOW: i64 = 1_000_000;
@@ -78,6 +78,24 @@ impl Activity {
             high: 0,
             value: 0.0,
         }
+    }
+
+    pub fn frame(&mut self, frame: &Frame) -> Reading {
+        if frame.lost_before() > 0 {
+            // What comes up to the next key frame repairs the loss, or fails to.
+            self.after_key = 0;
+        }
+        let at = frame.arrival().get();
+        self.size(at, frame.is_key_frame(), frame.payload().len())
+    }
+
+    /// The stream ended or was paused: what comes next does not follow.
+    pub fn lost(&mut self) {
+        self.forget();
+    }
+
+    pub fn set_sensitivity(&mut self, sensitivity: Sensitivity) {
+        self.threshold = threshold(sensitivity);
     }
 
     /// The next frame: when, whether it is a key frame, and its size.
@@ -176,25 +194,6 @@ impl Activity {
             is_on: self.on_since.is_some(),
             value: percent(self.value),
         }
-    }
-}
-
-impl MotionSource for Activity {
-    fn frame(&mut self, frame: &Frame) -> Option<Reading> {
-        if frame.lost_before() > 0 {
-            // What comes up to the next key frame repairs the loss, or fails to.
-            self.after_key = 0;
-        }
-        let at = frame.arrival().get();
-        Some(self.size(at, frame.is_key_frame(), frame.payload().len()))
-    }
-
-    fn lost(&mut self) {
-        self.forget();
-    }
-
-    fn set_sensitivity(&mut self, sensitivity: Sensitivity) {
-        self.threshold = threshold(sensitivity);
     }
 }
 

@@ -28,6 +28,7 @@ bh-pipeline = { workspace = true }
 bh-session = { workspace = true }
 bh-tls = { workspace = true }
 bh-upward = { workspace = true }
+bh-worker-link = { workspace = true }
 serde = { workspace = true }
 # sync: what is watched and waited for; rt: a task for each device, and work on the disk;
 # time: pauses and limits; macros: select! and the tests.

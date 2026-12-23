@@ -37,9 +37,10 @@ impl Hub {
             inner.counts.empty = inner.counts.empty.saturating_add(1);
             return Take::Taken;
         }
-        // The source comes first, so that the frame that makes motion is marked with it.
-        if let Some(source) = &mut inner.source
-            && let Some(reading) = source.frame(frame)
+        // The detector comes first, so that the frame that makes motion is marked with it. What a
+        // worker sees marks the frames that come while it looks.
+        if let Some(detector) = &mut inner.detector
+            && let Some(reading) = detector.frame(frame)
         {
             self.motion.read(reading, frame.arrival());
         }

@@ -6,14 +6,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bh_archive::{GapReason, StreamKey};
 use bh_model::id::StreamId;
 use bh_model::rule::{While, wanted};
+use bh_worker_link::Analysis;
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep_until};
 
-use crate::activity::Activity;
+use crate::detector::{Detector, Sight};
 use crate::disk::Recorder;
 use crate::hub::Hub;
-use crate::motion::{CameraMotion, MotionEvent};
+use crate::motion::{CameraMotion, DetectedBy, MotionEvent};
 use crate::parts::{Moment, Parts};
 use crate::recording::Begin;
 use crate::runner::{Line, run};
@@ -29,6 +30,8 @@ pub(crate) struct Camera {
     /// Sound and metadata.
     parts: Parts,
     pub motion: Arc<CameraMotion>,
+    /// What the worker sees of it.
+    sight: Arc<Sight>,
     /// Wakes the task that decides.
     changed: Arc<Notify>,
     storages: Arc<Storages>,
@@ -51,6 +54,7 @@ impl Camera {
         storages: Arc<Storages>,
         memory: &Arc<AtomicUsize>,
         events: broadcast::Sender<MotionEvent>,
+        analysis: Option<&Arc<dyn Analysis>>,
     ) -> Arc<Self> {
         let changed = Arc::new(Notify::new());
         let motion = Arc::new(CameraMotion::new(
@@ -58,13 +62,20 @@ impl Camera {
             events,
             changed.clone(),
         ));
+        let sight = Arc::new(Sight::new(motion.clone()));
         let hubs: Vec<Arc<Hub>> = setup
             .streams
             .iter()
             .map(|stream| {
                 let hub = Hub::new(stream.id.clone(), None, motion.clone(), memory.clone());
                 if stream.id == setup.uses.analysis {
-                    hub.set_source(Some(Box::new(Activity::new(setup.sensitivity))));
+                    hub.set_detector(Detector::new(
+                        &stream.key,
+                        setup.sensitivity,
+                        setup.threshold,
+                        sight.clone(),
+                        analysis.cloned(),
+                    ));
                 }
                 Arc::new(hub)
             })
@@ -87,6 +98,7 @@ impl Camera {
             hubs,
             parts,
             motion,
+            sight,
             changed,
             storages,
             watchers: Mutex::new(0),
@@ -112,9 +124,9 @@ impl Camera {
         if !known.has_same_streams(setup) {
             return false;
         }
-        if known.sensitivity != setup.sensitivity {
+        if (known.sensitivity, known.threshold) != (setup.sensitivity, setup.threshold) {
             for hub in &self.hubs {
-                hub.set_sensitivity(setup.sensitivity);
+                hub.set_motion(setup.sensitivity, setup.threshold);
             }
         }
         for (hub, (before, now)) in self
@@ -175,14 +187,22 @@ impl Camera {
     }
 
     pub fn state(&self) -> CameraState {
-        let (sensor, sensitivity) = {
+        let (sensor, sensitivity, threshold) = {
             let setup = lock(&self.setup);
-            (setup.sensor.clone(), setup.sensitivity)
+            (setup.sensor.clone(), setup.sensitivity, setup.threshold)
         };
+        let look = self.sight.look();
         CameraState {
             sensor,
             motion: self.motion.now(),
             sensitivity,
+            threshold: match look.by {
+                DetectedBy::Pictures => threshold.get(),
+                DetectedBy::FrameSizes => sensitivity.threshold(),
+            },
+            detected_by: look.by,
+            detected_why: look.why,
+            cells: look.cells,
             missing_storage: lock(&self.missing_storage).clone(),
             streams: self.hubs.iter().map(|hub| hub.state()).collect(),
             parts: self.parts.state(),

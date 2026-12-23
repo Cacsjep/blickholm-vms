@@ -11,6 +11,7 @@ use bh_model::error::ApiError;
 use bh_model::id::{SensorId, StorageId, StreamId};
 use bh_model::name::DisplayName;
 use bh_model::number::Days;
+use bh_worker_link::Analysis;
 use tokio::sync::{broadcast, watch};
 
 use crate::camera::Camera;
@@ -82,6 +83,8 @@ pub struct Pipeline {
     storages: Arc<Storages>,
     memory: Arc<AtomicUsize>,
     events: broadcast::Sender<MotionEvent>,
+    /// `None`: no pictures are looked at.
+    analysis: Option<Arc<dyn Analysis>>,
 }
 
 impl Default for Pipeline {
@@ -97,7 +100,15 @@ impl Pipeline {
             storages: Arc::default(),
             memory: Arc::default(),
             events: broadcast::Sender::new(EVENTS),
+            analysis: None,
         }
+    }
+
+    /// Motion is found in the pictures, by the workers behind this.
+    pub fn with_analysis(analysis: Arc<dyn Analysis>) -> Self {
+        let mut pipeline = Self::new();
+        pipeline.analysis = Some(analysis);
+        pipeline
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Camera>>> {
@@ -157,6 +168,7 @@ impl Pipeline {
             self.storages.clone(),
             &self.memory,
             self.events.clone(),
+            self.analysis.as_ref(),
         );
         cameras.insert(id, camera);
     }
@@ -220,7 +232,7 @@ impl Pipeline {
         cameras.iter().map(|camera| camera.state()).collect()
     }
 
-    /// Ends all streams and closes all files. It waits for the disks: an async caller runs it on a
+    /// Ends all streams, closes all files and ends the workers. It waits for the disks: an async caller runs it on a
     /// blocking thread.
     pub fn shutdown(&self) {
         for camera in std::mem::take(&mut *self.lock()).into_values() {
@@ -228,6 +240,9 @@ impl Pipeline {
         }
         for disk in self.storages.take_all() {
             disk.stop();
+        }
+        if let Some(analysis) = &self.analysis {
+            analysis.stop();
         }
     }
 }

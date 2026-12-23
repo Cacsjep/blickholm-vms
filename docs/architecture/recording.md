@@ -20,12 +20,12 @@ Fragmented MP4: readable after a crash, export is a copy, players open it. Price
 
 **built**: `bh-pipeline` (hub, needs, rules, motion, writer threads), `bh-media` (frames), `bh-recording` (drivers, configuration).
 
-Driver, then the **hub** of the stream (frames in memory), then its readers: the writer and the viewers; later RTSP out and the worker that decodes.
+Driver, then the **hub** of the stream (frames in memory), then its readers: the writer, the viewers and the worker that decodes; later RTSP out.
 
 - A stream is fetched once. Readers share each frame by reference, each with a bounded queue. A viewer that is 160 frames behind skips to the next key frame. The writer is never slowed by a viewer; when more than 512 MB wait for one storage, frames are left out and marked as lost.
 - A frame has: media time, arrival time, the kind of start point, "loss before this", and the bytes as length-prefixed units.
 - Kinds of start point: `clean` (H.264 IDR, H.265 IDR and BLA, AV1 key frame, every MJPEG picture); `open` (H.265 CRA: a jump to a picture shown just before it starts one GOP earlier); none. An H.264 I-frame that is no IDR is no start point.
-- **decided** (N18): a decoded stream is shared. Nothing is decoded on the server today.
+- **decided** (N18): a decoded stream is shared. Today only for motion.
 
 **Only while needed, and at once** (**decided**: N27; the way: **built**)
 
@@ -41,13 +41,13 @@ Time from click to first picture: [M] in `docs\architecture.md` 4 for the camera
 
 **Pre-buffer** (seconds before motion), **built**: in memory, from the hub, back to the key frame at or before the wanted second. A rule says how many: 10 s at first, at most 30. Limits: 64 MB a stream, 4 GB a server. Where that is not enough, fewer seconds are kept; the pipeline knows it (`before_is_short`), the page does not say it yet. Left out: writing such a stream to disk always and trimming it.
 
-**Motion today: activity in the stream**, **built** (`bh-pipeline`, `activity.rs`). Nothing is decoded; the sizes of the frames are compared.
+**Motion**, **built**. The worker finds it in the pictures (`layers.md` 1). While it cannot, the sizes of the frames decide; the state says which of the two, and why (`detected_by`, `detected_why`).
 
-- Per second, the mean size of the frames between key frames (without the largest) is set against what is usual for this stream, on a logarithmic scale: value 0 to 100, 100 at six times the usual. The usual follows slowly, more slowly during motion; what stays steady for 30 s is the new usual.
-- **Sensitivity** 1 to 100 per camera (`Device.settings`, `model.md` 3), 50 at first. 100: the smallest stir counts. 1: only the greatest. The threshold is 100 less the sensitivity, never under 5. Motion ends when the value is under 70 percent of the threshold for 2 s. The page shows value and threshold live (N3).
-- It learns for 3 s after a start. Its limits: blind when the camera holds a fixed bit rate; it cannot say where or what; rain and a flickering lamp count.
-- It works on the analysis stream, which runs only while a motion rule reaches the camera or a person looks at the value.
-- Later, behind the same trait `MotionSource`: the worker that decodes with FFmpeg (`layers.md` 1), and the camera's own motion event, which no rule uses yet. The camera of the first trial offers none [M].
+- **Settings** per camera, 1 to 100, 50 at first (`Device.settings`, `model.md` 3). **Sensitivity**: how small a change counts. **Threshold**: the value from which it is motion. The page shows both live (N3).
+- **Pictures** (`bh-motion`): 5 a second, 64 x 36 cells of mean brightness, each compared with the picture before. Value 0 to 100, logarithmic: 1 % of the cells is 49, a quarter 100. Motion lasts 2 s after the last picture that showed it. Light switched on counts too.
+- **Frame sizes** (`activity.rs`): the mean size per second against the usual of this stream; 100 at six times the usual. The threshold set is ignored: it is 100 less the sensitivity, at least 5. Motion ends after 2 s under 70 percent of it. It learns for 3 s, is blind at a fixed bit rate and cannot say where.
+- Both use the analysis stream, which runs only while a motion rule reaches the camera or a person looks at the value.
+- Later: the camera's own motion event, which no rule uses yet. The camera of the first trial offers none [M].
 
 **Where the seconds before come from.** The shipped rule reaches every camera, so this decides what a system costs.
 

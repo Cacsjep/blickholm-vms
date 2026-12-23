@@ -118,11 +118,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Cameras {
-    pub(crate) fn new(node: &Node, drivers: Drivers) -> Self {
+    pub(crate) fn new(node: &Node, drivers: Drivers, pipeline: Pipeline) -> Self {
         Self(Arc::new(Inner {
             node: node.clone(),
             drivers,
-            pipeline: Arc::new(Pipeline::new()),
+            pipeline: Arc::new(pipeline),
             outbox: Outbox::default(),
             world: Mutex::default(),
             lines: Mutex::default(),

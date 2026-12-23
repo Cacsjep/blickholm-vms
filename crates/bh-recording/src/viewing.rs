@@ -49,7 +49,7 @@ impl bh_session::Cameras for Cameras {
             motion: Motion {
                 on: state.motion.is_on,
                 value: state.motion.value,
-                threshold: state.sensitivity.threshold(),
+                threshold: state.threshold,
             },
             streams: state.streams.into_iter().map(running).collect(),
             parts: state.parts.into_iter().map(running_part).collect(),

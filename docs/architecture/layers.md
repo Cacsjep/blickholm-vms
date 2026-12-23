@@ -14,6 +14,8 @@ How packets come in and are written is in `docs\architecture\recording.md`. This
 - **[P]** Built in the order motion, camera health, privacy mask, objects, tracker. Not: objects first.
 - **[P]** A layer is a function with state: `step(frames, below, settings) -> output`. The output has `regions` (coordinates 0 to 1), `objects` (class, score, box, track), `events` and `gauges` (name, value, threshold, would it trigger). `below` holds the output of the lower layers. Not: layers that call each other.
 
+**Built**: motion, in one worker with one thread (`bh-worker`, started by the recording server through `bh-worker-link`; the detector is `bh-motion`). It decodes in software while something waits for motion, and compares 5 pictures a second. The FFmpeg libraries come from the folder in `BH_FFMPEG_DIR`, else from `ffmpeg` beside the program (Windows) or from the system (Linux); the installers bring neither them nor the worker yet. Without them: `recording.md` 3. Unlike proposed below, a main stream without a sub stream is decoded whole, and only the code, not the system, keeps the worker from network and archive.
+
 **Streams**
 
 - **decided** (N18): each layer says which streams it works on, as a part of its settings. Defaults: the smallest stream for analysis, every shown stream for a mask.

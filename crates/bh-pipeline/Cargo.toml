@@ -18,6 +18,8 @@ bh-driver = { workspace = true }
 bh-log = { workspace = true }
 bh-media = { workspace = true }
 bh-model = { workspace = true }
+bh-motion = { workspace = true }
+bh-worker-link = { workspace = true }
 # sync: queues and wake-ups; rt: a task for each stream; time: pauses and limits; macros: select!.
 tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 
