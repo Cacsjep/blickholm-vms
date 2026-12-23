@@ -65,6 +65,8 @@ struct StreamTold {
     lost: u64,
     /// Sound or metadata that was no use.
     dropped: u64,
+    /// Metadata that says nothing. It is not stored.
+    empty: u64,
     ended: u32,
     /// Why this sound or metadata has no session now. It comes back by itself.
     given_up: Option<ApiError>,
@@ -175,6 +177,7 @@ pub(super) async fn whole(cameras: &Arc<dyn Cameras>, sensor: &SensorId) -> Opti
             bytes: running.map_or(0, |one| one.bytes),
             lost: running.map_or(0, |one| one.lost),
             dropped: running.map_or(0, |one| one.dropped),
+            empty: running.map_or(0, |one| one.empty),
             ended: running.map_or(0, |one| one.ended),
             given_up: running.and_then(|one| one.given_up.clone()),
         }

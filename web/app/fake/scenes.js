@@ -148,6 +148,16 @@ export const SCENES = {
   'camera-stream-failed': recording(`#/sensor/${sensorId(1)}`, (all) => {
     all.states.set(all.streams.find((one) => one.sensor === sensorId(1)).id, { state: 'failed', step: 'first_frame', error: noPicture() });
   }),
+  // It has a microphone too, and a rule that records its sound.
+  'camera-sound': recording(`#/sensor/${sensorId(8)}`, (all) => {
+    all.add(idOf(1), 8, 'Counter', { parts: ['sound', 'metadata'] });
+    all.rules[0].record.sound = true;
+  }),
+  // The camera had no session left for its metadata.
+  'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}`, (all) => {
+    all.add(idOf(1), 8, 'Counter', { parts: ['metadata'] });
+    all.givenUp.add(all.streams.at(-1).id);
+  }),
   'camera-not-recorded': recording(`#/sensor/${sensorId(2)}`, (all) => { all.rules = []; }),
   rules: recording('#/rules'),
   'rules-none': recording('#/rules', (all) => { all.rules = []; }),

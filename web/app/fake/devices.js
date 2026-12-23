@@ -39,6 +39,9 @@ export const rule = (number, name, given = {}, recorded = {}) => ({
   id: idOf(40_000 + number), name, is_on: true, cameras: { which: 'any' }, but_not: [], while: 'motion', record: record(recorded), ...given,
 });
 
+/** What a camera sends beside its video. */
+const OFFERS = { sound: { codec: 'g711u', sample_rate: 8000, channels: 1 }, metadata: { codec: 'onvif_metadata' } };
+
 /** What the fake knows of recording: lists of things, and by id how each is (`{ state, step, error }`). */
 export class Recording {
   devices = [];
@@ -47,12 +50,14 @@ export class Recording {
   storages = [];
   rules = [rule(1, 'Motion everywhere')];
   states = new Map();
+  /** The ids of the sound and metadata streams that the camera has no session for. */
+  givenUp = new Set();
   #added = new Map();
   /** Above every number of a scene. */
   #last = 5000;
 
   /** `cameras`: their names. `state` is that of the device; the cameras are well unless `below` says something else. */
-  add(server, number, name, { state = { state: 'applied' }, below = { state: 'applied' }, cameras = [name], ...given } = {}) {
+  add(server, number, name, { state = { state: 'applied' }, below = { state: 'applied' }, cameras = [name], parts = [], ...given } = {}) {
     const id = deviceId(number);
     this.devices.push({
       id, server, name, driver: 'onvif', settings: {}, address: `198.51.100.${number % 250 + 1}`, port: null, login: 'viewer', is_on: true, notices: [],
@@ -60,17 +65,22 @@ export class Recording {
       ...given,
     });
     this.states.set(id, state);
-    cameras.forEach((camera, at) => this.#camera(id, number + at * 1000, at + 1, camera, below));
+    cameras.forEach((camera, at) => this.#camera(id, number + at * 1000, at + 1, camera, below, parts));
     return id;
   }
 
-  #camera(device, number, place, name, state) {
+  #camera(device, number, place, name, state, parts = []) {
     const id = sensorId(number);
     this.sensors.push({ id, device, number: place, key: `video_${place}`, name, is_on: true, storage: null, uses: { live: null, live_small: null, analysis: null } });
     this.states.set(id, state);
     [['Large', { width: 1920, height: 1080 }, 25], ['Small', { width: 640, height: 360 }, 15]].forEach(([title, size, rate], at) => {
       const stream = idOf(50_000 + number * 4 + at);
-      this.streams.push({ id: stream, sensor: id, key: `profile_${at}`, name: title, profile: at && number % 3 === 0 ? 'camera' : 'ours', wish: {}, always_runs: false, offer: { codec: at ? 'h264' : 'h265', size, rate, gop: 50 } });
+      this.streams.push({ id: stream, sensor: id, kind: 'video', key: `profile_${at}`, name: title, profile: at && number % 3 === 0 ? 'camera' : 'ours', wish: {}, always_runs: false, offer: { codec: at ? 'h264' : 'h265', size, rate, gop: 50 } });
+      this.states.set(stream, { state: 'applied' });
+    });
+    parts.forEach((kind, at) => {
+      const stream = idOf(50_000 + number * 4 + 2 + at);
+      this.streams.push({ id: stream, sensor: id, kind, key: `${kind}:0`, name: kind === 'sound' ? 'Microphone' : 'Metadata', profile: 'camera', wish: {}, always_runs: false, offer: OFFERS[kind] });
       this.states.set(stream, { state: 'applied' });
     });
   }

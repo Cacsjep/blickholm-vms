@@ -1,5 +1,5 @@
 // What a camera does and why, as sentences: from the rules that reach it (`does` of `sensor.show`). No page.
-import { count, t } from '../../js/lang.js';
+import { count, number, t } from '../../js/lang.js';
 
 /** One rule in a sentence. */
 export function doesText({ rule, stream, storage, storage_name: name, days }) {
@@ -23,9 +23,14 @@ export function ruleText({ cameras, but_not: butNot, while: lasts, record }) {
   return parts.filter(Boolean).join(' ');
 }
 
-/** The picture of a stream in one line: `1920 × 1080, H.265, 25 fps`. */
-export function offerText({ codec, size, rate }) {
-  const parts = [size && sizeText(size), codec && t(`codec.${codec}`), rate && t('stream.fps', { n: rate })];
+const CHANNELS = { 1: 'stream.mono', 2: 'stream.stereo' };
+
+/** What a stream sends in one line: `1920 × 1080, H.265, 25 pictures a second` or `G.711, 8 kHz, mono`. */
+export function offerText({ codec, size, rate, sample_rate: sampled, channels }) {
+  const parts = [
+    size && sizeText(size), codec && t(`codec.${codec}`), rate && t('stream.fps', { n: rate }),
+    sampled && t('stream.khz', { n: number(sampled / 1000) }), channels && t(CHANNELS[channels] ?? 'stream.channels', { n: channels }),
+  ];
   return parts.filter(Boolean).join(', ');
 }
 

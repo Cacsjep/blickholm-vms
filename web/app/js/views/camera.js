@@ -12,6 +12,8 @@ import { cameraStreams } from './camera-streams.js';
 import { retryButton, stateStrip, warnings } from './strips.js';
 
 const EVERY = 3000;
+/** What the streams do now comes from the recording server itself, which looks into its storages for it. */
+const RUNNING_EVERY = 5000;
 const RULES = 'rules';
 
 export function cameraView(app, { id }) {
@@ -20,10 +22,13 @@ export function cameraView(app, { id }) {
   let drawn = '';
   let live = null;
   let isShown = false;
+  let last = null;
+  /** What each stream does now, by its id. Empty while the recording server does not say. */
+  let running = new Map();
 
   /** The one it belongs to, from the last answer: what is tried again is always the device. */
   let device = null;
-  const again = () => retryButton(acts, () => device, () => reading.again());
+  const again = () => retryButton(acts, () => device, () => Promise.all([reading.again(), now.again()]));
   const state = stateStrip(t('view.parts'), again());
   const notes = warnings();
   const does = h('div', { class: 'group' });
@@ -50,6 +55,7 @@ export function cameraView(app, { id }) {
 
   function show(value) {
     isShown = true;
+    last = value;
     ({ device } = value);
     fill(other);
     well.hidden = false;
@@ -59,7 +65,17 @@ export function cameraView(app, { id }) {
     notes.update([...noticeTexts(value.notices), ...value.does.map(doesWarning).filter(Boolean), ...unprotected(value.device)]);
     paintDoes(value.does);
     motion.update(value.sensitivity);
-    streams.update(value.streams, value.does);
+    paintStreams();
+  }
+
+  /** While the device itself has a problem, the camera's own state says so, and not each stream once more. */
+  function paintStreams() {
+    streams.update(last.streams, last.does, last.device_state.state === 'applied' ? running : new Map());
+  }
+
+  function showRunning(list) {
+    running = new Map(list.map((one) => [one.stream, one]));
+    if (last) paintStreams();
   }
 
   const reading = follow(() => readOf('sensor.show', id), {
@@ -69,10 +85,18 @@ export function cameraView(app, { id }) {
     fail: (problem) => { if (!isShown) fill(other, failure(problem, () => reading.again())); },
   });
 
+  const now = follow(() => readOf('stream.state', id), {
+    every: RUNNING_EVERY,
+    show: (value) => showRunning(value.streams ?? []),
+    // The page shows the last reported state then; why the server does not answer is said by the picture.
+    fail: () => showRunning([]),
+  });
+
   return {
     el: h('div', {}, other, well),
     stop() {
       reading.stop();
+      now.stop();
       live?.stop();
       acts.settle();
     },

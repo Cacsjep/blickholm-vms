@@ -85,6 +85,19 @@ fn config_of(stream: &str) -> Arc<StreamConfig> {
     Arc::new(StreamConfig::new(codec, format, vec![]).unwrap())
 }
 
+/// A document as a camera sends it when it has nothing to say.
+pub fn empty_document(number: u32) -> Arc<Frame> {
+    let media_time = MediaTime {
+        ticks: 0,
+        rate: 90_000.try_into().unwrap(),
+    };
+    let payload = b"<tt:MetadataStream xmlns:tt=\"a\"></tt:MetadataStream>".to_vec();
+    let config = config_of("metadata:0");
+    let start = StartPoint::Clean;
+    let frame = Frame::new(config, start, media_time, shown(number), 0, payload);
+    Arc::new(frame.unwrap())
+}
+
 /// The sound of a frame's time, or a document with every key frame.
 pub fn beside(stream: &str, number: u32) -> Option<Arc<Frame>> {
     let config = config_of(stream);

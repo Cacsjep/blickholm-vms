@@ -8,6 +8,8 @@ use bh_media::MediaError;
 use bh_model::error::ApiError;
 use bh_mp4::Mp4Error;
 
+use crate::disk::{Refusal, refusal};
+
 #[derive(Debug)]
 pub enum ArchiveError {
     /// The system refused something with a file or folder.
@@ -37,7 +39,11 @@ impl ArchiveError {
             Self::Disk { source, .. } if source.kind() == io::ErrorKind::StorageFull => {
                 "archive.disk_full"
             }
-            Self::Disk { .. } => "archive.disk",
+            Self::Disk { source, .. } => match refusal(source) {
+                Some(Refusal::NotAllowed) => "archive.disk_not_allowed",
+                Some(Refusal::ReadOnly) => "archive.disk_read_only",
+                None => "archive.disk",
+            },
             Self::Damaged { .. } => "archive.damaged",
             Self::Frame(_) => "archive.frame",
             Self::BadId { .. } => "archive.bad_id",
@@ -69,12 +75,27 @@ impl fmt::Display for ArchiveError {
                  recordings be kept for fewer days.",
                 path.display()
             ),
-            Self::Disk { path, source } => write!(
-                f,
-                "{} could not be read or written ({source}): check that the disk is connected \
-                 and that the service may use the folder.",
-                path.display()
-            ),
+            Self::Disk { path, source } => {
+                let path = path.display();
+                match refusal(source) {
+                    Some(Refusal::NotAllowed) => write!(
+                        f,
+                        "{path} could not be read or written, because the service has no right to \
+                         it: make the user blickholm-vms the owner of the storage's folder."
+                    ),
+                    Some(Refusal::ReadOnly) => write!(
+                        f,
+                        "{path} could not be written, because the service can only read there: \
+                         mount the disk so that it can be written, or choose a folder that is not \
+                         in a place closed to services, such as /home."
+                    ),
+                    None => write!(
+                        f,
+                        "{path} could not be read or written ({source}): check that the disk is \
+                         connected and that the service may use the folder."
+                    ),
+                }
+            }
             Self::Damaged { path, source } => {
                 write!(
                     f,
@@ -122,6 +143,8 @@ mod tests {
         for error in [
             ArchiveError::disk(path)(io::ErrorKind::StorageFull.into()),
             ArchiveError::disk(path)(io::ErrorKind::PermissionDenied.into()),
+            ArchiveError::disk(path)(io::ErrorKind::ReadOnlyFilesystem.into()),
+            ArchiveError::disk(path)(io::ErrorKind::NotFound.into()),
             ArchiveError::damaged(path)(Mp4Error::Cut),
             ArchiveError::Frame(Mp4Error::BadTime),
             ArchiveError::BadId { given: "x".into() },
@@ -130,5 +153,21 @@ mod tests {
             assert!(is_code(&answer.code), "{}", answer.code);
             assert!(answer.error.ends_with('.') && !answer.error.contains("  "));
         }
+    }
+
+    #[test]
+    fn linux_says_why_a_folder_is_refused() {
+        let code = |kind: io::ErrorKind| ArchiveError::disk(Path::new("a"))(kind.into()).code();
+        let expected = if cfg!(unix) {
+            ["archive.disk_not_allowed", "archive.disk_read_only"]
+        } else {
+            ["archive.disk"; 2]
+        };
+        let kinds = [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::ReadOnlyFilesystem,
+        ];
+        assert_eq!(kinds.map(code), expected);
+        assert_eq!(code(io::ErrorKind::NotFound), "archive.disk");
     }
 }

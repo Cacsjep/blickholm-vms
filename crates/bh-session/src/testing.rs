@@ -149,6 +149,7 @@ impl Cameras for Fake {
             bytes: 6,
             lost: 0,
             dropped: 0,
+            empty: 0,
             ended: 0,
             given_up: None,
         };
@@ -156,6 +157,7 @@ impl Cameras for Fake {
             stream: StreamId::parse(METADATA).unwrap(),
             phase: Phase::Waiting,
             dropped: 3,
+            empty: 5,
             given_up: Some(ApiError::new("a.b", "No.")),
             ..stream.clone()
         };

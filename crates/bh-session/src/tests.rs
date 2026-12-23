@@ -169,6 +169,7 @@ async fn live_video_comes_with_its_set_up_and_its_state() {
         (&json!(1), &json!(3))
     );
     assert_eq!(metadata["given_up"]["code"], "a.b");
+    assert_eq!(metadata["empty"], 5);
     assert_eq!(whole["storages"].as_array().unwrap().len(), 1);
 }
 

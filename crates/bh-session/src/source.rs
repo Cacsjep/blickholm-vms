@@ -114,6 +114,8 @@ pub struct RunningStream {
     pub lost: u64,
     /// Sound or metadata that was no use: broken, too large or too late.
     pub dropped: u64,
+    /// Metadata that says nothing. It is not stored.
+    pub empty: u64,
     /// How often the stream ended by a fault.
     pub ended: u32,
     /// Why this sound or metadata has no session now, so that the video can have it. It comes

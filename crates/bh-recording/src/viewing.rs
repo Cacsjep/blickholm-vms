@@ -93,6 +93,7 @@ fn running(state: StreamState) -> RunningStream {
         bytes: state.counts.bytes,
         lost: state.counts.lost,
         dropped: state.counts.dropped,
+        empty: state.counts.empty,
         ended: state.counts.ended,
         given_up: None,
     }

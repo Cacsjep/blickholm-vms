@@ -2,6 +2,7 @@
 //! recording, the viewers and the source of motion. Nothing here waits, so no reader slows the
 //! driver or another reader.
 
+mod document;
 mod take;
 
 use std::sync::atomic::AtomicUsize;

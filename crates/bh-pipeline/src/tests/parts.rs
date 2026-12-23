@@ -4,7 +4,7 @@ use bh_archive::PartKind;
 use bh_model::stream::StreamKind;
 
 use super::*;
-use crate::testing::{beside, frame};
+use crate::testing::{beside, empty_document, frame};
 use crate::{PartSetup, PartState};
 
 const SOUND_ID: &str = "16fd2706-8baf-433b-82eb-8c7fada847da";
@@ -179,4 +179,29 @@ async fn a_broken_or_late_packet_costs_only_itself() {
         [0, 25, 50, 75]
     );
     assert_eq!(scene.timeline().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_document_without_content_is_only_counted() {
+    let scene = Scene::new(vec![]).await;
+    scene.put(always(), both().split_off(1));
+    soon().await;
+    let mut viewer = scene
+        .pipeline
+        .view(&sensor(), &StreamId::parse(METADATA_ID).unwrap())
+        .unwrap();
+    // The first documents say nothing, and so does one between others.
+    scene.camera.silence(10).await;
+    for number in 0..10 {
+        scene.camera.send(METADATA, empty_document(number));
+    }
+    scene.camera.play(30, 300).await;
+    scene.camera.send(METADATA, empty_document(40));
+    scene.camera.play(20, 300).await;
+    let counts = scene.parts()[0].stream.counts;
+    assert_eq!((counts.frames, counts.empty, counts.dropped), (13, 11, 0));
+    assert_eq!(viewer.next().await.unwrap().frame.arrival(), shown(25));
+    scene.pipeline.shutdown();
+    let documents = scene.recorded(METADATA_ID, PartKind::Metadata);
+    assert_eq!(documents, [25, 50]);
 }

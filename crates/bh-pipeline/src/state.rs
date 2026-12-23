@@ -61,6 +61,8 @@ pub struct Counts {
     pub lost: u64,
     /// Sound or metadata that was no use: broken, too large or too late.
     pub dropped: u64,
+    /// Documents without content, which a camera sends to keep the connection. They are not kept.
+    pub empty: u64,
     /// How often the stream ended by a fault.
     pub ended: u32,
     pub last_frame: Option<UtcMicros>,

@@ -1,5 +1,5 @@
 //! What differs between Windows and Linux: the free space of a disk, reading at a place in a file,
-//! and making a new name in a folder safe against a power cut.
+//! making a new name in a folder safe against a power cut, and why the system refuses a folder.
 
 use std::fs::File;
 use std::io;
@@ -34,6 +34,21 @@ pub(crate) fn read_part(file: &File, offset: u64, length: usize) -> io::Result<V
     Ok(bytes)
 }
 
+/// Why the system does not let the service at a folder, as far as it tells and there is a way out
+/// that is always the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code, reason = "only Linux tells it"))]
+pub(crate) enum Refusal {
+    /// The folder belongs to another user.
+    NotAllowed,
+    /// Nobody may write there, or not this service.
+    ReadOnly,
+}
+
+pub(crate) fn refusal(error: &io::Error) -> Option<Refusal> {
+    system::refusal(error)
+}
+
 /// After it a file made in the folder keeps its name through a power cut.
 pub(crate) fn sync_folder(folder: &Path) -> io::Result<()> {
     system::sync_folder(folder)
@@ -47,7 +62,7 @@ mod unix {
     use std::path::Path;
     use std::process::Command;
 
-    use super::Space;
+    use super::{Refusal, Space};
 
     /// The standard library cannot ask for it, and `df` is part of every Debian and Ubuntu.
     pub fn space(folder: &Path) -> io::Result<Space> {
@@ -75,6 +90,14 @@ mod unix {
     pub fn sync_folder(folder: &Path) -> io::Result<()> {
         File::open(folder)?.sync_all()
     }
+
+    pub fn refusal(error: &io::Error) -> Option<Refusal> {
+        match error.kind() {
+            io::ErrorKind::PermissionDenied => Some(Refusal::NotAllowed),
+            io::ErrorKind::ReadOnlyFilesystem => Some(Refusal::ReadOnly),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -92,7 +115,7 @@ mod windows {
 
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
-    use super::Space;
+    use super::{Refusal, Space};
 
     pub fn space(folder: &Path) -> io::Result<Space> {
         let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
@@ -123,6 +146,12 @@ mod windows {
     /// NTFS keeps names in its own journal, and a folder cannot be flushed.
     pub fn sync_folder(_folder: &Path) -> io::Result<()> {
         Ok(())
+    }
+
+    /// The service may use every folder, and "access denied" also stands for a file that another
+    /// program holds: the general sentence with the reason is the honest one.
+    pub fn refusal(_error: &io::Error) -> Option<Refusal> {
+        None
     }
 }
 

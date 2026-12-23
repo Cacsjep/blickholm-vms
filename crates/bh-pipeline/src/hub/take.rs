@@ -6,6 +6,7 @@ use bh_archive::{GapReason, PartKind};
 use bh_driver::{DriverError, Report, Sink, Step, StepState, Take};
 use bh_media::{Frame, FrameKind};
 
+use super::document::is_empty;
 use super::{Hub, Inner};
 use crate::buffer::Held;
 
@@ -28,6 +29,12 @@ impl Hub {
             && !fits(part, frame, last)
         {
             inner.counts.dropped = inner.counts.dropped.saturating_add(1);
+            return Take::Taken;
+        }
+        if self.part == Some(PartKind::Metadata) && is_empty(frame.payload()) {
+            // It shows that the stream lives, and nothing else.
+            inner.count(frame);
+            inner.counts.empty = inner.counts.empty.saturating_add(1);
             return Take::Taken;
         }
         // The source comes first, so that the frame that makes motion is marked with it.
