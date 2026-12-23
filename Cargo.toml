@@ -19,6 +19,9 @@ windows-sys = { version = "0.61", default-features = false }
 # Reads the XML of cameras; only bh-soap names it. No feature is needed: `std` only speeds up a search,
 # `positions` keeps where things stand. 0.21.3 is the first that bounds the attributes of one element.
 roxmltree = { version = "0.21.3", default-features = false }
+# Lists the network addresses of this computer, for the search for cameras; only bh-onvif names it. The standard
+# library cannot, and our own way would need `unsafe`. No feature is needed: `link-local` adds addresses we leave out.
+if-addrs = { version = "0.15.0", default-features = false }
 bh-model = { path = "crates/bh-model" }
 bh-media = { path = "crates/bh-media" }
 bh-mp4 = { path = "crates/bh-mp4" }

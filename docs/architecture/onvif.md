@@ -184,11 +184,12 @@ One RTP track, type `vnd.onvif.metadata`, carries XML documents with the root `t
 
 ## 5. Finding devices
 
-**built** (`bh-driver-onvif`: `search`, `range`); no page uses it yet.
+**built** (`bh-soap`: `discovery`; `bh-onvif`: `search`; `bh-driver-onvif`: `range`).
 
 - **WS-Discovery**: a `Probe` over UDP to 239.255.255.250, port 3702, for `dn:NetworkVideoTransmitter` (Profile S) and `tds:Device` (Core), sent more than once. IPv4 only.
-- One row for each endpoint address, at most 5,000. Name and model come from the scopes `onvif://www.onvif.org/name/` and `/hardware/`. The address is always the sender's, path and port from `XAddrs`, so nobody points us elsewhere.
-- `discover.blocked` only when sending fails; silence is "nothing found". In an address range (at most 4,096) each one is asked `GetSystemDateAndTime`, 128 at once.
+- One row for each sender's address and HTTP port, then the search ends at 500. Name and model come from the scopes `onvif://www.onvif.org/name/` and `/hardware/`. The address is always the sender's, path and port from `XAddrs`, so nobody points us elsewhere.
+- It goes out from the given address of the server; with `0.0.0.0` from each of its IPv4 addresses (not loopback, not link-local, at most 16) at once, and the answers are merged. On Windows, that a socket bound to an address sends to the group through that network is [U].
+- `discover.blocked` only when sending fails in every network; silence is "nothing found". In an address range (at most 4,096) each one is asked `GetSystemDateAndTime`, 128 at once.
 
 ## 6. XML
 

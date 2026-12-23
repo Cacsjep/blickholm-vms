@@ -1,7 +1,7 @@
 //! Speaks ONVIF with a camera: signs in, says what the camera is and which streams it has, makes
 //! stream profiles of our own and pulls its events. What is said stands in `bh-soap`, with the XML;
 //! here are the connection, the sign-in and what we make of the answers. It may use `bh-soap`,
-//! `bh-driver`, `bh-media`, `bh-model`, `bh-tls`, `bh-log`, `ring` and `tokio`.
+//! `bh-driver`, `bh-media`, `bh-model`, `bh-tls`, `bh-log`, `if-addrs`, `ring` and `tokio`.
 //!
 //! [`Camera::connect`] finds the way, HTTPS before HTTP, and signs in. [`Camera::profiles`] comes before the other calls for media: it
 //! finds out whether the camera speaks Media2 or only the older Media. [`Camera::subscribe`] gives

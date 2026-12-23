@@ -55,7 +55,7 @@ Not built, and not needed so far: a client for devices in `bh-http`, and `bh-dis
 | Operation | In | Out |
 |---|---|---|
 | **about** | nothing | id, name, makers, what it can do |
-| **discover** | network or address range, time limit | devices one by one: address, name, model, serial or MAC, how found |
+| **discover** | network or address range, time limit | devices one by one: address, name, model, serial or MAC, the service addresses and other texts it names, how found |
 | **probe** | address, port, login if there is one | no, or yes with a certainty: `exact` (the maker's own interface answered), `likely`, `possible`; and why |
 | **connect** | address, login, what is known from last time (certificate, way) | a signed-in device, in which way, with its warnings (section 4) |
 | **describe** | nothing | maker, model, firmware, serial, MAC; sensors; streams with codec, size, rate, GOP; microphones, speakers, inputs, outputs, metadata; missing functions and why. Each part with a key that stays, its `sensor`, and for sound `codec`, `sample_rate`, `channels` |
@@ -73,7 +73,7 @@ Not built, and not needed so far: a client for devices in `bh-http`, and `bh-dis
 | **clock** | read at the moment a function needs it, or set after a person agreed | device time, difference to the server |
 | **recordings** | stream, from, to | spans that exist, then their packets with recorded times |
 
-Used by the recording server today: connect, describe, create profiles and settings (below), prepare, start, pause, key frame. A device's notices are stored and shown. **Not called yet**: discover and probe, events, PTZ, outputs, clock.
+Used by the recording server today: connect, describe, create profiles and settings (below), prepare, start, pause, key frame, and discover (`POST /api/devices/search`, action `device.search`). A device's notices are stored and shown. **Not called yet**: probe, events, PTZ, outputs, clock.
 
 - **Wishes for a stream** (codec, size, rate, bit rate, key frame distance), **built**: applied once, to **our** profiles only, through the settings. The answer is reported: done, another value taken, or refused with what the camera offers. The key frame distance follows the rate the camera really runs. Known debt: our large and small profile are told apart by the ending of the name; the contract should carry the role.
 - Sound and metadata are prepared like a stream, by their keys (`microphone:`, `metadata:`). **Still missing in the contract**: a talk session with begin and end; for events a moment beside start and end (the driver sends both at once); storing presets and the home position; the first user of a device.

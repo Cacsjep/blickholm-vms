@@ -21,6 +21,8 @@ bh-model = { workspace = true }
 bh-soap = { workspace = true }
 # HTTPS.
 bh-tls = { workspace = true }
+# The networks the search goes out to.
+if-addrs = { workspace = true }
 # SHA-1 for the ONVIF token, which demands it, and random numbers.
 ring = { workspace = true }
 # net: the TCP connection and the datagrams of the search; io-util: reading and writing it; time: the limits.
