@@ -18,7 +18,7 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 | 2 | Trials: WebTransport with a certificate hash in Chrome, Edge, Firefox and Safari, on Windows and Linux, and with UDP blocked; the cost of decoding 300 small streams, in software and hardware | open |
 | 3 | MCP with access keys and plans (`ways.md` 10, 11) | open |
 | 4 | Device to stream, storage and rule in the model; configuration by revision; the tree by branch; jobs | **done**, but jobs |
-| 5 | Driver contract, simulated device, RTSP, ONVIF; the wizard "Add a camera" with its steps | **partly**: a device is reached encrypted, its video too; our own profiles are created once when it is added; its notices are stored and shown. Open: settings and events are in the driver, but the recording server does not call them; search in the wizard; ONVIF in the simulated device |
+| 5 | Driver contract, simulated device, RTSP, ONVIF; the wizard "Add a camera" with its steps | **done**, but the search in the wizard |
 | 6 | Rules and their page; frames, MP4, writer, repair; playback from any moment; live in the page | **done**, over WebSocket through the management server; tickets open |
 | 7 | Direct way over WebTransport; needs the QUIC crate, a change of its own | open |
 | 8 | Motion with its live value; the shipped rule with the seconds before; worker, decoding, events; 300 cameras in the budget | **partly**: motion from the activity in the stream (`recording.md` 3), the shipped rule. Open: the worker with the FFmpeg libraries (a change of its own), events, the load test |
@@ -61,6 +61,7 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 | `bh-driver-onvif`, `bh-driver-rtsp` | 3 | one crate a driver | |
 | `bh-pipeline` | 3 | source to memory to writer and viewers; needs, rules, motion | |
 | `bh-session` | 3 | the media connection, timeline and state at the recording server | |
+| `bh-upward` | 3 | configuration and reports between recording and management server | |
 | `bh-devices` | 3 | devices, cameras, rules, storages at the management server; the configuration for recording servers | |
 | `bh-management`, `bh-recording` | 4 | the programs | |
 | `bh-sim-device` | 4 | a simulated RTSP camera, for tests only | |

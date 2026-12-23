@@ -61,7 +61,8 @@ Time from click to first picture: [M] in `docs\architecture.md` 4 for the camera
 
 - `<storage>\<server>\<sensor>\<stream>\<UTC date>\<UTC time>.mp4` and one `day.idx` per folder.
 - A stream is written once, however many rules want it. Each fragment says the days a rule named (the longest) or "those of the storage". So a rule can be deleted without losing what it recorded. When rules name different storages, that of the rule that keeps the longest is taken.
-- **Codecs**: H.264 and H.265. MJPEG and AV1 are neither unpacked (`bh-rtp`) nor recorded yet: such a stream is `unusable`. Sound and metadata are not recorded yet; they get files of their own.
+- **Codecs**: H.264 and H.265. MJPEG and AV1 are neither unpacked (`bh-rtp`) nor recorded yet: such a stream is `unusable`.
+- **Sound and metadata**, **built**: streams of a kind of their own (`model.md` 3). A rule's flags decide (`bh_model::rule::beside`). Each has its own session, opened after the video and given up first when the camera's sessions are full: a notice, the video goes on. They lie in files of their own beside the video, folders `<stream id>.sound` and `<stream id>.metadata` in its storage, and live and die with the video of the same time. Sample entries: `ulaw`, `alaw`, `mp4a`, `Opus`; `metx` with the ONVIF namespace (ONVIF Export File Format). Empty metadata documents are counted, not stored. Not built: joining them with the video at export, and sending them to the page (section 8).
 - A **fragment** ends after 2 s, 8 MB or 4,096 frames, and before every start point. So every start point begins a fragment.
 - A **segment** ends at the first start point after 10 minutes or 1 GiB; the first one of a stream after 5 to 10, so that ends are spread. It ends at once when the codec or its parameters change, when the clock was set, and at a pause of 10 minutes. Without a start point it ends after 20 minutes or 2 GiB, and the next is marked "continues".
 
@@ -229,7 +230,7 @@ Assumed: large stream 4 Mbit/s at 25 frames, small stream 0.5 Mbit/s at 10 frame
 | Tickets, direct way (WebTransport) | Three browsers, three systems |
 | Seconds before from the small stream; trimming in place | The seconds are there, also with a 60 s GOP |
 | Export with sound, `clip.mp4`, picture, MCP | Common players open it |
-| Sound, metadata, AV1, slower storage | Simulated |
+| Sound and metadata to the page; AV1, slower storage | Simulated |
 | Failover with backfill, then the SD card | Playback while it runs; either side killed in the middle; empty disks; both recorded |
 
 End of the guide.

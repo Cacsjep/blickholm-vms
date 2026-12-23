@@ -56,7 +56,7 @@ pub const ACCEPT: Action = Action {
 | Feature | Actions |
 |---|---|
 | Servers | `system.show`, `server.accept`, `server.refuse`, `server.remove`, `server.children` |
-| Devices | `device.add`, `device.set`, `device.trust`, `device.remove`, `device.children` |
+| Devices | `device.add`, `device.set`, `device.trust`, `device.retry` (try now), `device.remove`, `device.children` |
 | Cameras | `sensor.show`, `stream.set` (codec, size, rate, bit rate, key frame distance, transport, always runs), `motion.set` (sensitivity), `stream.state` |
 | Rules | `rule.list`, `rule.add`, `rule.set`, `rule.remove` |
 | Recordings | `archive.timeline`, `storage.list`, `storage.set` |
@@ -154,7 +154,7 @@ OpenXClient's was read (`smartbar.js`). We take: one key in the whole page (Ctrl
 1. The technician chooses the cameras **[P]** by the folder "Building A" and sets 12 frames. Or types "change stream building a" in the smart bar. Or tells the agent.
 2. `try` answers for 40 cameras: 37 change from 25 to 12; 2 have 12 already; **[P]** 1 offers only 10 or 15 (`driver.setting.out_of_range`, with the values it allows).
 3. "Change 38 cameras" starts **[P]** the job. The toast shows its ring: 12 of 38.
-4. Each item: the wish is written with a new revision and the recording server gets it with its next answer (**built**); **[P]** its driver sets it in the camera, the stream starts again. The recording server does not do this yet, so a wish for codec, size or rate stays a wish. `transport`, `always_runs` and `sensitivity` work.
+4. Each item: the wish is written with a new revision and the recording server gets it with its next answer (**built**); its driver sets it in our profile and the camera's answer is reported (**built**). The camera's own profiles are never changed.
 5. The end **[P]**: 36 done; one failed, `driver.auth.right_missing`, with "Try again"; one `saved`, because REC-03 is away.
 6. The audit log has one entry per camera, before 25, after 12 (**built**).
 

@@ -21,8 +21,6 @@ Marks: **decided** by the owner (N = the owner's notes, see `docs\architecture.m
 
 **Its errors.** Three exceptions exist (driver, authentication, connection lost), and a live stream knows three states [D S2]. A driver cannot show its own message when hardware is added; it is the same for all, only the log is left [D S5].
 
-From OpenXClient (`src\ptz.rs`), not built yet: a moving camera is stopped when the page is silent for two seconds.
-
 **ONVIF**: `onvif.md`. For Profile T, falling back to Media: no new product can be registered for Profile S after 31 March 2027 [D S8].
 
 ## 2. The building blocks
@@ -58,7 +56,7 @@ Not built, and not needed so far: a client for devices in `bh-http`, and `bh-dis
 | **discover** | network or address range, time limit | devices one by one: address, name, model, serial or MAC, how found |
 | **probe** | address, port, login if there is one | no, or yes with a certainty: `exact` (the maker's own interface answered), `likely`, `possible`; and why |
 | **connect** | address, login, what is known from last time (certificate, way) | a signed-in device, in which way, with its warnings (section 4) |
-| **describe** | nothing | maker, model, firmware, serial, MAC; sensors; streams with codec, size, rate, GOP; microphones, speakers, inputs, outputs, metadata; missing functions and why. Each part with a key that stays |
+| **describe** | nothing | maker, model, firmware, serial, MAC; sensors; streams with codec, size, rate, GOP; microphones, speakers, inputs, outputs, metadata; missing functions and why. Each part with a key that stays, its `sensor`, and for sound `codec`, `sample_rate`, `channels` |
 | **read settings** | which part | key, value, range or list, unit, whether a change restarts something |
 | **change settings** | list of key and value | per setting: done, done with another value (asked, got), or error |
 | **create profiles** | wanted large and small stream | per stream: created, or the existing one to use and why |
@@ -73,9 +71,10 @@ Not built, and not needed so far: a client for devices in `bh-http`, and `bh-dis
 | **clock** | read at the moment a function needs it, or set after a person agreed | device time, difference to the server |
 | **recordings** | stream, from, to | spans that exist, then their packets with recorded times |
 
-Used by the recording server today: connect, describe, create profiles (once, when a device is added), prepare, start, pause, key frame. A device's notices are stored and shown. **Not called yet**: discover and probe, settings, events, PTZ, outputs, clock.
+Used by the recording server today: connect, describe, create profiles and settings (below), prepare, start, pause, key frame. A device's notices are stored and shown. **Not called yet**: discover and probe, events, PTZ, outputs, clock.
 
-- **What the ONVIF driver found missing.** Added: the maker in the description, `changed` in `Running`, the transport `Http`, the step `in_use`. Sound and metadata are prepared like a stream, by their keys (`microphone:`, `metadata:`). **Still missing**: a talk session with begin and end; for events a moment beside start and end (the driver sends both at once); storing presets and the home position; the first user of a device.
+- **Wishes for a stream** (codec, size, rate, bit rate, key frame distance), **built**: applied once, to **our** profiles only, through the settings. The answer is reported: done, another value taken, or refused with what the camera offers. The key frame distance follows the rate the camera really runs. Known debt: our large and small profile are told apart by the ending of the name; the contract should carry the role.
+- Sound and metadata are prepared like a stream, by their keys (`microphone:`, `metadata:`). **Still missing in the contract**: a talk session with begin and end; for events a moment beside start and end (the driver sends both at once); storing presets and the home position; the first user of a device.
 - **[P]** **Discovery.** Results of several drivers with the same serial, MAC or address become one row; a maker's driver before ONVIF, ONVIF before RTSP, and the user can change it. A typed login is tried once per address, so no account gets locked.
 - **Transport** (**decided**: N31; **built**): UDP is the default; TCP and HTTP (RTSP inside two HTTP connections, on the port of the web page) are chosen in the stream's setting. When over UDP nothing arrives within 1.5 s or the camera refuses it, `bh-rtsp` goes to TCP by itself and says why. **Secure** finds the way itself (`bh_rtsp::connect_encrypted`): RTSPS on 322, or RTSP tunnelled in HTTPS on the web port, never an open way. SRTP is not built. An open transport a person chose is honoured, also when a certificate is known.
 - **Frames.** The driver puts packets together into one whole frame, once, in the form `bh-media` fixes. With it: codec, key frame or not, changed codec settings, packets lost before it, times.
@@ -215,7 +214,7 @@ The page shows each step as waiting, running, done with what was found, or faile
 
 Done: the contract, both drivers with streams, own profiles, HTTPS and encrypted video, key frame on request, settings, events, inputs, outputs, clock, PTZ, search. Open, in this order **[P]**:
 
-1. The recording server calls what the drivers can: changed settings, events; search in the wizard.
+1. Search in the wizard; the recording server uses events.
 2. ONVIF and faults in the simulated device, the conformance test; then 300 of them, half of them failing.
 3. Talk; the memory card.
 4. Axis driver. Its measure: only what is special to Axis is new code; what is missing in the blocks goes there.

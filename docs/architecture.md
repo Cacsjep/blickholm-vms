@@ -92,6 +92,8 @@ Built in December 2026; where each stands is in the file named.
 | Our two profiles, 1920x1080 and 640x360, both H.264 | run over UDP without lost packets |
 | Encrypted | ONVIF over HTTPS works, with digest; the RTSPS port 322 is closed; video through the HTTPS tunnel, first frame 32 to 43 ms |
 | Sign-in | digest, for RTSP and for ONVIF |
+| Metadata stream (23 December) | first document after 4 ms, about 13 a second, nearly all empty |
+| Wishes for our large profile (23 December) | 1280x720 and 2000 kbit/s applied; a rate not offered (15) refused with the list 50, 25, 12.5, 10, 5, 2.5, 2, 1 |
 | Motion event over ONVIF | none: the camera offers no motion topic |
 | A still, dark scene | about 150 bytes a frame, at 50 pictures a second |
 

@@ -65,6 +65,8 @@ installation
 | **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance; our own profile or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
 | **Stream use** | use (live, live small, analysis), stream or automatic | sensor | yes |
 
+**A stream has a kind**, **built**: `video`, `sound` or `metadata`, each with its own id, key, offer and transport. Sound offers codec (`g711u`, `g711a`, `aac`, `opus`), sample rate and channels; metadata offers `onvif_metadata`.
+
 **`Device.settings`** holds what belongs to a driver or is not yet a field of its own. Keys today, **built** (`bh-devices`, `settings.rs`):
 
 | Key | Value |
@@ -74,7 +76,7 @@ installation
 | `sensitivity` | by the id of a sensor: 1 to 100, 50 without an entry (`recording.md` 3) |
 
 - **decided** (N24): a device is reached through a driver, and the model never knows which one. The driver's own settings are kept as the driver describes them. What a driver is and says: `docs\architecture\drivers.md`.
-- **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **built**: that is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough (640 wide); our own profiles come first, then H.264, and JPEG is never chosen.
+- **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **built**: that is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough (640 wide); with our own profiles, the large one serves recording and live, the small one live small and analysis; else H.264 comes first, and JPEG is never chosen.
 - **decided** (N27): adding creates stream profiles of our own where the camera allows it and never touches existing ones; else the highest resolution is the large stream and a lower one the small. A stream is pulled only while something needs it. Only the stream chosen for recording is recorded; the small one beside it is an option per camera, today by a rule for the small stream.
 - `live` and `live small` are two uses, and the page picks by the size of the tile. Not: 16 tiles in 4K.
 - **built**: the password of a device is encrypted in Postgres with a key that is a file of the management server. It goes to the home server only, over the connection where both sides show their certificate, and lies encrypted there too. No action gives it back. **[P]** A parent gets no copy.
@@ -91,7 +93,7 @@ installation
 | the seconds before come from | the same stream; or the small one, "save bandwidth" (`recording.md` 3) |
 | days kept | empty: those of the storage |
 | storage, by its name | empty: that of the camera |
-| with sound, with metadata | no, yes (neither is recorded yet) |
+| with sound, with metadata | no, yes (`recording.md` 4) |
 
 - **How long is said on both, the storage first**, **built**. A storage has days (30 at first), a limit in size and a free reserve. A rule may name its own days. When several rules want the same moment, the longest wins; the limit of the storage ends all of them.
 - **built**: days named by a rule are written with the recording, so a rule that is changed or deleted later loses nothing. Changing the days of a storage holds for old recordings too. **[P]** The page first says what would go; to make recordings shorter by hand there is the action `archive.trim`.
@@ -159,7 +161,7 @@ Only a management server writes to Postgres, each to its own. Recording servers 
 
 ## 5. How a recording server learns its part
 
-**built** (`bh-devices` `supply.rs`, `bh-recording` `cameras\`):
+**built** (`bh-devices` `supply.rs`, `bh-upward`, `bh-recording` `cameras\`):
 
 - Every row it needs carries a `revision`. All writes raise one counter row in the same transaction, so revisions become visible in their order. Not: a sequence, where a slower transaction with a lower number is missed.
 - The recording server asks: `GET /api/server/config?after=812` waits up to 25 s and answers

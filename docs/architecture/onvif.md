@@ -122,7 +122,7 @@ What the recording server calls of it today: `drivers.md` 3.
 
 - No call makes an encoder configuration; the device has them, and profiles share them [D O2]. So a free one is the condition, at most 8 are asked. How many run at once is not asked: cameras promise less than they do. A setting of a stream of ours that shares its encoder with a profile of the camera is refused (`setting.refused`).
 - When a step fails, `DeleteProfile` removes what this call made and only that; the answer is `stream.profile_not_created` with the device's reason and the existing streams.
-- **Values.** Without a wish: H.264 for both, because every browser plays it, else H.265; the largest size, and the one nearest to 640 wide with the same shape; 25 pictures a second. The recording server makes them once, when a device is added.
+- **Values.** Without a wish: H.264 for both, because every browser plays it, else H.265; the largest size, and the one nearest to 640 wide with the same shape; 25 pictures a second. The recording server makes them once, when a device is added, and later applies the wishes for a stream to them, never to the camera's own (`drivers.md` 3).
 - **Key frame each second** (N28): `GovLength` is the rate read back in step 7; `DynamicGov` = false where it exists.
 
 ### The address and the way
@@ -139,14 +139,14 @@ What the recording server calls of it today: `drivers.md` 3.
 
 ### Sound
 
-- **In**, **built** as a stream of its own, `microphone:`; nothing records or plays it yet. `bh-media` has no G.726: AAC or G.711 is needed, else `stream.codec_unsupported` for the sound only.
+- **In**, **built** as a stream of its own, `microphone:`; recorded when a rule wants it, not yet played. `bh-media` has no G.726: AAC or G.711 is needed, else `stream.codec_unsupported` for the sound only.
 - [P] **Out** (talk), gap: a session of its own, open only while somebody speaks. The profile holds `AudioOutput` and `AudioDecoder`; `DESCRIBE`, `SETUP` and `PLAY` carry `Require: www.onvif.org/ver20/backchannel`; the track towards the device is marked `a=sendonly`; packets go after the answer to `PLAY` [D O3]. Every device with a backchannel takes G.711 u-law [D O8]. Half duplex needs `SendPrimacy` in the output configuration [D O2].
 
 ### Metadata
 
 One RTP track, type `vnd.onvif.metadata`, carries XML documents with the root `tt:MetadataStream`; the marker bit ends one [D O3]. In it: `VideoAnalytics` (a `Frame` with `UtcTime` and `Object`s: `ObjectId`, `Appearance` with box, class, plate), `PTZ` (`PTZStatus`), `Event`.
 
-- **built** as a stream of its own, `metadata:`; nothing reads the documents yet. [P] Boxes are scaled by `Transformation`, then mapped to our schema (`layers.md`).
+- **built** as a stream of its own, `metadata:`, one a sensor; recorded, but nothing reads the documents yet. With our two profiles the driver makes a third, `Blickholm <n> metadata`: the video source and a free metadata configuration with analytics and events. [P] Boxes are scaled by `Transformation`, then mapped to our schema (`layers.md`).
 - **Time**: `UtcTime` is the camera's clock, and the RTP time has no meaning here [D O3]. [P] The sender reports of the video track use the same clock, so an object finds its picture through them.
 
 ## 4. Events and outputs
@@ -208,7 +208,7 @@ One RTP track, type `vnd.onvif.metadata`, carries XML documents with the root `t
 
 | Step [P] | Needs |
 |---|---|
-| Settings and events used by the recording server | `drivers.md` 7 |
+| Events used by the recording server | `drivers.md` 7 |
 | A moment beside start and end; presets; users | contract |
 | Talk | contract; `bh-rtsp` sends a track |
 | Card, to fill gaps | failover step of `order.md` |
