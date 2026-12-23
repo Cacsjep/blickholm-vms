@@ -26,6 +26,10 @@
 .camera-live + * { margin-top: var(--gap); }
 /* The name stands above the view already. */
 .camera-live .live-name { display: none; }
+/* Its tools come as those of a cell do, and without any there is no place for them. */
+.camera-live:hover > .vw-tools { opacity: 1; }
+.camera-live > .vw-tools:not(:has(> :not([hidden]))) { display: none; }
+@media (hover: none) { .camera-live > .vw-tools { opacity: 1; } }
 
 /* What moves now, on the scale of the slider above it: motion begins where the bar reaches the line. */
 .moves { position: relative; flex: 1; min-width: calc(var(--row) * 3); height: var(--inset); border-radius: var(--inset); background: color-mix(in srgb, var(--text) 20%, transparent); }

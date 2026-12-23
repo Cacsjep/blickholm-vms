@@ -64,6 +64,12 @@ const untrusted = (error, change) => recording(`#/device/${deviceId(9)}`, (all, 
   change?.(it);
 });
 
+/** The page of a camera with something beside its video. What becomes of it when it is switched on stands in beside.js by its number. */
+const counter = (number, parts, change) => recording(`#/sensor/${sensorId(number)}`, (all) => {
+  all.add(idOf(1), number, 'Counter', { parts });
+  change?.(all);
+});
+
 /** The wizard as it stands at a step. */
 const adding = (given, change) => recording(`#/server/${idOf(1)}`, change, { adding: { server: idOf(1), given } });
 
@@ -154,11 +160,13 @@ export const SCENES = {
   'camera-stream-failed': recording(`#/sensor/${sensorId(1)}`, (all) => {
     all.states.set(all.streams.find((one) => one.sensor === sensorId(1)).id, { state: 'failed', step: 'first_frame', error: noPicture() });
   }),
-  // It has a microphone too, and a rule that records its sound.
-  'camera-sound': recording(`#/sensor/${sensorId(8)}`, (all) => {
-    all.add(idOf(1), 8, 'Counter', { parts: ['sound', 'metadata'] });
-    all.rules[0].record.sound = true;
-  }),
+  // Switch sound and objects on over the live picture. The first has both, and a rule that records its sound.
+  'camera-sound': counter(31, ['sound', 'metadata'], (all) => { all.rules[0].record.sound = true; }),
+  'camera-objects': counter(32, ['metadata']),
+  // The server cannot give the sound, the browser does not know it, the objects cannot be read.
+  'camera-sound-failed': counter(33, ['sound']),
+  'camera-sound-codec': counter(34, ['sound']),
+  'camera-objects-unreadable': counter(35, ['metadata']),
   // The camera had no session left for its metadata.
   'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}`, (all) => {
     all.add(idOf(1), 8, 'Counter', { parts: ['metadata'] });

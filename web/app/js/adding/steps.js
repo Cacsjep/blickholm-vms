@@ -39,6 +39,12 @@ export function driver(wizard, entered) {
   return { el: h('div', {}, h('p', { class: 'why' }, t('adding.driver.why')), choice), work: async () => true };
 }
 
+/** As many characters as the service takes for a name. */
+const LONGEST_NAME = 64;
+
+/** What a camera calls itself, as a name: one line without signs that nobody sees or that turn the text round. */
+const nameFrom = (text) => [...(text ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\s\p{Cc}]+/gu, ' ').trim()].slice(0, LONGEST_NAME).join('').trim();
+
 /** Where the camera is: typed, or taken from what the recording server finds in its network. */
 export function address(wizard, entered) {
   const place = h('div');
@@ -48,9 +54,12 @@ export function address(wizard, entered) {
     fill(place, form.el);
   };
   draw();
-  const found = searchPart(wizard.search, entered, ({ driver: way, address: at, port }) => {
+  const found = searchPart(wizard.search, entered, ({ driver: way, address: at, port, name }) => {
     form.stop();
-    Object.assign(entered, { driver: way, address: at, port: port ?? 0 });
+    // A name that a person typed stays.
+    const isFree = !entered.name.trim() || entered.name === entered.suggested;
+    if (isFree) entered.suggested = nameFrom(name);
+    Object.assign(entered, { driver: way, address: at, port: port ?? 0, ...(isFree && { name: entered.suggested }) });
     draw();
   });
   place.addEventListener('input', () => {

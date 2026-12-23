@@ -3,7 +3,7 @@ import '../../../kit/elements/pick.js';
 import { h } from '../../../js/dom.js';
 import { errorText, t } from '../../../js/lang.js';
 import { say } from '../../../js/ui.js';
-import { iconButton } from './cell.js';
+import { iconButton } from './tools.js';
 import { playDial } from './dial.js';
 import { neighbour, pastGap } from './recorded.js';
 import { NEWEST, SPEEDS } from './session.js';

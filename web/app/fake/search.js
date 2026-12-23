@@ -8,7 +8,7 @@ const entry = (address, given = {}) => ({ driver: 'onvif', address, port: null, 
 
 const FEW = [
   entry('192.0.2.40', { name: 'Gate 2', model: 'EX-3215', about: ['location/city/Example'] }),
-  entry('192.0.2.41', { name: 'EX-3245', model: 'EX-3245' }),
+  entry('192.0.2.41', { name: '  EX-3245\n\u202eNorth\u0007 ', model: 'EX-3245' }),
   entry('192.0.2.42', { port: 8080 }),
   // It answers in both ways.
   entry('192.0.2.40', { driver: 'rtsp', services: [], name: 'Gate 2', how: 'mdns' }),

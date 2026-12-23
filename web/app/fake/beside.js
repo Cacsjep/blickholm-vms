@@ -18,6 +18,12 @@ const HAS = {
   4: { metadata: true },
   5: { sound: 'ulaw', fails: true },
   6: { metadata: true, broken: true },
+  // Those of the scenes with the page of a camera.
+  31: { sound: 'ulaw', metadata: true },
+  32: { metadata: true },
+  33: { sound: 'ulaw', fails: true },
+  34: { sound: 'none' },
+  35: { metadata: true, broken: true },
 };
 
 const packets = new Map();

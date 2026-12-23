@@ -1,9 +1,10 @@
 // The small live picture in the view of a camera, by the modules of the viewing area, and what comes with it: how much
-// moves in front of the camera at this moment.
+// moves in front of the camera at this moment. Sound and objects are switched as in the viewing area.
 import { h } from '../../../js/dom.js';
 import { Connection } from '../viewing/connection.js';
 import { Face } from '../viewing/face.js';
 import { LivePlayer } from '../viewing/live.js';
+import { BesideTools } from '../viewing/tools.js';
 
 /** What is counted down in the picture is drawn this often. */
 const PAINT_EVERY = 1000;
@@ -31,19 +32,21 @@ const motionOf = (message) => (Number.isFinite(message?.motion?.value) ? { activ
 export function cameraLive({ camera, moved }) {
   const connection = new Connection(camera.server);
   const face = new Face(camera.name, (width) => player?.resize(width));
+  const tools = new BesideTools({ face });
   let player = null;
   let timer = null;
   const paint = () => {
     if (!player) return;
+    tools.paint();
     face.marks(player.marks);
     face.show(player.view);
   };
   const hide = () => player?.pause(document.hidden);
   return {
-    el: h('div', { class: 'camera-live' }, face.el),
+    el: h('div', { class: 'camera-live' }, face.el, h('div', { class: 'vw-tools' }, tools.buttons)),
     /** The picture has to be in the page, so that its size is known. */
     start() {
-      player = new ToldPlayer({ camera, connection, face, changed: paint });
+      player = new ToldPlayer({ camera, connection, face, changed: paint, beside: tools.beside });
       player.told = (message) => moved(motionOf(message));
       timer = setInterval(paint, PAINT_EVERY);
       document.addEventListener('visibilitychange', hide);
@@ -53,6 +56,7 @@ export function cameraLive({ camera, moved }) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', hide);
       player?.stop();
+      tools.beside.end();
       face.stop();
       connection.stop();
     },

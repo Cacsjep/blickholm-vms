@@ -1,35 +1,11 @@
 // One cell with a camera: the picture with its tools, and the player behind it.
-import { fill, h } from '../../../js/dom.js';
+import { h } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
-import { sign } from '../../../js/ui.js';
 import { ArchivePlayer } from './archive-player.js';
-import { Beside } from './beside.js';
 import { Face, problemState } from './face.js';
 import { LivePlayer } from './live.js';
+import { BesideTools, iconButton, renameButton } from './tools.js';
 import { Zoom } from './zoom.js';
-
-export function iconButton(icon, label, onclick, { kind = 'pill icon small', ...more } = {}) {
-  return h('button', { class: kind, type: 'button', 'aria-label': label, 'data-tip': label, onclick, ...more }, sign(icon));
-}
-
-/** Another icon and name for a button that has them already. */
-export function renameButton(button, icon, label) {
-  fill(button, sign(icon));
-  button.setAttribute('aria-label', label);
-  button.setAttribute('data-tip', label);
-}
-
-/** `state`: see `sound` of Beside. Draws only what is another, so a tooltip stays while it is read. */
-function paintTool(button, { isThere, isOn, isBad, text }, icon) {
-  const next = JSON.stringify([isThere, isOn, isBad, text]);
-  if (button.dataset.state === next) return;
-  button.dataset.state = next;
-  button.hidden = !isThere;
-  button.classList.toggle('on', isOn);
-  button.classList.toggle('bad', isBad);
-  button.setAttribute('aria-pressed', String(isOn));
-  renameButton(button, icon, text);
-}
 
 export class Cell {
   player = null;
@@ -42,9 +18,7 @@ export class Cell {
   #face;
   #zoom;
   #enlarge;
-  #beside;
-  #sound;
-  #objects;
+  #tools;
   el;
 
   /** `enlarge()` and `remove()` run when the reader presses the tools of the cell, `sounds()` before its sound is switched on. */
@@ -53,15 +27,9 @@ export class Cell {
     this.#connections = connections;
     this.#face = new Face(camera.name, (width) => this.player?.resize?.(width));
     this.#enlarge = iconButton('enlarge', t('view.enlarge'), enlarge, { kind: 'vw-tool' });
-    this.#beside = new Beside({ face: this.#face, changed: () => this.#paintTools() });
-    this.#sound = iconButton('soundoff', t('view.sound.on'), () => {
-      const on = !this.#beside.sound.isOn;
-      if (on) sounds();
-      this.#beside.set('sound', on);
-    }, { kind: 'vw-tool', hidden: true });
-    this.#objects = iconButton('objects', t('view.objects.show'), () => this.#beside.set('metadata', !this.#beside.objects.isOn), { kind: 'vw-tool', hidden: true });
+    this.#tools = new BesideTools({ face: this.#face, sounds });
     this.el = h('div', { class: 'vw-cell', tabindex: 0, role: 'group', 'aria-label': camera.name }, this.#face.el,
-      h('div', { class: 'vw-tools' }, this.#sound, this.#objects, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
+      h('div', { class: 'vw-tools' }, this.#tools.buttons, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
     this.#zoom = new Zoom({ box: this.el, canvas: this.#face.canvas, over: this.#face.over, changed: (scale) => this.#zoomed(scale) });
   }
 
@@ -86,7 +54,7 @@ export class Cell {
     this.#face.forget();
     const { camera } = this;
     if (camera.server && !this.#isGone) {
-      const given = { camera, connection: this.#connections.of(camera.server), face: this.#face, changed: () => this.paint(), beside: this.#beside };
+      const given = { camera, connection: this.#connections.of(camera.server), face: this.#face, changed: () => this.paint(), beside: this.#tools.beside };
       this.player = session ? new ArchivePlayer({ ...given, clock: session.clock }) : new LivePlayer(given);
       session?.add(this.player);
       if (this.#isPaused) this.player.pause?.(true);
@@ -115,17 +83,11 @@ export class Cell {
   }
 
   /** Another cell sounds now. */
-  mute() { this.#beside.set('sound', false); }
-
-  #paintTools() {
-    const { sound, objects } = this.#beside;
-    paintTool(this.#sound, sound, sound.isOn ? 'sound' : 'soundoff');
-    paintTool(this.#objects, objects, 'objects');
-  }
+  mute() { this.#tools.beside.set('sound', false); }
 
   /** Draws how things are. Also runs now and then, for what is counted down. */
   paint() {
-    this.#paintTools();
+    this.#tools.paint();
     if (!this.player) {
       this.#face.marks();
       const gone = this.#isListCut ? 'view.not_listed' : 'view.gone';
@@ -145,7 +107,7 @@ export class Cell {
 
   stop() {
     this.#end();
-    this.#beside.end();
+    this.#tools.beside.end();
     this.#zoom.stop();
     this.#face.stop();
     this.el.remove();
