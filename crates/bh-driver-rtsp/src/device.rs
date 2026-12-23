@@ -168,6 +168,7 @@ fn facts(track: &Track, key: String, name: String) -> StreamFacts {
         size,
         rate: None,
         gop: None,
+        role: None,
     }
 }
 

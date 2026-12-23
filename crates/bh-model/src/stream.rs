@@ -53,6 +53,14 @@ pub enum Profile {
     Camera,
 }
 
+/// Which of the two profiles we make for a sensor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StreamRole {
+    Large,
+    Small,
+}
+
 /// What a person wants of a video stream; the other kinds have no wishes. `None`: the driver
 /// chooses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -81,6 +89,9 @@ pub struct StreamOffer {
     pub sample_rate: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channels: Option<u8>,
+    /// Of our own profiles only, as the driver says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<StreamRole>,
 }
 
 /// By the names `bh-media` gives them.
@@ -151,13 +162,6 @@ pub fn serving<'a>(
     }
 }
 
-/// Which of the two profiles we make for a sensor.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Large,
-    Small,
-}
-
 impl Stream {
     /// Whether its wishes are ones a stream of its kind can have. How it is transported and
     /// whether it always runs is free for every kind.
@@ -173,23 +177,28 @@ impl Stream {
         }
     }
 
-    /// The driver names our profiles `Blickholm <number> large` and `small`, and finds them again
-    /// by that name. The size says nothing: a person may make our large one small.
-    fn role(&self) -> Option<Role> {
-        let name = self.name.as_str();
-        match self.profile {
-            Profile::Ours if name.ends_with(" large") => Some(Role::Large),
-            Profile::Ours if name.ends_with(" small") => Some(Role::Small),
-            Profile::Ours | Profile::Camera => None,
+    /// The driver says it. The size says nothing: a person may make our large one small.
+    fn role(&self) -> Option<StreamRole> {
+        if self.profile == Profile::Camera {
+            return None;
         }
+        // Only for a stream reported before drivers said the role: it was stored without one, and
+        // a camera that is not reached would otherwise lose its choice of streams until it is
+        // reported again. The name then still is the one its profile was made with.
+        let by_name = || match self.name.as_str() {
+            name if name.ends_with(" large") => Some(StreamRole::Large),
+            name if name.ends_with(" small") => Some(StreamRole::Small),
+            _ => None,
+        };
+        self.offer.role.or_else(by_name)
     }
 }
 
 /// Our large one, also when the camera has a larger one. Our small one only when there is
 /// nothing else.
 fn large(streams: &[Stream]) -> Option<&Stream> {
-    let is_small = |stream: &&Stream| stream.role() == Some(Role::Small);
-    largest(ours(streams, Role::Large))
+    let is_small = |stream: &&Stream| stream.role() == Some(StreamRole::Small);
+    largest(ours(streams, StreamRole::Large))
         .or_else(|| largest(usable(streams).filter(|stream| !is_small(stream))))
         .or_else(|| largest(usable(streams)))
 }
@@ -204,7 +213,7 @@ fn small(streams: &[Stream]) -> Option<&Stream> {
             .min_by_key(|(stream, size)| (size.area(), preference(stream)))
             .map(|(stream, _)| stream)
     };
-    largest(ours(streams, Role::Small))
+    largest(ours(streams, StreamRole::Small))
         .or_else(smallest_enough)
         .or_else(|| largest(usable(streams)))
 }
@@ -218,7 +227,7 @@ fn largest<'a>(streams: impl Iterator<Item = &'a Stream>) -> Option<&'a Stream> 
     })
 }
 
-fn ours(streams: &[Stream], role: Role) -> impl Iterator<Item = &Stream> {
+fn ours(streams: &[Stream], role: StreamRole) -> impl Iterator<Item = &Stream> {
     usable(streams).filter(move |stream| stream.role() == Some(role))
 }
 

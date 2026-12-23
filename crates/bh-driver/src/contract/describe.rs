@@ -6,6 +6,7 @@ use std::time::Duration;
 
 pub use bh_media::Function;
 use bh_media::{Codec, PictureSize};
+pub use bh_model::stream::StreamRole;
 
 use crate::fault::Fault;
 
@@ -66,6 +67,9 @@ pub struct StreamFacts {
     pub rate: Option<f32>,
     /// Pictures from one key frame to the next.
     pub gop: Option<u32>,
+    /// Of a profile we made: which of the two it is. `None`: it is the device's own, and is never
+    /// changed.
+    pub role: Option<StreamRole>,
 }
 
 /// A function the device lacks. `why` is `FunctionMissing`, `FirmwareTooOld`, `DeviceLicence`

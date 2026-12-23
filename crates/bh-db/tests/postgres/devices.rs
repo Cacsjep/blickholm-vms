@@ -11,7 +11,9 @@ use bh_model::name::DisplayName;
 use bh_model::number::{Days, Gigabytes, Pixels};
 use bh_model::rule::{Rule, While};
 use bh_model::storage::{Keep, Storage};
-use bh_model::stream::{Codec, PictureSize, Profile, Stream, StreamKind, StreamOffer, StreamWish};
+use bh_model::stream::{
+    Codec, PictureSize, Profile, Stream, StreamKind, StreamOffer, StreamRole, StreamWish,
+};
 use bh_model::text::{DeviceText, DriverKey, LoginName, StoragePath, Word};
 
 use super::{joining, migrated, plain, with_database};
@@ -197,6 +199,7 @@ async fn what_was_seen_is_written_only_when_it_is_new() {
                 height: Pixels::new(2160).unwrap(),
             }),
             rate: Some(29.97),
+            role: Some(StreamRole::Large),
             ..StreamOffer::default()
         };
         let offers = [(tree.streams[0].id.clone(), tree.streams[0].offer)];

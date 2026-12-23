@@ -2,7 +2,7 @@
 //! one that is in no profile yet: changing any other would change a profile that is not ours.
 
 use crate::{Camera, Encoder, Failure, Options, Profile, VideoSource};
-use bh_driver::{Fault, WantedStream};
+use bh_driver::{Fault, StreamRole, WantedStream};
 use bh_media::{Codec, PictureSize};
 
 use crate::plan::choose::{Part, area, choose, from_small, gop};
@@ -233,6 +233,20 @@ fn own_name(number: u32, part: Part) -> String {
     format!("{OURS}{number} {}", part.name())
 }
 
+/// Which of our two profiles has this name. `None`: neither. The camera keeps nothing else of ours
+/// by which we could know it again.
+pub fn role(name: &str) -> Option<StreamRole> {
+    let (number, part) = name.trim().strip_prefix(OURS)?.split_once(' ')?;
+    number.parse::<u32>().ok()?;
+    if part == Part::Large.name() {
+        Some(StreamRole::Large)
+    } else if part == Part::Small.name() {
+        Some(StreamRole::Small)
+    } else {
+        None
+    }
+}
+
 /// The user may read, but not make a profile. The camera's own ones work all the same.
 pub fn is_refusal(failure: &Failure) -> bool {
     matches!(
@@ -300,5 +314,25 @@ fn existing(plan: &Plan<'_>, before: &[Profile], reason: String, detail: String)
     Own::Existing {
         profile: profile.map(|(profile, _)| profile.clone()),
         why,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_role_is_that_of_the_name_we_gave() {
+        assert_eq!(role(&own_name(1, Part::Large)), Some(StreamRole::Large));
+        assert_eq!(role(&own_name(12, Part::Small)), Some(StreamRole::Small));
+        for name in [
+            "Blickholm 1 metadata",
+            "Blickholm large",
+            "Blickholm yard large",
+            "Main large",
+            "",
+        ] {
+            assert_eq!(role(name), None, "{name}");
+        }
     }
 }

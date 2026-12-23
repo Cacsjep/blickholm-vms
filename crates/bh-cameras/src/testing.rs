@@ -20,7 +20,7 @@ use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::StreamId;
 use bh_model::name::DisplayName;
-use bh_model::stream::{StreamKind, StreamOffer};
+use bh_model::stream::{StreamKind, StreamOffer, StreamRole};
 use bh_model::text::DriverKey;
 use bh_upward::World;
 use bh_upward::testing::{LARGE, PASSWORD};
@@ -170,6 +170,7 @@ impl Device for Fake {
             size: None,
             rate: None,
             gop: None,
+            role: None,
         };
         let mut streams = vec![stream("large"), stream("small")];
         let h265 = SettingValue::Text("H.265".to_owned());
@@ -178,8 +179,15 @@ impl Device for Fake {
             streams[0].codec = Some(Codec::H265);
         }
         if self.asked.load(Ordering::Relaxed) > 0 && !self.is_full {
-            streams.push(stream("Blickholm 1 large"));
-            streams.push(stream("Blickholm 1 small"));
+            for (key, role) in [
+                ("Blickholm 1 large", StreamRole::Large),
+                ("Blickholm 1 small", StreamRole::Small),
+            ] {
+                streams.push(StreamFacts {
+                    role: Some(role),
+                    ..stream(key)
+                });
+            }
         }
         let sensor = Sensor {
             key: "cam".to_owned(),

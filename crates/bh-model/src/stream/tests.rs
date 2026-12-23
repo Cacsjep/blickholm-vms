@@ -112,6 +112,17 @@ fn both_of_ours_serve_whatever_their_sizes() {
 }
 
 #[test]
+fn ours_serve_their_role_whatever_they_are_called() {
+    let [one, two] = theirs();
+    let mut large = ours(3, "Gate", Codec::H265, (1280, 720));
+    large.offer.role = Some(StreamRole::Large);
+    // The role counts more than what the name says.
+    let mut small = ours(4, "Yard large", Codec::H264, (320, 180));
+    small.offer.role = Some(StreamRole::Small);
+    assert_served(&[one, two, small, large], "Gate", "Yard large");
+}
+
+#[test]
 fn only_our_large_one_leaves_the_small_uses_to_the_camera() {
     let [one, two] = theirs();
     let large = ours(3, LARGE, Codec::H265, (1280, 720));
@@ -141,6 +152,7 @@ fn a_profile_of_the_camera_named_like_ours_is_not_ours() {
     let [one, two] = theirs();
     let mut named = ours(3, LARGE, Codec::H264, (1280, 720));
     named.profile = Profile::Camera;
+    named.offer.role = Some(StreamRole::Large);
     assert_served(&[one, two, named], "Stream 1", "Stream 2");
 }
 
@@ -227,6 +239,7 @@ fn the_kind_and_the_offer_of_sound_go_through_json() {
     // One that was stored before there were kinds, and nothing new in what it offers.
     let video = serde_json::to_string(&stream(1, None)).unwrap();
     assert!(!video.contains("sample_rate"), "{video}");
+    assert!(!video.contains("role"), "{video}");
     let before = video.replace(r#""kind":"video","#, "");
     assert_ne!(before, video);
     let read = serde_json::from_str::<Stream>(&before).unwrap();
@@ -249,8 +262,10 @@ fn a_stream_goes_through_json() {
     let mut sent = stream(1, Some((1920, 1080)));
     sent.wish.codec = Some(Codec::H265);
     sent.wish.rate = Some(29.97);
+    sent.offer.role = Some(StreamRole::Small);
     let json = serde_json::to_string(&sent).unwrap();
     assert!(json.contains(r#""codec":"h265""#), "{json}");
+    assert!(json.contains(r#""role":"small""#), "{json}");
     assert_eq!(serde_json::from_str::<Stream>(&json).unwrap(), sent);
     let broken = json.replace("1920", "0");
     assert!(serde_json::from_str::<Stream>(&broken).is_err());

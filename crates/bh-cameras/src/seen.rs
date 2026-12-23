@@ -12,8 +12,6 @@ use bh_model::stream::{self, PictureSize, Profile, StreamKind, StreamOffer};
 use bh_model::text::{DeviceText, DriverKey};
 use bh_upward::{Seen, SeenSensor, SeenStream};
 
-/// What the ONVIF driver begins the names of its own stream profiles with.
-const OURS: &str = "Blickholm ";
 const NAME: usize = 64;
 /// Of one kind for each sensor. Only the first is recorded, a device has an upper end for all its
 /// streams, and microphones that name no sensor count for each of them.
@@ -123,10 +121,9 @@ fn parts(parts: &[Part], kind: StreamKind, sensor: &str) -> impl Iterator<Item =
 
 fn seen_stream(facts: StreamFacts) -> Option<SeenStream> {
     let key = DriverKey::parse(&facts.key).ok()?;
-    let profile = if facts.name.starts_with(OURS) {
-        Profile::Ours
-    } else {
-        Profile::Camera
+    let profile = match facts.role {
+        Some(_) => Profile::Ours,
+        None => Profile::Camera,
     };
     Some(SeenStream {
         name: name(&facts.name).or_else(|| name(&facts.key))?,
@@ -144,6 +141,7 @@ fn seen_stream(facts: StreamFacts) -> Option<SeenStream> {
             }),
             rate: facts.rate.filter(|rate| rate.is_finite()),
             gop: facts.gop,
+            role: facts.role,
             ..StreamOffer::default()
         },
     })
@@ -172,10 +170,11 @@ fn codec(codec: Codec) -> Option<stream::Codec> {
 #[cfg(test)]
 mod tests {
     use bh_model::fingerprint::Fingerprint;
+    use bh_model::stream::StreamRole;
 
     use super::*;
 
-    fn stream(key: &str, name: &str) -> StreamFacts {
+    fn stream(key: &str, name: &str, role: Option<StreamRole>) -> StreamFacts {
         StreamFacts {
             key: key.into(),
             name: name.into(),
@@ -183,6 +182,7 @@ mod tests {
             size: bh_media::PictureSize::new(640, 360).ok(),
             rate: Some(25.0),
             gop: None,
+            role,
         }
     }
 
@@ -192,17 +192,22 @@ mod tests {
             key: key.into(),
             name: name.into(),
             streams: vec![
-                stream("p1", "Blickholm 1 small"),
-                stream("p2", "\n"),
-                stream("", "x"),
+                stream("p1", "Gate", Some(StreamRole::Small)),
+                stream("p2", "\n", None),
+                stream("", "x", None),
+                stream("p3", "Blickholm 1 large", None),
             ],
             ptz: false,
         };
         let one = seen_sensor(NonZeroU16::MIN, sensor("a", "Left"), false).unwrap();
         assert_eq!(one.name.unwrap().as_str(), "Left");
         // The third has no key, so nothing can be asked of it.
-        assert_eq!(one.streams.len(), 2);
+        assert_eq!(one.streams.len(), 3);
+        // The driver says what is ours, not the name.
         assert_eq!(one.streams[0].profile, Profile::Ours);
+        assert_eq!(one.streams[0].offer.role, Some(StreamRole::Small));
+        assert_eq!(one.streams[2].profile, Profile::Camera);
+        assert_eq!(one.streams[2].offer.role, None);
         assert_eq!(one.streams[0].offer.size.unwrap().width.get(), 640);
         assert_eq!(one.streams[1].name.as_str(), "p2");
         for (key, name, is_single) in [("a", "Left", true), ("a", "a", false)] {

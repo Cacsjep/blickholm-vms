@@ -30,6 +30,8 @@ async fn a_camera_from_connecting_to_its_frames() {
     // Ours comes first.
     let keys: Vec<&str> = sensor.streams.iter().map(|one| one.key.as_str()).collect();
     assert_eq!(keys, ["p2", "p1"]);
+    let roles: Vec<_> = sensor.streams.iter().map(|one| one.role).collect();
+    assert_eq!(roles, [Some(bh_driver::StreamRole::Small), None]);
     let large = &sensor.streams[1];
     assert_eq!((large.codec, large.gop), (Some(Codec::H264), Some(25)));
     assert_eq!(large.size.unwrap().to_string(), "1920 x 1080");

@@ -9,8 +9,7 @@ use bh_onvif::{Camera, Failure, Profile, Service, USER};
 
 use crate::device::{Layout, OnvifDevice};
 use crate::errors::{error, optional};
-use crate::own::OURS;
-use crate::{keys, metadata, parts, ptz, relays, sound};
+use crate::{keys, metadata, own, parts, ptz, relays, sound};
 
 pub(crate) async fn describe(
     device: &OnvifDevice,
@@ -118,8 +117,7 @@ async fn mac(camera: &Camera) -> Result<Option<String>, Failure> {
 }
 
 /// One for each sensor, with its streams: ours first, so that of two equal ones the model's
-/// automatic choice takes the one with a key frame each second. The names of ours end in
-/// `large` and `small`.
+/// automatic choice takes the one with a key frame each second.
 pub(crate) fn sensors(layout: &Layout) -> Vec<Sensor> {
     let usable = |sensor: &&str| keys::is_usable(&keys::key(keys::SENSOR, sensor));
     let tokens = layout.sensors().into_iter().filter(usable);
@@ -155,7 +153,7 @@ pub(crate) fn sensors(layout: &Layout) -> Vec<Sensor> {
 fn streams(layout: &Layout, belongs: impl Fn(&Profile) -> bool) -> Vec<StreamFacts> {
     let all = layout.profiles.iter().filter(|profile| belongs(profile));
     let mut streams: Vec<StreamFacts> = all.filter_map(facts).collect();
-    streams.sort_by_key(|stream| !stream.name.starts_with(OURS));
+    streams.sort_by_key(|stream| stream.role.is_none());
     streams
 }
 
@@ -182,6 +180,7 @@ fn facts(profile: &Profile) -> Option<StreamFacts> {
         } else {
             encoder.gop
         },
+        role: own::role(&profile.name),
     })
 }
 

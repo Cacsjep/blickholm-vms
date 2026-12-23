@@ -62,7 +62,7 @@ installation
 | **Device** | name, driver and its settings, IPv4 address, port, login name, password, on or off; read from it (`seen`): maker, model, firmware, serial number, hardware address, certificate, how it was signed in to, what is unprotected (N28) | home server | home server, login, on or off, driver settings |
 | **Sensor** | name, number on the device, the driver's key for it, on or off; storage or automatic; its uses. Left out: description, may it be moved (PTZ), "also record the small stream" | device | on or off, storage |
 | **Part**, left out | kind (input, output, microphone, speaker, metadata), number, name, on or off, the sensor it goes with, normal state of an input, pulse of an output | device | on or off, normal state, pulse |
-| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance; our own profile or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
+| **Stream** | the driver's key for it, name, wanted codec, size, frames per second, bit rate, key frame distance; our own profile (large or small) or one of the camera's; always keep running or only when needed; what the device offers | sensor | all wanted values |
 | **Stream use** | use (live, live small, analysis), stream or automatic | sensor | yes |
 
 **A stream has a kind**, **built**: `video`, `sound` or `metadata`, each with its own id, key, offer and transport. Sound offers codec (`g711u`, `g711a`, `aac`, `opus`), sample rate and channels; metadata offers `onvif_metadata`.

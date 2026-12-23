@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use bh_driver::{
     At, Call, Connected, Device, DeviceEvent, Driver, DriverError, EventSink, Found, Known, Login,
-    Report, Search, Session, Sink, Step, StepState, Take, Target, Transport, WantedProfiles,
-    WantedStream,
+    Report, Search, Session, Sink, Step, StepState, StreamRole, Take, Target, Transport,
+    WantedProfiles, WantedStream,
 };
 use bh_driver_onvif::OnvifDriver;
 use bh_media::Frame;
@@ -264,8 +264,8 @@ async fn encrypted_video() {
     let description = device.describe(call(&at)).await.unwrap();
     let streams = description.sensors.iter().flat_map(|one| &one.streams);
     let streams: Vec<_> = streams.collect();
-    let is_ours = |name: &str| name.starts_with("Blickholm ") && name.ends_with(" large");
-    let ours = streams.iter().find(|stream| is_ours(&stream.name));
+    let is_large = |role| role == Some(StreamRole::Large);
+    let ours = streams.iter().find(|stream| is_large(stream.role));
     let stream = ours.or(streams.first()).expect("the camera has no stream");
     let transports = [Transport::Tls, Transport::Https];
     for _ in 0..2 {
