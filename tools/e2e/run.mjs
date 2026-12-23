@@ -175,6 +175,7 @@ function kept(run) {
   console.log(`Kept because of --keep:\n    folder ${folder}`);
   if (container) console.log(`    container ${container}`);
   for (const { name, child } of processes) console.log(`    process ${child.pid}: ${name}`);
+  if (system?.ports.management) console.log(`    channel ${system.channel}: bh-ctl and bh-tray of a debug build find it with BH_DEBUG_CHANNEL=${system.channel}`);
   if (system?.ports.management) console.log(`    page https://127.0.0.1:${system.ports.management}/ (the password was never shown and is gone)`);
   console.log(`To end all of it${process.platform === 'win32' ? ' (PowerShell)' : ''}:\n    ${endLine(processes.map(({ child }) => child.pid), container, folder)}`);
 }

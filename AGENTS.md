@@ -165,7 +165,7 @@ cargo xtask check                               # budgets of 2.1, layers of 3, t
 cargo xtask map                                 # every crate and what it is for
 cargo xtask timing [--write]                    # the two time limits of 2.1, for every crate; --write: docs\agents\timing.md
 cargo xtask test-db                             # the tests that need Postgres; BH_TEST_DB=postgres://user:password@host:port/database, the user may create databases
-node tools/e2e/run.mjs [--shots <folder>]       # the page against real services: Node 22, Docker, Chrome, debug builds, no installed service running
+node tools/e2e/run.mjs [--shots <folder>]       # the page against real services: Node 22, Docker, Chrome, debug builds; another system may run (`BH_DEBUG_CHANNEL`)
 
 cargo fmt --all --check                         # once, at the end
 cargo clippy --workspace --all-targets --locked -- -D warnings

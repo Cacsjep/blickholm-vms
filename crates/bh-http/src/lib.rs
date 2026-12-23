@@ -12,6 +12,9 @@
 //!
 //! In a debug build only, `BH_TEST_LOCAL_ADMIN=1` at the start of [`serve_local`] makes every local
 //! caller an administrator, for automatic tests; a release build has no such code.
+//! The same holds for `BH_DEBUG_CHANNEL=<suffix>`: it becomes part of the name of the local channel
+//! ([`LocalName::for_service`]), so that a second system can run on the same computer. Services,
+//! `bh-ctl` and `bh-tray` find each other when they have the same value.
 
 mod access;
 mod adapter;

@@ -1,5 +1,6 @@
 // The real services on this computer: a throwaway Postgres in Docker, the management server, the
 // recording server, and bh-ctl to talk to them.
+import { randomBytes } from 'node:crypto';
 import { constants, existsSync } from 'node:fs';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -30,6 +31,8 @@ export class System {
   ports = {};
   /** The name of the Postgres container: that of the run's folder is in it, so that each run has its own. */
   container;
+  /** The suffix in the names of the local channels: that of this run, so that it never meets another system. */
+  channel = `e2e-${randomBytes(4).toString('hex')}`;
   #folder;
   #target;
   #data;
@@ -60,11 +63,12 @@ export class System {
         throw new Failure(`the folder ${SOCKETS} to be there and writable`, 'it is not', `Make it: sudo install -d -o "$USER" ${SOCKETS}`);
       });
     }
-    // The name of the local channel is fixed, so bh-ctl would change the settings of that service.
+    // Nobody can be on the channel of this run. A build that does not know BH_DEBUG_CHANNEL would ask, and then
+    // change, another system of this computer.
     for (const service of ['management', 'recording']) {
       const { code, stderr } = await this.#ctl(service, 'status');
       if (code === null) throw new Failure('bh-ctl to run', stderr);
-      if (code !== NO_ANSWER) throw new Failure(`no ${service} server to run on this computer`, 'one answers', 'Stop it for the time of the test. One that an earlier run with --keep left is ended with the line that run printed.');
+      if (code !== NO_ANSWER) throw new Failure(`no ${service} server on the channel ${this.channel}`, `bh-ctl ended with exit code ${code}: ${stderr || 'one answers'}`, 'The build may be older than BH_DEBUG_CHANNEL: build it again as README.md says.');
     }
     const docker = await exec('docker', ['version', '--format', '{{.Server.Version}}']);
     if (docker.code !== 0) {
@@ -98,7 +102,7 @@ export class System {
     const folder = path.join(this.#data, service);
     await mkdir(folder, { recursive: true });
     await writeFile(path.join(folder, 'settings.json'), JSON.stringify({ port }));
-    const env = { ...process.env, BH_DATA_DIR: this.#data, BH_WEB_DIR: this.#web, BH_TEST_LOCAL_ADMIN: '1' };
+    const env = { ...this.#env(), BH_DATA_DIR: this.#data, BH_WEB_DIR: this.#web, BH_TEST_LOCAL_ADMIN: '1' };
     const running = start(`the ${service} server`, this.#program(`bh-${service}`), [], { env, detached: this.#keep, log: path.join(this.#data, `${service}.out`) });
     this.running.push(running);
     this.#defer(running.name, () => stop(running));
@@ -184,7 +188,11 @@ export class System {
   }
 
   #ctl(service, ...words) {
-    return exec(this.#program('bh-ctl'), [service, ...words, '--json'], { limit: 60_000 });
+    return exec(this.#program('bh-ctl'), [service, ...words, '--json'], { limit: 60_000, env: this.#env() });
+  }
+
+  #env() {
+    return { ...process.env, BH_DEBUG_CHANNEL: this.channel };
   }
 
   #program(name) {

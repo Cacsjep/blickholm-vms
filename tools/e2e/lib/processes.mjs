@@ -10,10 +10,10 @@ const isWindows = process.platform === 'win32';
  * Runs a program to its end and never throws: `{ code, missing, stdout, stderr }`. `code` is null
  * when the program could not run or was cut off. `cleaning`: it also runs after Ctrl+C.
  */
-export function exec(program, args, { limit = 30_000, cleaning = false } = {}) {
+export function exec(program, args, { limit = 30_000, env = process.env, cleaning = false } = {}) {
   const signal = cleaning ? undefined : stopping.signal;
   return new Promise((resolve) => {
-    execFile(program, args, { timeout: limit, signal, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (problem, stdout, stderr) => {
+    execFile(program, args, { timeout: limit, env, signal, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (problem, stdout, stderr) => {
       let code = 0;
       if (problem) code = typeof problem.code === 'number' ? problem.code : null;
       const why = problem?.killed ? `it did not end within ${limit / 1000} s` : problem?.message;

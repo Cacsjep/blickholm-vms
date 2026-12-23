@@ -9,8 +9,8 @@ It has no npm package and no build step. The steps in the page are in `lib/story
 - Node.js 22 or newer.
 - Docker, running. Postgres runs in it as the container `bh-e2e-pg-<letters>`, with the letters of the run's temporary folder `bh-e2e-<letters>`, reachable from this computer only.
 - Chrome, Chromium or Edge, else the `chrome-headless-shell` of Puppeteer or Playwright. `BH_E2E_CHROME` names another one. With the normal Chrome, under an account that has certificates of its own, the test is also the proof that a browser is not asked for a certificate: Chrome would wait for a choice and the first step would fail. The browser has to decode H.264, which some builds of Chromium cannot.
-- The debug builds: `cargo build --locked -p bh-management -p bh-recording -p bh-ctl -p bh-sim-device`. A release build does not work, because `BH_TEST_LOCAL_ADMIN` exists in debug builds only.
-- No other management or recording server running on this computer: the name of the local channel is fixed. The test looks first and stops before it changes anything, so a system left by `--keep` has to be ended before the next run. The network ports are free ones, chosen for each run.
+- The debug builds: `cargo build --locked -p bh-management -p bh-recording -p bh-ctl -p bh-sim-device`. A release build does not work, because `BH_TEST_LOCAL_ADMIN` and `BH_DEBUG_CHANNEL` exist in debug builds only.
+- Another system may run on the same computer, installed or left by `--keep`. Each run has free network ports, a data folder, a container and a local channel of its own: `BH_DEBUG_CHANNEL` puts a random suffix into the channel's name for everything the run starts. The test looks first and stops when a service answers there all the same, which means that the build is too old to know the variable.
 - On Linux the folder `/run/blickholm-vms`, writable: `sudo install -d -o "$USER" /run/blickholm-vms`.
 
 ## How to run it
@@ -21,7 +21,7 @@ node tools/e2e/run.mjs [--keep] [--shots <folder>] [--target <build folder>]
 
 - `--shots`: where all pictures go, also that of a failure. Choose a folder outside the repository.
 - `--target`: the build folder; without it `CARGO_TARGET_DIR`, else `target`.
-- `--keep`: leaves everything running, the simulated camera too, and prints one line that ends all of it. The process named for the camera holds its input open: the camera ends with it.
+- `--keep`: leaves everything running, the simulated camera too, and prints what runs, its `BH_DEBUG_CHANNEL` (set it to reach the services with `bh-ctl`), and one line that ends all of it. The process named for the camera holds its input open: the camera ends with it. On Windows cargo cannot replace programs that run: to go on building meanwhile, copy the four programs to `<folder>\debug\` and keep a run made with `--target <folder>`.
 
 Exit code 0: passed. 1: failed, or something could not be cleaned up. 64: wrong usage.
 
