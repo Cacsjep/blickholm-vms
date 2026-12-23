@@ -763,8 +763,6 @@
   "does.other_storage": "The rule names the storage “{wanted}”, which this recording server does not have, so it records on “{storage}”. Give one of its storages that name, or choose another one in the rule.",
   "motion.now": "Activity now",
   "motion.unknown": "None",
-  "motion.show": "Show motion in the picture",
-  "motion.show.about": "Marks where the live picture differs from the one before, and follows the sensitivity at once. Your browser compares the pictures. The recording server decides differently today, from how much the picture data grows, so there can be marks without motion and motion without marks.",
   "stream.uses": "Used for",
   "stream.offer": "The camera sends",
   "stream.offer.unknown": "Not known",

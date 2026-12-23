@@ -763,8 +763,6 @@
   "does.other_storage": "Die Regel nennt den Speicher „{wanted}“, den dieser Aufzeichnungsserver nicht hat, darum wird auf „{storage}“ aufgezeichnet. Geben Sie einem seiner Speicher diesen Namen, oder wählen Sie in der Regel einen anderen.",
   "motion.now": "Aktivität jetzt",
   "motion.unknown": "Keine",
-  "motion.show": "Bewegung im Bild zeigen",
-  "motion.show.about": "Markiert, wo sich das Livebild vom vorigen unterscheidet, und folgt der Empfindlichkeit sofort. Ihr Browser vergleicht die Bilder. Der Aufzeichnungsserver entscheidet heute anders, nämlich danach, wie stark die Bilddaten anwachsen. Deshalb kann es Markierungen ohne Bewegung geben und Bewegung ohne Markierungen.",
   "stream.uses": "Verwendet für",
   "stream.offer": "Die Kamera sendet",
   "stream.offer.unknown": "Nicht bekannt",

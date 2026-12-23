@@ -1,5 +1,5 @@
 // How sensitive a camera is to motion, with what moves right now beside it: motion begins where the bar reaches the line.
-// A switch shows in the live picture where it changes, as the browser sees it (viewing/changes.js).
+// The marks in the live picture (viewing/changes.js) follow the slider.
 import { fill, h, setText } from '../../../js/dom.js';
 import { errorText, number, t } from '../../../js/lang.js';
 import { banner } from '../../../js/ui.js';
@@ -18,7 +18,6 @@ export function cameraMotion(app, camera, changed) {
   let stored = null;
   /** The `Changes` of the live picture, once there is one. */
   let changes = null;
-  const shown = h('ak-switch', { label: t('motion.show') });
   const slider = h('ak-slider', { label: t('action.motion.set.sensitivity.label'), min: LEAST, max: MOST });
   const bar = h('span', { class: 'moves-bar' });
   const line = h('span', { class: 'moves-line' });
@@ -29,11 +28,6 @@ export function cameraMotion(app, camera, changed) {
     scale.style.setProperty('--line', `${lineOf(sensitivity)}%`);
     if (changes) changes.sensitivity = sensitivity;
   };
-
-  shown.addEventListener('change', (e) => {
-    e.stopPropagation();
-    changes?.set(e.detail);
-  });
 
   slider.addEventListener('input', () => {
     isHeld = true;
@@ -69,13 +63,12 @@ export function cameraMotion(app, camera, changed) {
   return {
     el: h('div', {}, h('div', { class: 'group' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('action.motion.set.sensitivity.label')), slider),
-      h('div', { class: 'row moving' }, h('span', { class: 'grow' }, t('motion.now')), scale, figure),
-      h('div', { class: 'row' }, h('span', { class: 'grow' }, h('span', { class: 'title' }, t('motion.show')), h('span', { class: 'sub' }, t('motion.show.about'))), shown)), said),
+      h('div', { class: 'row moving' }, h('span', { class: 'grow' }, t('motion.now')), scale, figure)), said),
     moved,
     /** Before `update`, which hands over the sensitivity. */
     paintOn(next) {
       changes = next;
-      changes.set(shown.checked);
+      changes.set(true);
       if (stored !== null) draw(Number(slider.value));
     },
     update(sensitivity) {
