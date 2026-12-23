@@ -76,10 +76,12 @@ async fn ask(address: Ipv4Addr) -> Option<Found> {
         address: target.host,
         // The usual ones, so that adding it takes HTTPS where the camera has it.
         port: None,
+        services: Vec::new(),
         name: None,
         model: information.model,
         serial: information.serial,
         mac: None,
+        about: Vec::new(),
         how: HowFound::Range,
     })
 }

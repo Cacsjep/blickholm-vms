@@ -10,6 +10,9 @@ use crate::write::element;
 
 const PTZ: &str = "http://www.onvif.org/ver20/ptz/wsdl";
 const IMAGING: &str = "http://www.onvif.org/ver20/imaging/wsdl";
+/// Of the profiles and of the rest in the scopes.
+const MAX_SCOPES: usize = 32;
+const MAX_SCOPE: usize = 256;
 
 /// Every device has its first service here.
 pub const DEVICE_PATH: &str = "/onvif/device_service";
@@ -31,6 +34,8 @@ pub struct Scopes {
     pub hardware: Option<String>,
     /// The ONVIF profiles it claims, such as `T` or `Streaming`.
     pub profiles: Vec<String>,
+    /// The rest as text, such as `location/city/Example`.
+    pub others: Vec<String>,
 }
 
 /// Where the services we use are, as the device names them.
@@ -206,16 +211,32 @@ impl Scopes {
 
     fn add(&mut self, item: &str) {
         let path = item.strip_prefix("onvif://www.onvif.org/");
-        let Some((kind, named)) = path.and_then(|path| path.split_once('/')) else {
-            return;
+        let (kind, named) = path
+            .and_then(|path| path.split_once('/'))
+            .unwrap_or_default();
+        let (list, text) = match kind.to_ascii_lowercase().as_str() {
+            "name" => return self.name = plain(named),
+            "hardware" => return self.hardware = plain(named),
+            "profile" => (&mut self.profiles, plain(named)),
+            _ => (&mut self.others, plain(path.unwrap_or(item))),
         };
-        match kind.to_ascii_lowercase().as_str() {
-            "name" => self.name = Some(decoded(named)),
-            "hardware" => self.hardware = Some(decoded(named)),
-            "profile" => self.profiles.push(decoded(named)),
-            _ => {}
+        if list.len() < MAX_SCOPES {
+            list.extend(text);
         }
     }
+}
+
+/// One line for a person, cut. `None` when nothing is left.
+fn plain(text: &str) -> Option<String> {
+    let mut line = String::new();
+    for c in decoded(text).chars().filter(|c| !c.is_control()) {
+        if line.len() + c.len_utf8() > MAX_SCOPE {
+            break;
+        }
+        line.push(c);
+    }
+    let line = line.trim();
+    (!line.is_empty()).then(|| line.to_owned())
 }
 
 /// `%20` and the like. What is no such code stays as it is.

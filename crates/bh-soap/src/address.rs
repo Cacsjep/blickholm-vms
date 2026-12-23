@@ -136,6 +136,18 @@ pub fn tunnelled(address: &str, host: &str) -> Option<String> {
     Some(format!("rtsp://{}{}", bracketed(host), full_path(url.path)))
 }
 
+/// Whether it is a whole address of HTTP or HTTPS, without a login in it.
+pub fn is_web(address: &str) -> bool {
+    let Some(url) = read(address) else {
+        return false;
+    };
+    let host = address
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .unwrap_or_default();
+    matches!(url.scheme.as_str(), "http" | "https") && !host.is_empty() && !host.contains('@')
+}
+
 /// An IPv6 address stands in brackets where a port may follow.
 pub fn bracketed(host: &str) -> String {
     if host.contains(':') && !host.starts_with('[') {

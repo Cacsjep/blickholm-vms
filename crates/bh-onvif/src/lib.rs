@@ -7,6 +7,7 @@
 //! finds out whether the camera speaks Media2 or only the older Media. [`Camera::subscribe`] gives
 //! a [`Subscription`] whose [`Subscription::next`] waits for events. [`Camera::call`] carries any
 //! other question, for services that have no reader. [`plan`] makes and sets our own profiles.
+//! [`search()`] finds cameras in a network.
 
 mod call;
 mod camera;
@@ -16,6 +17,7 @@ mod fault;
 mod http;
 mod judge;
 pub mod plan;
+mod search;
 mod sign;
 mod stream;
 mod subscription;
@@ -24,7 +26,9 @@ mod tests;
 mod token;
 mod topics;
 
-use bh_soap::{address, clean, device, element, media1, media2, profile, read, soap, time, write};
+use bh_soap::{
+    address, clean, device, discovery, element, media1, media2, profile, read, soap, time, write,
+};
 
 pub use bh_soap::device::{Information, Scopes};
 pub use bh_soap::element::Element;
@@ -33,5 +37,6 @@ pub use bh_soap::soap::{OPERATOR, Service, USER};
 pub use bh_soap::write::{element, escape};
 pub use camera::{Camera, Target};
 pub use fault::Failure;
+pub use search::{FoundCamera, search};
 pub use subscription::Subscription;
 pub use topics::{CameraEvent, EventSource};

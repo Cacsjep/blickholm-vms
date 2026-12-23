@@ -25,6 +25,7 @@ pub trait Driver: Send + Sync {
     fn about(&self) -> About;
 
     /// Hands over each device as soon as it is found, until the time limit of the call.
+    /// A driver without `Function::Discovery` cannot search and answers `Fault::DiscoverBlocked`.
     fn discover<'a>(
         &'a self,
         call: Call<'a>,

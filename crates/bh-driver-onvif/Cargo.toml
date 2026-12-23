@@ -20,13 +20,13 @@ bh-media = { workspace = true }
 bh-model = { workspace = true }
 bh-onvif = { workspace = true }
 bh-rtsp = { workspace = true }
-# net: the datagrams of the search; time: the limits; rt: many addresses at once, and switching
-# an output off after its call was dropped; macros: `select!`.
-tokio = { workspace = true, features = ["net", "rt", "time", "macros"] }
+# time: the limits; rt: many addresses at once, and switching an output off after its call was
+# dropped; macros: `select!`.
+tokio = { workspace = true, features = ["rt", "time", "macros"] }
 
 [dev-dependencies]
 # The video of the invented camera.
 bh-fake-camera = { workspace = true }
 # Its ONVIF side, with and without HTTPS.
 bh-tls = { workspace = true }
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["net", "io-util"] }

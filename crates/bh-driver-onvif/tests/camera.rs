@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bh_driver::{
-    At, Call, Connected, Device, DeviceEvent, Driver, DriverError, EventSink, Known, Login, Report,
-    Session, Sink, Step, StepState, Take, Target, Transport, WantedProfiles, WantedStream,
+    At, Call, Connected, Device, DeviceEvent, Driver, DriverError, EventSink, Found, Known, Login,
+    Report, Search, Session, Sink, Step, StepState, Take, Target, Transport, WantedProfiles,
+    WantedStream,
 };
 use bh_driver_onvif::OnvifDriver;
 use bh_media::Frame;
@@ -89,6 +90,26 @@ fn camera() -> Option<(At, Target)> {
         log: "this output".to_owned(),
     };
     Some((at, Target { port, login }))
+}
+
+/// Finds it only when it is in the network the system chooses for a group.
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn the_search_finds_it() {
+    let Some((at, _)) = camera() else { return };
+    let found = Mutex::new(Vec::new());
+    let mut call = call(&at);
+    call.limit = Duration::from_secs(5);
+    let own = [0, 0, 0, 0].into();
+    let hear = |one: Found| {
+        println!("{one:?}");
+        if let Ok(mut found) = found.lock() {
+            found.push(one.address);
+        }
+    };
+    let searched = OnvifDriver.discover(call, Search::Network { own }, &hear);
+    searched.await.unwrap();
+    assert!(found.lock().unwrap().contains(&at.address));
 }
 
 /// The same camera, asked without the driver.
