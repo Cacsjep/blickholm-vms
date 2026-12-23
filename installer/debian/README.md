@@ -3,11 +3,11 @@
 | Package | What it is |
 | --- | --- |
 | `blickholm-vms-management` | the management server; brings the system's Postgres with it |
-| `blickholm-vms-recording` | the recording server |
-| `blickholm-vms-failover` | the same program in the failover role; not together with `-recording` |
+| `blickholm-vms-recording` | the recording server, with `bh-worker`, which it starts to look for motion |
+| `blickholm-vms-failover` | the same programs in the failover role; not together with `-recording` |
 | `blickholm-vms-common` | tray app, `bh-ctl`, `bh-setup`, the page, the icon; needed by each of the others |
 
-`-recording` and `-failover` both carry the program and the unit. They conflict, so dpkg never has both, there is no file conflict, no fifth package to hand to apt, and a management server does not carry the recording program.
+`-recording` and `-failover` both carry the programs and the unit. They conflict, so dpkg never has both, there is no file conflict, no fifth package to hand to apt, and a management server does not carry the recording program.
 
 For Ubuntu 22.04 and 24.04, Debian 12 and 13. The tray app needs WebKitGTK 4.1, whose oldest releases are Ubuntu 22.04 and Debian 12.
 
@@ -30,7 +30,8 @@ sudo apt install ./blickholm-vms-common_<v>_amd64.deb ./blickholm-vms-management
 
 Nothing is asked. Settings, database and certificate are made and the service starts; then open `https://127.0.0.1:7443/` (from another computer: this computer's IPv4 address) and create the administrator. An update is the same command with the new files: it keeps settings, certificate and database.
 
-- **Server without a desktop:** add `--no-install-recommends`. apt installs recommended packages everywhere by default, here GTK and WebKitGTK for the tray app, and a package cannot tell whether there is a desktop.
+- **Server without a desktop:** add `--no-install-recommends`. apt installs recommended packages everywhere by default, here GTK and WebKitGTK for the tray app, and a package cannot tell whether there is a desktop. On a recording or failover server this leaves out FFmpeg too, so name it as well (next point).
+- **Motion detection** needs FFmpeg 6 or 7, which is recommended by the recording and the failover package: `libavcodec60 libavutil58 libswscale7` on Ubuntu 24.04, `libavcodec61 libavutil59 libswscale8` on Debian 13. Ubuntu 22.04 and Debian 12 have only older ones: the server records there too, but guesses motion from the size of the video.
 - **Who may administer:** root and the group `blickholm`. `sudo usermod -aG blickholm <user>`, then sign out and in again. The group may also read the log.
 - **Tray app:** starts at sign-in and is in the applications menu; opening it there while it runs shows its window. GNOME on Debian shows tray icons only with the extension `gnome-shell-extension-appindicator`. To switch the start off for everybody, replace the link in `/etc/xdg/autostart/` by a file with the same name that holds `[Desktop Entry]` and `Hidden=true`; an update leaves it alone.
 - **A new certificate:** the service reads the file as the user `blickholm-vms`, which may not look into most home folders. Copy it to `/tmp`, let only the group read it (`chgrp blickholm <file>`, `chmod 640 <file>`), and delete it afterwards.

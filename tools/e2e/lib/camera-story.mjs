@@ -6,6 +6,8 @@ import { until } from './wait.mjs';
 const RULE = 'Motion everywhere';
 const PATH = '/live';
 const HOUR = 3_600_000;
+/** Motion has to be found in the pictures, by bh-worker with FFmpeg, not guessed from the sizes of the frames. */
+const needsPictures = process.env.BH_E2E_PICTURES === '1';
 
 /** `t` and `button` are those of the story this one goes on from. */
 export function cameraStory({ page, system, t, button }) {
@@ -108,7 +110,11 @@ export function cameraStory({ page, system, t, button }) {
     // Pictures carry no mark for motion, so the recording server is asked.
     { name: 'see motion', work: () => until('motion in stream.state', 30_000, async () => {
       const state = await ask('stream.state');
-      if (!state.motion?.on) throw new Error(`stream.state: ${JSON.stringify(state)}`);
+      const { detected_by: by, detected_why: why } = state.motion ?? {};
+      const decided = `decided by: ${by ?? 'not said'}${why ? ` (${why.code}: ${why.error})` : ''}`;
+      if (needsPictures && by !== 'pictures') throw new Error(`${decided}, and BH_E2E_PICTURES=1 wants pictures`);
+      if (!state.motion?.on) throw new Error(`${decided}; stream.state: ${JSON.stringify(state)}`);
+      return decided;
     }) },
     { name: 'recorded on motion', work: () => until('a recorded span and a motion mark in archive.timeline', 60_000, async () => {
       const now = Date.now();

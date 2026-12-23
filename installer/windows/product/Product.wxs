@@ -49,6 +49,7 @@
     <Feature Id="Recording" Title="!(loc.RoleRecording)" Level="2" AllowAdvertise="no">
       <Level Value="1" Condition="BH_ROLES ~&gt;&lt; &quot;recording&quot; OR BH_ROLES ~&gt;&lt; &quot;failover&quot;" />
       <ComponentRef Id="RecordingProgram" />
+      <ComponentRef Id="WorkerProgram" />
       <ComponentRef Id="RecordingShortcuts" />
       <ComponentRef Id="RecordingFirewall" />
     </Feature>

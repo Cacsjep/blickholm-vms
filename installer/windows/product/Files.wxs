@@ -27,6 +27,13 @@
     </ComponentGroup>
   </Fragment>
 
+  <!-- The recording server starts it to look for motion, and looks for it in its own folder. -->
+  <Fragment>
+    <Component Id="WorkerProgram" Directory="INSTALLFOLDER">
+      <File Id="WorkerExe" Source="$(Stage)\bin\bh-worker.exe" KeyPath="yes" />
+    </Component>
+  </Fragment>
+
   <!-- Every file of the two folders, each a component of its own. build.ps1 has left out what is not wanted. -->
   <Fragment>
     <ComponentGroup Id="WebFiles" Directory="WebFolder">

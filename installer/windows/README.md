@@ -64,7 +64,7 @@ BlickholmVMS-0.1.0-x64.exe /quiet BH_ROLES=management,recording
 
 | Where | What |
 | --- | --- |
-| `C:\Program Files\Blickholm VMS\` | programs, `web\`, and `postgres\` with a management server |
+| `C:\Program Files\Blickholm VMS\` | programs, `web\`, `postgres\` with a management server, and `bh-worker.exe` (looks for motion) with a recording server |
 | `C:\ProgramData\Blickholm VMS\<service>\` | settings, certificate, log, data |
 | `C:\ProgramData\Blickholm VMS\postgres\` | the database |
 | Services | `BlickholmManagement`, `BlickholmRecording` (LocalSystem), `blickholm-vms-postgres` (NetworkService). Ours start again after a failure and after exit code 75 |

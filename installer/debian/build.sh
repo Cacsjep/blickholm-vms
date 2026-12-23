@@ -9,7 +9,7 @@ umask 022
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH='' cd -- "$here/../.." && pwd)
-programs='bh-management bh-recording bh-tray bh-ctl bh-setup'
+programs='bh-management bh-recording bh-worker bh-tray bh-ctl bh-setup'
 maintainer=${BH_MAINTAINER:-Blickholm <packages@blickholm.example>}
 version='' binaries='' output='' arch=amd64
 
@@ -166,8 +166,13 @@ make_common() {
 # make_service <short name> <service> <role> <title>
 make_service() {
     begin "$@"
-    install -m 0755 "$binaries/bh-$service" "$lib/bh-$service"
-    libc=$(libc_of "bh-$service")
+    # The recording server starts bh-worker from its own folder.
+    set -- "bh-$service"
+    [ "$service" != recording ] || set -- "$@" bh-worker
+    for program in "$@"; do
+        install -m 0755 "$binaries/$program" "$lib/$program"
+    done
+    libc=$(libc_of "$@")
     # /etc/xdg/autostart is empty here: postinst puts a link into it, and dpkg takes the folder away.
     mkdir -p "$tree/usr/lib/systemd/system" "$share/applications" "$tree/etc/xdg/autostart"
     fill "$here/service.unit" "$tree/usr/lib/systemd/system/blickholm-$service.service" 0644

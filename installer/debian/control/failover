@@ -7,6 +7,7 @@ Section: video
 Priority: optional
 Homepage: https://blickholm.com/
 Depends: @LIBC@, libgcc-s1, blickholm-vms-common (= @VERSION@)
+Recommends: libavcodec60 | libavcodec61, libavutil58 | libavutil59, libswscale7 | libswscale8
 Conflicts: blickholm-vms-recording
 Description: Blickholm VMS - recording server in the failover role
  Blickholm VMS is a video management system. The failover server is the

@@ -78,8 +78,9 @@ async function test(run, target) {
   });
   for (const { name, work } of await story({ page: run.page, system, web })) {
     await step(name, async () => {
-      await work();
+      const said = await work();
       await run.page.picture(shot(run, name));
+      return said;
     });
   }
 }
@@ -88,14 +89,15 @@ async function test(run, target) {
 async function step(name, work) {
   goOn();
   const began = Date.now();
-  const line = (how) => console.log(`${how} ${name}  ${((Date.now() - began) / 1000).toFixed(1)} s`);
+  const line = (how, said) => console.log(`${how} ${name}  ${((Date.now() - began) / 1000).toFixed(1)} s${typeof said === 'string' ? `  ${said}` : ''}`);
+  let said;
   try {
-    await work();
+    said = await work();
   } catch (problem) {
     line('BAD');
     throw problem;
   }
-  line('ok ');
+  line('ok ', said);
 }
 
 function shot(run, name) {

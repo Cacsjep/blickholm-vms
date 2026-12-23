@@ -10,7 +10,7 @@ const NAME = 'admin';
 
 const button = (name, within) => ({ css: 'button', name, within });
 
-/** The steps, each `{ name, work }`. A picture is taken after each of them. */
+/** The steps, each `{ name, work }`; a text that `work` gives is shown in the line of the step. A picture is taken after each of them. */
 export async function story({ page, system, web }) {
   const texts = JSON.parse(await readFile(path.join(web, 'lang', 'en.json'), 'utf8'));
   const t = (key) => texts[key] ?? fail(key);

@@ -53,9 +53,9 @@ export class System {
 
   /** Everything that can be known to be missing before something is started. */
   async check() {
-    for (const name of ['bh-management', 'bh-recording', 'bh-ctl', 'bh-sim-device']) {
+    for (const name of ['bh-management', 'bh-recording', 'bh-worker', 'bh-ctl', 'bh-sim-device']) {
       await access(this.#program(name)).catch(() => {
-        throw new Failure(`the debug build ${this.#program(name)}`, 'no such file', 'Build it: cargo build --locked -p bh-management -p bh-recording -p bh-ctl -p bh-sim-device. Another build folder is given with --target or CARGO_TARGET_DIR.');
+        throw new Failure(`the debug build ${this.#program(name)}`, 'no such file', 'Build it: cargo build --locked -p bh-management -p bh-recording -p bh-worker -p bh-ctl -p bh-sim-device. Another build folder is given with --target or CARGO_TARGET_DIR.');
       });
     }
     if (!isWindows) {
@@ -191,6 +191,7 @@ export class System {
     return exec(this.#program('bh-ctl'), [service, ...words, '--json'], { limit: 60_000, env: this.#env() });
   }
 
+  /** What this program was started with goes on to the services, such as BH_FFMPEG_DIR, which bh-worker reads. */
   #env() {
     return { ...process.env, BH_DEBUG_CHANNEL: this.channel };
   }

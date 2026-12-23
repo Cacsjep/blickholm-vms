@@ -9,7 +9,7 @@ and runs WiX 5. Works with Windows PowerShell 5.1. README.md beside this file sa
 #>
 [CmdletBinding()]
 param(
-    # The folder with bh-management.exe, bh-recording.exe, bh-tray.exe, bh-ctl.exe and bh-setup.exe.
+    # The folder with bh-management.exe, bh-recording.exe, bh-worker.exe, bh-tray.exe, bh-ctl.exe and bh-setup.exe.
     [Parameter(Mandatory = $true)] [string] $Binaries,
     # Without it: the version of the workspace in Cargo.toml.
     [string] $Version,
@@ -52,7 +52,7 @@ $downloads = @{
 }
 $microsoftSigner = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
 $wixVersion = '5.0.2'
-$programs = 'bh-management.exe', 'bh-recording.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe'
+$programs = 'bh-management.exe', 'bh-recording.exe', 'bh-worker.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe'
 
 function Invoke-Program([string] $Program, [string[]] $Arguments) {
     & $Program @Arguments | Out-Host
@@ -60,7 +60,7 @@ function Invoke-Program([string] $Program, [string[]] $Arguments) {
 }
 
 # ===============================================================================================================
-# SIGNING GOES HERE. Every file of ours passes this one place: the five programs before they are packed, the MSI
+# SIGNING GOES HERE. Every file of ours passes this one place: our programs before they are packed, the MSI
 # before it goes into the bundle, the bundle at the end. Nothing is signed yet.
 # The bundle needs two steps, or Windows refuses it after the signing: take its engine out, sign that, put it back,
 # then sign the whole file:

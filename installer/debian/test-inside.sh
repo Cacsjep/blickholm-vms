@@ -167,6 +167,7 @@ stop
 
 step "the recording server, then the failover server in its place"
 install_ours "$(file $recording)"
+[ -x $lib/bh-worker ] || fail "the worker does not lie beside the recording server"
 start recording
 # It has no management server yet, which its status may say.
 answers recording 2
@@ -174,6 +175,7 @@ has_role active
 stop
 install_ours "$(file $failover)"
 apt_get purge $recording
+[ -x $lib/bh-worker ] || fail "the worker is not in the failover package"
 [ -f /etc/blickholm-vms/recording/settings.json ] || fail "the purge took what is in use"
 start recording
 answers recording 2

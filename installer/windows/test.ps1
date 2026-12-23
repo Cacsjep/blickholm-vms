@@ -134,7 +134,7 @@ function Assert-Kept {
 }
 
 function Assert-Installed {
-    $missing = foreach ($path in 'bh-management.exe', 'bh-recording.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe', 'LICENSE.md',
+    $missing = foreach ($path in 'bh-management.exe', 'bh-recording.exe', 'bh-worker.exe', 'bh-tray.exe', 'bh-ctl.exe', 'bh-setup.exe', 'LICENSE.md',
         'web\app\index.html', 'web\tray\index.html', 'web\lang\de.json', 'postgres\bin\postgres.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $programFolder $path))) { $path }
     }
