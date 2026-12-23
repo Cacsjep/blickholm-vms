@@ -1,6 +1,6 @@
 // The first camera: added in the wizard, seen live, recorded on motion, and found in the archive.
 import { randomBytes } from 'node:crypto';
-import { Failure, until } from './wait.mjs';
+import { until } from './wait.mjs';
 
 /** The rule every new system has (`bh-db`, the migration that makes the rules). */
 const RULE = 'Motion everywhere';
@@ -105,16 +105,11 @@ export function cameraStory({ page, system, t, button }) {
         if (!isOther) throw new Error(`the same picture twice; ${describe(await face())}`);
       });
     } },
-    { name: 'see motion', async work() {
-      try {
-        await page.sees({ css: '[role="img"]', name: t('view.motion'), within: cell() }, { limit: 30_000 });
-      } catch (problem) {
-        if (!(problem instanceof Failure)) throw problem;
-        // Tells a page that does not show it from a recording server that does not see it.
-        const state = await ask('stream.state').then(JSON.stringify, (why) => why.message);
-        throw new Failure('the mark for motion in the cell within 30 s', `${problem.found}; stream.state now: ${state}`);
-      }
-    } },
+    // Pictures carry no mark for motion, so the recording server is asked.
+    { name: 'see motion', work: () => until('motion in stream.state', 30_000, async () => {
+      const state = await ask('stream.state');
+      if (!state.motion?.on) throw new Error(`stream.state: ${JSON.stringify(state)}`);
+    }) },
     { name: 'recorded on motion', work: () => until('a recorded span and a motion mark in archive.timeline', 60_000, async () => {
       const now = Date.now();
       const { spans = [], motion = [] } = await ask('archive.timeline', { from: now - HOUR, to: now });

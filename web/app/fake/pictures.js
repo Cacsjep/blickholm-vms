@@ -26,6 +26,9 @@ function draw(context, number, time) {
   context.fillStyle = `hsl(${(number * 47) % 360} 45% 45%)`;
   const turn = ((time % 10_000) / 10_000) * width;
   context.fillRect(turn - 60, height * 0.72, 120, 60);
+  // One that hardly differs from the ground, the other way: only a high sensitivity sees it change.
+  context.fillStyle = `hsl(${(number * 47) % 360} 35% 27%)`;
+  context.fillRect(width - turn - 60, height * 0.12, 120, 60);
   context.fillStyle = '#fff';
   context.textAlign = 'center';
   context.font = '600 96px sans-serif';

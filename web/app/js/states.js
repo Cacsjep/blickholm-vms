@@ -35,9 +35,11 @@ export function thingState(state) {
 /** What a device tells beside its state, `[{ code, values, error }]`: it works, but somebody should know. */
 export const noticeTexts = (notices) => (notices ?? []).map(errorText);
 
-/** What anybody in the network could read of a device: a sentence for each, and nothing is stopped by it. */
-export function unprotected({ seen, driver }) {
-  const open = seen?.open ?? {};
-  const connection = open.control || open.video;
-  return [open.password && t('device.open.password'), connection && t(`device.open.connection.${driver === 'rtsp' ? 'rtsp' : 'any'}`)].filter(Boolean);
+/** That anybody in the network could read the password of a device: a sentence, or none. */
+export const unprotected = ({ seen }) => (seen?.open?.password ? [t('device.open.password')] : []);
+
+/** That its connection is not encrypted: a sentence, or none. Only whoever adds the device is told, not its pages. */
+export function unencrypted({ seen, driver }) {
+  const { control, video } = seen?.open ?? {};
+  return control || video ? [t(`device.open.connection.${driver === 'rtsp' ? 'rtsp' : 'any'}`)] : [];
 }

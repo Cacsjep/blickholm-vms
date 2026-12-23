@@ -225,8 +225,10 @@ export class LivePlayer {
     else this.#connection.retry();
   };
 
-  get marks() {
-    return this.#isUp ? { recording: this.#state.recording === true, motion: this.#state.motion?.on === true } : {};
+  /** How sensitive the camera is to motion, from 1 to 100; null while the recording server does not say. */
+  get sensitivity() {
+    const threshold = this.#state.motion?.threshold;
+    return Number.isFinite(threshold) ? 100 - threshold : null;
   }
 
   /** What the face shows. */

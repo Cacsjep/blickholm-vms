@@ -179,7 +179,7 @@ class Track {
   }
 
   #state(isStuck) {
-    const base = { ...this.#beside.told, error: null, again_in: null, recording: !isStuck && this.#number % 2 === 1, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
+    const base = { ...this.#beside.told, error: null, again_in: null, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
     if (this.#how === 'waiting') return { ...base, phase: 'waiting', step: 'sign_in', error: failure('driver.sign_in', 'The camera refused the user name or the password: enter them again at the device.'), again_in: 12 };
     if (isStuck) return { ...base, phase: 'preparing', step: this.#how === 'starting' ? 'sign_in' : 'find' };
     return { ...base, phase: 'running', step: null };

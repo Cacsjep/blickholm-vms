@@ -115,7 +115,7 @@ export class Recording {
     if (at < STEPS.length) return { state: 'applying', step: STEPS[at] };
     this.#added.delete(id);
     this.states.set(id, { state: 'applied' });
-    Object.assign(device.seen, { maker: 'Example', model: 'EX-3215', firmware: '11.8.61', way: { encrypted: false, method: 'digest' } });
+    Object.assign(device.seen, { maker: 'Example', model: 'EX-3215', firmware: '11.8.61', way: { encrypted: false, method: 'digest' }, open: { ...device.seen.open, control: true, video: true } });
     if (!this.sensors.some((one) => one.device === id)) this.#camera(id, added.number, 1, device.name, { state: 'applied' });
     return this.states.get(id);
   }

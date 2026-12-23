@@ -60,6 +60,7 @@ export function cameraView(app, { id }) {
     live?.show(isOpen);
     if (live || !last || !isOpen) return;
     live = cameraLive({ camera: { id, name: last.sensor.name, server: last.server.id }, moved: motion.moved });
+    motion.paintOn(live.changes);
     fill(place, live.el);
     live.start();
   }

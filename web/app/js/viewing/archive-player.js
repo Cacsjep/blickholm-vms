@@ -439,8 +439,6 @@ export class ArchivePlayer {
     return isGap && next.time - now > WORTH ? next.time : null;
   }
 
-  get marks() { return {}; }
-
   /** What the face shows. */
   get view() {
     const retry = () => {

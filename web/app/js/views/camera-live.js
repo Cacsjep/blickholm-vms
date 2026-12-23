@@ -38,13 +38,13 @@ export function cameraLive({ camera, moved }) {
   const paint = () => {
     if (!player) return;
     tools.paint();
-    face.marks(player.marks);
     face.show(player.view);
   };
   /** Its place in the page is open. */
   let isOpen = true;
   const hide = () => player?.pause(document.hidden || !isOpen);
   return {
+    changes: face.changes,
     el: h('div', { class: 'camera-live' }, face.el, h('div', { class: 'vw-tools' }, tools.buttons)),
     /** The picture has to be in the page, so that its size is known. */
     start() {

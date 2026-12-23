@@ -3,6 +3,7 @@
 import { fill, h, setText } from '../../../js/dom.js';
 import { count, errorText, t } from '../../../js/lang.js';
 import { pill, sign } from '../../../js/ui.js';
+import { Changes } from './changes.js';
 
 /**
  * `show(state)` takes:
@@ -15,12 +16,14 @@ import { pill, sign } from '../../../js/ui.js';
 export class Face {
   canvas = h('canvas', { class: 'live-pic', width: 16, height: 9 });
   #context = this.canvas.getContext('2d', { alpha: false });
-  /** The frames round objects lie over the picture and are as large as it. */
-  over = h('canvas', { class: 'live-over', width: 16, height: 9, 'aria-hidden': 'true' });
+  /** Where the picture changes. Off until somebody switches it on. */
+  changes = new Changes();
+  /** The frames round objects are drawn in the size of the picture. */
+  #frames = h('canvas', { width: 16, height: 9 });
+  /** What lies over the picture and goes with its zoom. */
+  over = h('div', { class: 'live-over', 'aria-hidden': 'true' }, this.changes.el, this.#frames);
   #boxes = [];
   #name = h('span', { class: 'live-name', draggable: 'true' });
-  #recording = h('i', { class: 'live-rec', 'data-tip': t('view.recording'), role: 'img', 'aria-label': t('view.recording'), hidden: true });
-  #motion = h('i', { class: 'live-motion', 'data-tip': t('view.motion'), role: 'img', 'aria-label': t('view.motion'), hidden: true });
   #over = h('span');
   #inside = h('div', { class: 'live-inside', role: 'status' });
   #when = h('span', { class: 'live-when' });
@@ -33,7 +36,7 @@ export class Face {
   /** So many times as large the picture is shown (the digital zoom). */
   zoom = 1;
   el = h('div', { class: 'live', 'data-shows': 'none' }, this.canvas, this.over, this.#inside,
-    h('div', { class: 'live-veil' }, this.#over), h('div', { class: 'live-marks' }, this.#recording, this.#motion), this.#name);
+    h('div', { class: 'live-veil' }, this.#over), this.#name);
 
   /** `resized(width)` gets the width of the picture's place in pixels of the screen. */
   constructor(name, resized = () => {}) {
@@ -53,11 +56,6 @@ export class Face {
     this.#name.title = text;
   }
 
-  marks({ recording = false, motion = false } = {}) {
-    this.#recording.hidden = !recording;
-    this.#motion.hidden = !motion;
-  }
-
   /** Draws a picture with no more pixels than its place has, and closes it unless it is kept. */
   draw(image, { keep = false } = {}) {
     const [width, height] = [image.displayWidth ?? image.width, image.displayHeight ?? image.height];
@@ -71,6 +69,7 @@ export class Face {
     this.#context.drawImage(image, 0, 0, w, ht);
     if (!keep) image.close();
     this.hasPicture = true;
+    if (this.changes.isOn && this.#box.width && this.#state.shows === 'pic' && !this.#state.dim) this.changes.see(this.canvas);
   }
 
   /** Frames round objects, `{ x, y, width, height }` as shares of the picture. They stay until there are others. */
@@ -83,8 +82,8 @@ export class Face {
   #drawBoxes() {
     const { width, height } = this.canvas;
     // Another size also empties it.
-    Object.assign(this.over, { width, height });
-    const context = this.over.getContext('2d');
+    Object.assign(this.#frames, { width, height });
+    const context = this.#frames.getContext('2d');
     const line = Math.max(1, Math.round(window.devicePixelRatio || 1)) * 2;
     const colour = getComputedStyle(this.el).getPropertyValue('--fill').trim();
     // A dark line below the bright one, so it is seen on every picture.
@@ -96,6 +95,7 @@ export class Face {
 
   forget() {
     this.boxes([]);
+    this.changes.forget();
     this.hasPicture = false;
   }
 
@@ -130,6 +130,7 @@ export class Face {
   }
 
   stop() {
+    this.changes.set(false);
     this.#sizes.disconnect();
   }
 }

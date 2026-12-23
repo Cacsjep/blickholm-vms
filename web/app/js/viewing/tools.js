@@ -17,7 +17,7 @@ export function renameButton(button, icon, label) {
 }
 
 /** `state`: see `sound` of Beside. Draws only what is another, so a tooltip stays while it is read. */
-function paintTool(button, { isThere, isOn, isBad, text }, icon) {
+export function paintTool(button, { isThere, isOn, isBad, text }, icon) {
   const next = JSON.stringify([isThere, isOn, isBad, text]);
   if (button.dataset.state === next) return;
   button.dataset.state = next;

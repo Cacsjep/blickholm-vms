@@ -1,6 +1,6 @@
 # End-to-end test of the page
 
-`run.mjs` proves the real web page against the real services, without a person: it goes through the first set-up, creates the administrator, signs out, is refused with a wrong password, signs in, sees a recording server that waits, accepts it, and asks the recording server whether it knows. Then it adds a simulated camera (`bh-sim-device`) in the wizard, finds it in the tree, sees it live and its motion, asks whether it was recorded on motion, and sees a recorded picture and the timeline in the archive. After each step in the page it takes a picture.
+`run.mjs` proves the real web page against the real services, without a person: it goes through the first set-up, creates the administrator, signs out, is refused with a wrong password, signs in, sees a recording server that waits, accepts it, and asks the recording server whether it knows. Then it adds a simulated camera (`bh-sim-device`) in the wizard, finds it in the tree, sees it live, asks whether the recording server sees its motion and recorded it, and sees a recorded picture and the timeline in the archive. After each step in the page it takes a picture.
 
 It has no npm package and no build step. The steps in the page are in `lib/story.mjs` and `lib/camera-story.mjs`; the texts it looks for come from `web/lang/en.json`.
 

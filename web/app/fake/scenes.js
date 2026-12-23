@@ -155,7 +155,6 @@ export const SCENES = {
   'device-certificate-lost': untrusted(encryptionLost),
   // Without the right to configure there is no button.
   'device-certificate-no-right': untrusted(certificateChanged, (it) => { it.user.rights = ['see']; }),
-  'device-unprotected': recording(`#/device/${deviceId(7)}`),
   'device-missing': recording(`#/device/${deviceId(999)}`),
   camera: recording(`#/sensor/${sensorId(1)}`),
   'camera-refused': recording(`#/sensor/${sensorId(3)}`),
@@ -192,6 +191,7 @@ export const SCENES = {
   // The service does not offer the search to this user: there is no button.
   'adding-search-hidden': adding({ step: 'address' }, (all, it) => { it.user.rights = ['see']; }),
   'adding-login': adding({ step: 'login', address: '192.0.2.40' }),
+  // Confirm it: the camera is added, and its connection is not encrypted.
   'adding-summary': adding({ step: 'summary', address: '192.0.2.40', name: 'Gate 2', login: 'viewer', password: 'a quiet green river' }),
   // Confirm it: the sign-in fails.
   'adding-refused': adding({ step: 'summary', address: '192.0.2.40', name: 'Gate 2', login: 'viewer', password: 'wrong' }),

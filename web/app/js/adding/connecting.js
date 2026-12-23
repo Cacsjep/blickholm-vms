@@ -7,7 +7,7 @@ import { readOf } from '../act.js';
 import { allDoes, doesWarning } from '../does.js';
 import { follow } from '../follow.js';
 import { keyOf } from '../nodes/registry.js';
-import { stepText, thingBadge, unprotected } from '../states.js';
+import { stepText, thingBadge, unencrypted, unprotected } from '../states.js';
 import { each } from '../things.js';
 import { retryButton, warnings } from '../views/strips.js';
 
@@ -75,7 +75,7 @@ export function connecting(wizard, entered) {
     every: EVERY,
     show({ device, list }) {
       paint(device);
-      open.update(device ? unprotected(device) : []);
+      open.update(device ? [...unprotected(device), ...unencrypted(device)] : []);
       paintCameras(list);
       // What works already is changed in its view.
       wizard.back.hidden = device?.state.state === 'applied';

@@ -4,7 +4,7 @@ import { t } from '../../../js/lang.js';
 import { ArchivePlayer } from './archive-player.js';
 import { Face, problemState } from './face.js';
 import { LivePlayer } from './live.js';
-import { BesideTools, iconButton, renameButton } from './tools.js';
+import { BesideTools, iconButton, paintTool, renameButton } from './tools.js';
 import { Zoom } from './zoom.js';
 
 export class Cell {
@@ -19,6 +19,7 @@ export class Cell {
   #zoom;
   #enlarge;
   #tools;
+  #changes;
   el;
 
   /** `enlarge()` and `remove()` run when the reader presses the tools of the cell, `sounds()` before its sound is switched on. */
@@ -28,8 +29,12 @@ export class Cell {
     this.#face = new Face(camera.name, (width) => this.player?.resize?.(width));
     this.#enlarge = iconButton('enlarge', t('view.enlarge'), enlarge, { kind: 'vw-tool' });
     this.#tools = new BesideTools({ face: this.#face, sounds });
+    this.#changes = iconButton('changes', t('view.changes.show'), () => {
+      this.#face.changes.set(!this.#face.changes.isOn);
+      this.paint();
+    }, { kind: 'vw-tool', hidden: true });
     this.el = h('div', { class: 'vw-cell', tabindex: 0, role: 'group', 'aria-label': camera.name }, this.#face.el,
-      h('div', { class: 'vw-tools' }, this.#tools.buttons, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
+      h('div', { class: 'vw-tools' }, this.#tools.buttons, this.#changes, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
     this.#zoom = new Zoom({ box: this.el, canvas: this.#face.canvas, over: this.#face.over, changed: (scale) => this.#zoomed(scale) });
   }
 
@@ -88,13 +93,15 @@ export class Cell {
   /** Draws how things are. Also runs now and then, for what is counted down. */
   paint() {
     this.#tools.paint();
+    const { changes, hasPicture } = this.#face;
+    paintTool(this.#changes, { isThere: hasPicture, isOn: changes.isOn, isBad: false, text: t(changes.isOn ? 'view.changes.hide' : 'view.changes.show') }, 'changes');
     if (!this.player) {
-      this.#face.marks();
       const gone = this.#isListCut ? 'view.not_listed' : 'view.gone';
       this.#face.show(problemState({ code: this.#isGone ? gone : 'view.no_server' }));
       return;
     }
-    this.#face.marks(this.player.marks);
+    // The archive does not say it: there it stays as it was.
+    if (this.player.sensitivity) changes.sensitivity = this.player.sensitivity;
     this.#face.show(this.player.view);
   }
 
