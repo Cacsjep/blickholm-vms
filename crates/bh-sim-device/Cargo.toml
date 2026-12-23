@@ -14,15 +14,16 @@ workspace = true
 
 [dependencies]
 bh-driver = { workspace = true }
+# The camera of the tests, which this program runs with pictures of its own.
+bh-fake-camera = { workspace = true }
 # testing: the writer of units.
 bh-rtp = { workspace = true, features = ["testing"] }
-# testing: the camera of its tests, which this program runs with pictures of its own.
-bh-rtsp = { workspace = true, features = ["testing"] }
 # rt: one thread is enough for a camera; signal: Ctrl+C; sync: the end of standard input;
 # macros: select! and the tests.
 tokio = { workspace = true, features = ["rt", "signal", "sync", "macros"] }
 
 [dev-dependencies]
 bh-media = { workspace = true }
+bh-rtsp = { workspace = true }
 # time: the tests wait for frames.
 tokio = { workspace = true, features = ["time"] }

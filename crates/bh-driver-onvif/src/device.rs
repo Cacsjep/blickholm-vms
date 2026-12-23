@@ -11,7 +11,7 @@ use bh_model::fingerprint::Fingerprint;
 use bh_onvif::{Camera, Failure, Profile, Service};
 use bh_rtsp::{TrackKind, encrypted_ways};
 
-use crate::carried::{Carried, carried};
+use crate::carried::{Carried, carried, lenient};
 use crate::errors::{error, within};
 use crate::ptz::{self, Head};
 use crate::relays::{self, Relay};
@@ -263,18 +263,6 @@ fn is_no_stream(fault: &Fault) -> bool {
 
 fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// An answer that is none, or a "no", counts as nothing there: the description says why.
-pub(crate) fn lenient<T>(asked: Result<Vec<T>, Failure>) -> Result<Vec<T>, Failure> {
-    match asked {
-        Err(failure)
-            if failure.is_answer() || matches!(failure.fault, Fault::AuthRightMissing { .. }) =>
-        {
-            Ok(Vec::new())
-        }
-        asked => asked,
-    }
 }
 
 impl Device for OnvifDevice {

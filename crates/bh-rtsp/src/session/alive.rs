@@ -1,11 +1,11 @@
 //! Signs of life to the camera, and what it says between the packets.
 
 use bh_driver::Fault;
+use bh_rtp::rtcp;
+use bh_rtsp_wire::message::{Message, Start};
 use tokio::time::Instant;
 
 use super::actor::{Actor, State};
-use crate::message::{Message, Start};
-use crate::rtcp;
 
 /// A sign of life the camera has not answered yet.
 pub(super) struct Waiting {

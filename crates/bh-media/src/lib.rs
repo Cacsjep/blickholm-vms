@@ -7,6 +7,7 @@
 //! undecoded.
 
 mod codec;
+mod device;
 mod error;
 mod frame;
 mod header;
@@ -14,6 +15,7 @@ mod stream;
 mod time;
 
 pub use codec::Codec;
+pub use device::{Function, Transport};
 pub use error::MediaError;
 pub use frame::{Frame, MAX_FRAME_BYTES, MAX_UNITS, StartPoint, units};
 pub use header::{Flags, FrameHeader, FrameKind, HEADER_BYTES};

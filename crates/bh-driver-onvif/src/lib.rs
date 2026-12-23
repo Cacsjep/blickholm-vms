@@ -6,8 +6,6 @@
 //! metadata, outputs, inputs, PTZ and the picture. Not there yet: talk (the
 //! session of `bh-rtsp` only receives) and the memory card.
 
-mod carried;
-mod choose;
 mod clock;
 mod connect;
 mod describe;
@@ -15,24 +13,19 @@ mod device;
 mod errors;
 mod events;
 mod image;
-mod keys;
 mod lasting;
-mod metadata;
-mod own;
-mod parts;
 mod ptz;
 mod range;
 mod relays;
 mod search;
 mod session;
 mod settings;
-mod sound;
-mod streams;
 #[cfg(test)]
 mod tests;
 
 use bh_driver::{About, Answer, Call, Connected, Driver, Found, Function, Known, Probe, Search};
 use bh_driver::{Step, StepState, Target};
+use bh_onvif::plan::{carried, keys, metadata, own, parts, sound, streams};
 
 /// One for all ONVIF cameras; it holds nothing.
 #[derive(Debug, Clone, Copy, Default)]

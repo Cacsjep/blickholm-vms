@@ -48,16 +48,19 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 
 | Crate | Layer | What | Outside code of its own |
 |---|---|---|---|
-| `bh-media` | 0 | frames, codecs, times, the 32 bytes before a frame | |
+| `bh-media` | 0 | frames, codecs, times, the 32 bytes before a frame; the names of transports and device functions (`Transport`, `Function`) | |
 | `bh-ws` | 0 | WebSocket messages, without a connection | none |
 | `bh-mp4` | 1 | MP4 and index over bytes | |
-| `bh-rtp` | 1 | packets to frames | |
+| `bh-rtp` | 1 | packets to frames, SDP, RTCP | |
+| `bh-rtsp-wire` | 1 | RTSP as text and bytes, without a socket | none |
+| `bh-soap` | 1 | ONVIF's messages and answers | roxmltree |
 | `bh-driver` | 1 | the contract of the camera drivers, error list, sign-in | none (MD5 is ours) |
 | `bh-db` | 1 | Postgres | tokio-postgres |
 | `bh-archive` | 2 | segments, index, keeping, repair, reader | |
 | `bh-action` | 2 | the catalogue and the running of actions | |
 | `bh-rtsp` | 2 | our own RTSP client (N28) | none |
-| `bh-onvif` | 2 | ONVIF, shared by its driver and those of makers | roxmltree |
+| `bh-onvif` | 2 | ONVIF, shared by its driver and those of makers | |
+| `bh-fake-camera` | 2 | the invented RTSP camera of the tests | |
 | `bh-driver-onvif`, `bh-driver-rtsp` | 3 | one crate a driver | |
 | `bh-pipeline` | 3 | source to memory to writer and viewers; needs, rules, motion | |
 | `bh-session` | 3 | the media connection, timeline and state at the recording server | |

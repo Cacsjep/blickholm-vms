@@ -13,11 +13,11 @@ use std::time::Duration;
 use bh_driver::{Fault, SignIn, connect_fault, io_fault, status_fault};
 use bh_model::fingerprint::Fingerprint;
 use bh_rtp::base64;
+use bh_rtsp_wire::message::{Message, http_head};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use crate::message::{Message, http_head};
 use crate::secure::encrypt;
 use crate::sign::Signer;
 use crate::target::Target;

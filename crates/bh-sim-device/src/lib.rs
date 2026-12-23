@@ -1,6 +1,7 @@
 //! A camera that does not exist, for tests of the whole chain without a real one. It speaks RTSP on
 //! 127.0.0.1, wants a digest login and sends a real H.264 stream that every decoder takes. For
-//! tests only: no installer brings it. It may use `bh-driver`, `bh-rtp`, `bh-rtsp` and `tokio`.
+//! tests only: no installer brings it. It may use `bh-driver`, `bh-fake-camera`, `bh-rtp` and
+//! `tokio`.
 //!
 //! `bh-sim-device --login user:password [--port 5540] [--motion-every 5]`
 //!
@@ -16,7 +17,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use bh_rtsp::testing::camera::{Camera, Own, Script};
+use bh_fake_camera::{Camera, Own, Script};
 use tokio::sync::oneshot;
 
 pub use film::{HEIGHT, WIDTH};

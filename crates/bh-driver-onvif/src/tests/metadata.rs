@@ -58,7 +58,7 @@ async fn open(fake: &Fake, part: &str) -> Result<Box<dyn Session>, DriverError> 
 
 #[tokio::test]
 async fn metadata_comes_from_a_profile_of_ours_with_a_free_configuration() {
-    let video = bh_rtsp::testing::camera::Camera::new(MORE).await;
+    let video = bh_fake_camera::Camera::new(MORE).await;
     let fake = Fake::new(|port| {
         let mut answers = many(port, video.port, 1);
         // It takes no analytics, and no profile without an encoder.
@@ -97,7 +97,7 @@ async fn metadata_comes_from_a_profile_of_ours_with_a_free_configuration() {
 
 #[tokio::test]
 async fn without_a_free_configuration_nothing_is_changed() {
-    let video = bh_rtsp::testing::camera::Camera::new(MORE).await;
+    let video = bh_fake_camera::Camera::new(MORE).await;
     let fake = Fake::new(|port| many(port, video.port, 16)).await;
     open(&fake, "metadata:0").await.unwrap();
     let address = asked(&fake, "GetStreamUri");

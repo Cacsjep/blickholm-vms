@@ -8,8 +8,8 @@
 
 use std::time::{Duration, Instant};
 
+use bh_fake_camera::{Pictures, Show};
 use bh_rtp::testing::{H264_PPS, Writer, h264_sps};
-use bh_rtsp::testing::camera::{Pictures, Show};
 
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 240;

@@ -1,5 +1,6 @@
 //! What a camera sends, made into frames: the RTP packets of H.264, H.265, sound and ONVIF
-//! metadata, in their order and with their losses counted. Plain functions over bytes, each with
+//! metadata, in their order and with their losses counted. Also what a camera says of its streams
+//! ([`sdp`]) and the reports it gets about them ([`rtcp`]). Plain functions over bytes, each with
 //! an upper end. It may use `bh-media` only, and no network, clock or async runtime.
 //!
 //! [`parse`] reads a packet, [`Reorder`] sorts what came over UDP, and what [`assembler`] gives
@@ -16,7 +17,9 @@ mod metadata;
 mod plain;
 mod reception;
 mod reorder;
+pub mod rtcp;
 mod rtp;
+pub mod sdp;
 mod sps;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

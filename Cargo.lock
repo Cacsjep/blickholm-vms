@@ -245,6 +245,7 @@ name = "bh-driver-onvif"
 version = "0.1.0"
 dependencies = [
  "bh-driver",
+ "bh-fake-camera",
  "bh-log",
  "bh-media",
  "bh-model",
@@ -259,9 +260,22 @@ name = "bh-driver-rtsp"
 version = "0.1.0"
 dependencies = [
  "bh-driver",
+ "bh-fake-camera",
  "bh-media",
  "bh-model",
  "bh-rtsp",
+ "tokio",
+]
+
+[[package]]
+name = "bh-fake-camera"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-model",
+ "bh-rtp",
+ "bh-rtsp-wire",
+ "bh-tls",
  "tokio",
 ]
 
@@ -349,9 +363,9 @@ dependencies = [
  "bh-log",
  "bh-media",
  "bh-model",
+ "bh-soap",
  "bh-tls",
  "ring",
- "roxmltree",
  "tokio",
 ]
 
@@ -403,13 +417,19 @@ name = "bh-rtsp"
 version = "0.1.0"
 dependencies = [
  "bh-driver",
+ "bh-fake-camera",
  "bh-log",
  "bh-media",
  "bh-model",
  "bh-rtp",
+ "bh-rtsp-wire",
  "bh-tls",
  "tokio",
 ]
+
+[[package]]
+name = "bh-rtsp-wire"
+version = "0.1.0"
 
 [[package]]
 name = "bh-service"
@@ -459,9 +479,20 @@ name = "bh-sim-device"
 version = "0.1.0"
 dependencies = [
  "bh-driver",
+ "bh-fake-camera",
  "bh-media",
  "bh-rtp",
  "bh-rtsp",
+ "tokio",
+]
+
+[[package]]
+name = "bh-soap"
+version = "0.1.0"
+dependencies = [
+ "bh-media",
+ "bh-model",
+ "roxmltree",
  "tokio",
 ]
 

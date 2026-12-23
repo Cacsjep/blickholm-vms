@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use bh_driver::{At, CONNECT_LIMIT, DriverError, Fault, Login, STEP_LIMIT, SignIn, Step};
+use bh_rtsp_wire::url::RtspUrl;
 
 use crate::transport::Transport;
-use crate::url::RtspUrl;
 
 /// How long each wait may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

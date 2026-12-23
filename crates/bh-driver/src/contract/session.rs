@@ -5,35 +5,11 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use bh_media::Transport;
 use bh_media::{Frame, StreamConfig};
 
 use super::call::{Answer, Call};
 use crate::fault::{DriverError, Fault};
-
-/// How the frames travel. The first two are encrypted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Transport {
-    /// RTSP over TLS.
-    Tls,
-    /// RTSP through HTTPS.
-    Https,
-    Tcp,
-    Udp,
-    /// RTSP through HTTP, not encrypted.
-    Http,
-}
-
-impl fmt::Display for Transport {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Tls => "TLS",
-            Self::Https => "HTTPS",
-            Self::Tcp => "TCP",
-            Self::Udp => "UDP",
-            Self::Http => "HTTP",
-        })
-    }
-}
 
 /// Where the frames of a session go. Its methods return at once, whatever the receiver does.
 pub trait Sink: Send + Sync {

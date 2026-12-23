@@ -2,7 +2,7 @@ use bh_driver::Transport;
 
 use super::*;
 use crate::fault::{SoapFault, meaning};
-use crate::read::nothing;
+use crate::read::{Opened, nothing, open};
 use crate::soap::{Purpose, Question, Service};
 
 fn read_fault(text: &str) -> SoapFault {

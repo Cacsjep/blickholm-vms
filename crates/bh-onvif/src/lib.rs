@@ -1,48 +1,37 @@
 //! Speaks ONVIF with a camera: signs in, says what the camera is and which streams it has, makes
-//! stream profiles of our own and pulls its events. The only place with XML. It may use
-//! `bh-driver`, `bh-media`, `bh-model`, `bh-tls`, `bh-log`, `ring`, `tokio` and `roxmltree`, which
-//! no other crate names.
+//! stream profiles of our own and pulls its events. What is said stands in `bh-soap`, with the XML;
+//! here are the connection, the sign-in and what we make of the answers. It may use `bh-soap`,
+//! `bh-driver`, `bh-media`, `bh-model`, `bh-tls`, `bh-log`, `ring` and `tokio`.
 //!
 //! [`Camera::connect`] finds the way, HTTPS before HTTP, and signs in. [`Camera::profiles`] comes before the other calls for media: it
 //! finds out whether the camera speaks Media2 or only the older Media. [`Camera::subscribe`] gives
 //! a [`Subscription`] whose [`Subscription::next`] waits for events. [`Camera::call`] carries any
-//! other question, for services that have no reader here.
-//!
-//! What a camera sends is read by plain functions over bytes, each with an upper end. The requests
-//! are templates of our own in which every value is escaped.
+//! other question, for services that have no reader. [`plan`] makes and sets our own profiles.
 
-mod address;
+mod call;
 mod camera;
-mod clean;
-mod device;
 mod door;
-mod element;
 mod events;
 mod fault;
-mod guard;
 mod http;
 mod judge;
-mod media1;
-mod media2;
-mod profile;
-mod read;
+pub mod plan;
 mod sign;
-mod soap;
 mod stream;
 mod subscription;
 #[cfg(test)]
 mod tests;
-mod time;
 mod token;
 mod topics;
-mod write;
 
+use bh_soap::{address, clean, device, element, media1, media2, profile, read, soap, time, write};
+
+pub use bh_soap::device::{Information, Scopes};
+pub use bh_soap::element::Element;
+pub use bh_soap::profile::{Encoder, Multicast, Options, Profile, Rest, VideoSource};
+pub use bh_soap::soap::{OPERATOR, Service, USER};
+pub use bh_soap::write::{element, escape};
 pub use camera::{Camera, Target};
-pub use device::{Information, Scopes};
-pub use element::Element;
 pub use fault::Failure;
-pub use profile::{Encoder, Multicast, Options, Profile, Rest, VideoSource};
-pub use soap::{OPERATOR, Service, USER};
 pub use subscription::Subscription;
 pub use topics::{CameraEvent, EventSource};
-pub use write::{element, escape};

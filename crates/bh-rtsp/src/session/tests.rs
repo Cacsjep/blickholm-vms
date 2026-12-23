@@ -7,16 +7,16 @@ mod transports;
 use std::sync::Mutex;
 
 use bh_driver::{At, Take};
+use bh_fake_camera::{Camera, Pause, Script, Sends, login};
 use bh_media::{Frame, StartPoint};
+use bh_rtsp_wire::url::RtspUrl;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::time::sleep;
 
 use super::*;
 use crate::target::Limits;
-use crate::testing::camera::{Camera, Pause, Script, Sends, login};
 use crate::transport::Transport;
-use crate::url::RtspUrl;
 
 const DIGEST: &str = "Digest realm=\"camera\", nonce=\"abc\"";
 const LONG: Duration = Duration::from_secs(5);

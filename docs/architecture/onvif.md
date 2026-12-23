@@ -90,7 +90,7 @@ What the recording server calls of it today: `drivers.md` 3.
 
 ## 2. Signing in
 
-**built** (`bh-onvif`: `judge`, `sign`, `token`, `time`; `bh-driver-onvif`: `connect`):
+**built** (`bh-soap`: `time`; `bh-onvif`: `judge`, `sign`, `token`; `bh-driver-onvif`: `connect`):
 
 1. **Clock**: `GetSystemDateAndTime`, without a login.
 2. **What is offered**: `GetDeviceInformation` without a login. A 401 names digest or basic; a fault `ter:NotAuthorized` is a device that knows only the token [D O1]. So the way is known before a password is sent. When only basic is offered, `GetServiceCapabilities` says whether it takes the token.
@@ -102,7 +102,7 @@ What the recording server calls of it today: `drivers.md` 3.
 - Digest keeps its nonce and counts up; `stale=true` is a new nonce, not a refusal.
 - **Addresses from the device are not trusted.** We take path, query and port; the host is always the one a person typed. So no camera can send our login to another machine, and address translation does no harm.
 
-**The socket**, **built** (`bh-onvif`, `http`): `bh-onvif` has its own small HTTP/1.1 client over TCP or TLS, one POST per connection, 32 KB of head, 2 MB of answer. Not: `bh-http` with a trait between them; it is made for our own servers.
+**The socket**, **built** (`bh-onvif`, `http`; HTTP as text: `bh-soap`, `http`): `bh-onvif` has its own small HTTP/1.1 client over TCP or TLS, one POST per connection, 32 KB of head, 2 MB of answer. Not: `bh-http` with a trait between them; it is made for our own servers.
 
 ## 3. Media
 
@@ -192,7 +192,7 @@ One RTP track, type `vnd.onvif.metadata`, carries XML documents with the root `t
 
 ## 6. XML
 
-**decided** (N30): a small, well-used parser crate is fine. **built**: `roxmltree`, in `bh-onvif` only, default features off. Our answers are small and complete, and over a tree each reader is a few plain lines. It refuses DTD. A document that is not well formed is `answer.not_understood`. Not: `quick-xml`, faster with seven times the code; the way out if metadata proves too slow [U].
+**decided** (N30): a small, well-used parser crate is fine. **built**: `roxmltree`, in `bh-soap` only, default features off. Our answers are small and complete, and over a tree each reader is a few plain lines. It refuses DTD. A document that is not well formed is `answer.not_understood`. Not: `quick-xml`, faster with seven times the code; the way out if metadata proves too slow [U].
 
 **Before the parser**, a guard of our own (`guard`), one pass over the bytes: depth 64; one tag 64 KB and 256 attributes, because the check for doubles is quadratic; 1,024 attributes in all open tags; no DTD, no UTF-16. What passes a limit is refused. We accept no compression.
 

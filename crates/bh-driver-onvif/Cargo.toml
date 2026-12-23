@@ -26,7 +26,7 @@ tokio = { workspace = true, features = ["net", "rt", "time", "macros"] }
 
 [dev-dependencies]
 # The video of the invented camera.
-bh-rtsp = { workspace = true, features = ["testing"] }
+bh-fake-camera = { workspace = true }
 # Its ONVIF side, with and without HTTPS.
 bh-tls = { workspace = true }
 tokio = { workspace = true, features = ["io-util"] }

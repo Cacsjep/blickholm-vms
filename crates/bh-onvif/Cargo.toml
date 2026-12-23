@@ -18,14 +18,16 @@ bh-log = { workspace = true }
 bh-media = { workspace = true }
 # The fingerprint a camera is remembered by.
 bh-model = { workspace = true }
+bh-soap = { workspace = true }
 # HTTPS.
 bh-tls = { workspace = true }
 # SHA-1 for the ONVIF token, which demands it, and random numbers.
 ring = { workspace = true }
-roxmltree = { workspace = true }
 # net: the TCP connection; io-util: reading and writing it; time: the limits.
 tokio = { workspace = true, features = ["net", "io-util", "time"] }
 
 [dev-dependencies]
+# The bodies of invented answers.
+bh-soap = { workspace = true, features = ["testing"] }
 # The invented camera of the tests is a task.
 tokio = { workspace = true, features = ["rt", "macros"] }

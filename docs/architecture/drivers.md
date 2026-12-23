@@ -31,8 +31,10 @@ Everything two drivers would both need is written once, below them:
 |---|---|---|
 | Contract | `bh-driver`, 1, **built** | traits, types, warnings, the error list with its sentences, the translation of common failures (operating system, TLS, HTTP, RTSP, SOAP); sign-in for HTTP and RTSP (digest and basic). No I/O |
 | Video | `bh-rtsp`, 2, **built** | our own RTSP client: ready, start, pause, whole frames, key frame by RTCP; over UDP, TCP and inside HTTP |
-| Packets | `bh-rtp`, 1, **built** | packets to whole frames: H.264, H.265, AAC, G.711, Opus, ONVIF metadata; order and losses. Not MJPEG and AV1 |
-| ONVIF and SOAP | `bh-onvif`, 2, **built** | messages, answers, sign-in, and the socket they go over |
+| RTSP as text | `bh-rtsp-wire`, 1, **built** | requests, answers, headers, frames inside the connection, addresses |
+| Packets | `bh-rtp`, 1, **built** | packets to whole frames: H.264, H.265, AAC, G.711, Opus, ONVIF metadata; order and losses; SDP and RTCP. Not MJPEG and AV1 |
+| SOAP | `bh-soap`, 1, **built** | ONVIF's messages and answers, XML |
+| ONVIF | `bh-onvif`, 2, **built** | sign-in, the socket, the plan of our own profiles |
 | Drivers | `bh-driver-onvif`, `bh-driver-rtsp`, 3, **built** | one crate each; `-axis` later |
 | Trying it | `bh-sim-device`, 4, **built** for RTSP; `bh-driver-check`, **[P]** | the simulated device and the test every driver passes (section 6) |
 
@@ -44,7 +46,7 @@ Not built, and not needed so far: a client for devices in `bh-http`, and `bh-dis
 - **built**: the model names a driver by a text id (`onvif`, `rtsp`), not an enum. The contract is a plain part of our code: it has no version, and the compiler finds every driver a change touches.
 - Drivers run in the recording server. A stack overflow would end the service, so driver crates have no `unsafe`, no native code, and an end to every buffer.
 - **decided** (N28): `bh-rtsp` is our own client, tested against broken and hostile input. It is the one exception to "no own parsers of hostile input" in `docs\agents\dependencies.md`, for RTSP, SDP and RTP only.
-- **built**: MD5, which old digest sign-in needs and `ring` does not have, is a small module of `bh-driver`, for that alone; no crate. SHA-256 is offered by `ring` and taken first. XML: `roxmltree`, in `bh-onvif` only.
+- **built**: MD5, which old digest sign-in needs and `ring` does not have, is a small module of `bh-driver`, for that alone; no crate. SHA-256 is offered by `ring` and taken first. XML: `roxmltree`, in `bh-soap` only.
 
 ## 3. The contract
 
@@ -202,7 +204,7 @@ The page shows each step as waiting, running, done with what was found, or faile
 
 ## 6. Testing
 
-- **built**: invented cameras for the tests, RTSP in `bh-rtsp` (feature `testing`), ONVIF in the tests of `bh-onvif` and `bh-driver-onvif`, with broken and hostile answers.
+- **built**: invented cameras for the tests, RTSP in `bh-fake-camera` (layer 2), ONVIF in the tests of `bh-onvif` and `bh-driver-onvif`, with broken and hostile answers.
 - **Simulated device**, crate `bh-sim-device`, **built** for RTSP: a program with a digest login that sends an H.264 film, with motion every few seconds if asked. The end-to-end test of the page uses it. **[P]** It learns ONVIF, H.265 and to show a wanted fault; `cargo xtask load` uses it too.
 - **[P]** **Conformance test**, crate `bh-driver-check`, for every driver: each fault gives its code; time limits hold; no secret in an error or log line; frames are whole and their times rise; a huge, cut or wrong answer gives a code, never a panic. A driver lists the codes it cannot produce.
 - **Real devices** (A 5.3), **built**: tests that run only by hand (`--ignored`), in `bh-rtsp` and `bh-driver-onvif`. Address and login come from the environment at run time: `BH_TEST_CAMERA`, `BH_TEST_CAMERA_USER`, `BH_TEST_CAMERA_PASSWORD`; `BH_TEST_CAMERA_PATH` and `BH_TEST_CAMERA_TRANSPORT` (`udp`, `tcp`, `http`) for RTSP; `BH_TEST_CAMERA_WRITE=1` allows the one test that makes our two profiles in the camera. Nothing about a real device is ever written into a file: no address, serial, picture, answer or log. An odd answer becomes a test with invented values.

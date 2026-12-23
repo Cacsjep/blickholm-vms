@@ -1,0 +1,24 @@
+[package]
+name = "bh-fake-camera"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[package.metadata.bh]
+layer = 2
+
+[lints]
+workspace = true
+
+[dependencies]
+bh-driver = { workspace = true }
+bh-model = { workspace = true }
+# testing: the parameter sets and packets it sends.
+bh-rtp = { workspace = true, features = ["testing"] }
+bh-rtsp-wire = { workspace = true }
+bh-tls = { workspace = true }
+# net: its ports; io-util: reading and writing; rt: a task for each connection; time: the pictures;
+# sync: the requests of a tunnel; macros: select!.
+tokio = { workspace = true, features = ["net", "io-util", "rt", "time", "sync", "macros"] }

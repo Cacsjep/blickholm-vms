@@ -1,10 +1,10 @@
-//! The whole driver against the camera of `bh-rtsp`'s tests.
+//! The whole driver against the invented camera of `bh-fake-camera`.
 
 use std::sync::Mutex;
 
 use bh_driver::{At, Report, Running, Sink, StartWay, Take, Transport};
+use bh_fake_camera::{Camera, Script, Udp, login};
 use bh_media::{Codec, Frame, FrameKind};
-use bh_rtsp::testing::camera::{Camera, Script, Udp, login};
 
 use super::*;
 

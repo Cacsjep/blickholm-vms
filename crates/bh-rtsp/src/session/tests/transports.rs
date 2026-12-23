@@ -1,7 +1,8 @@
 //! The ways the frames come, and the change from UDP to TCP.
 
+use bh_fake_camera::Udp;
+
 use super::*;
-use crate::testing::camera::Udp;
 
 fn over(transport: Transport, port: u16) -> Target {
     Target {

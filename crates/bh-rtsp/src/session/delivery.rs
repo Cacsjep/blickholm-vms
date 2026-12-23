@@ -7,11 +7,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bh_driver::{Sink, Take};
 use bh_media::{FrameKind, StreamConfig, UtcMicros};
+use bh_rtp::sdp::Track;
 use bh_rtp::{Assemble, Numbers, Reception, Reorder, Tally, parse};
 use tokio::time::Instant;
 
 use super::Shared;
-use crate::sdp::Track;
 
 /// What makes the frames of a track, and the rate of its times. `None` for one we do not take.
 pub(super) fn assembler(track: &Track) -> Option<(Box<dyn Assemble>, NonZeroU32)> {

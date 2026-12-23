@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn a_topic_is_compared_by_its_namespace() {
         let text = format!("<a xmlns:x='{TNS}' xmlns:tns1='urn:other'/>");
-        let document = roxmltree::Document::parse(&text).unwrap();
+        let document = crate::read::tree(&text).unwrap();
         let path = |topic| path_in(document.root_element(), topic);
         let motion = Some("VideoSource/MotionAlarm");
         assert_eq!(path("x:VideoSource/MotionAlarm").as_deref(), motion);

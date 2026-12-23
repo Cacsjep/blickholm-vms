@@ -2,9 +2,9 @@
 //!
 //! Every part has a key that stays the same over restarts and updates of the device.
 
-use std::fmt;
 use std::time::Duration;
 
+pub use bh_media::Function;
 use bh_media::{Codec, PictureSize};
 
 use crate::fault::Fault;
@@ -74,40 +74,6 @@ pub struct StreamFacts {
 pub struct Missing {
     pub function: Function,
     pub why: Fault,
-}
-
-/// What a driver or a device may be able to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Function {
-    Discovery,
-    Settings,
-    Profiles,
-    Events,
-    Ptz,
-    Outputs,
-    Talk,
-    Clock,
-    Recordings,
-    Sound,
-    Metadata,
-}
-
-impl fmt::Display for Function {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Discovery => "discovery",
-            Self::Settings => "settings",
-            Self::Profiles => "stream profiles",
-            Self::Events => "events",
-            Self::Ptz => "PTZ",
-            Self::Outputs => "outputs",
-            Self::Talk => "talk",
-            Self::Clock => "clock",
-            Self::Recordings => "recordings",
-            Self::Sound => "sound",
-            Self::Metadata => "metadata",
-        })
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

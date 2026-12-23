@@ -16,7 +16,7 @@ tokio = { version = "1", default-features = false }
 # SHA-256, PBKDF2 and random numbers; cryptography is never our own code.
 ring = { version = "0.17", default-features = false }
 windows-sys = { version = "0.61", default-features = false }
-# Reads the XML of cameras; only bh-onvif names it. No feature is needed: `std` only speeds up a search,
+# Reads the XML of cameras; only bh-soap names it. No feature is needed: `std` only speeds up a search,
 # `positions` keeps where things stand. 0.21.3 is the first that bounds the attributes of one element.
 roxmltree = { version = "0.21.3", default-features = false }
 bh-model = { path = "crates/bh-model" }
@@ -31,8 +31,11 @@ bh-driver = { path = "crates/bh-driver" }
 bh-driver-onvif = { path = "crates/bh-driver-onvif" }
 bh-rtp = { path = "crates/bh-rtp" }
 bh-rtsp = { path = "crates/bh-rtsp" }
+bh-rtsp-wire = { path = "crates/bh-rtsp-wire" }
+bh-fake-camera = { path = "crates/bh-fake-camera" }
 bh-driver-rtsp = { path = "crates/bh-driver-rtsp" }
 bh-onvif = { path = "crates/bh-onvif" }
+bh-soap = { path = "crates/bh-soap" }
 bh-tls = { path = "crates/bh-tls" }
 bh-service = { path = "crates/bh-service" }
 bh-auth = { path = "crates/bh-auth" }

@@ -12,7 +12,7 @@ use crate::session::{Asked, StreamSession, Through};
 
 #[tokio::test]
 async fn a_camera_from_connecting_to_its_frames() {
-    let video = bh_rtsp::testing::camera::Camera::new(Script::USUAL).await;
+    let video = bh_fake_camera::Camera::new(Script::USUAL).await;
     let fake = Fake::new(|port| usual(port, video.port)).await;
     let at = at();
     let connected = connected(&fake, &at).await;
@@ -61,7 +61,7 @@ async fn a_camera_from_connecting_to_its_frames() {
 
 #[tokio::test]
 async fn a_camera_without_key_frames_by_onvif_is_asked_by_rtcp() {
-    let video = bh_rtsp::testing::camera::Camera::new(Script::USUAL).await;
+    let video = bh_fake_camera::Camera::new(Script::USUAL).await;
     let fake = Fake::new(|port| {
         let mut answers = usual(port, video.port);
         answers.retain(|(name, _, _)| *name != "SetSynchronizationPoint");
@@ -184,7 +184,7 @@ fn with_secure_video(port: u16, rtsp: u16) -> Answers {
 
 #[tokio::test]
 async fn an_encrypted_stream_keeps_the_certificate_of_the_first_contact() {
-    let video = bh_rtsp::testing::camera::Camera::secure(Script::USUAL).await;
+    let video = bh_fake_camera::Camera::secure(Script::USUAL).await;
     let fake = Fake::new(|port| with_secure_video(port, video.port)).await;
     let at = at();
     let device = connected(&fake, &at).await.device;
@@ -203,7 +203,7 @@ async fn an_encrypted_stream_keeps_the_certificate_of_the_first_contact() {
 async fn another_certificate_for_the_video_is_refused_with_both() {
     let own = identity();
     let acceptor = Acceptor::new(&own).unwrap();
-    let video = bh_rtsp::testing::camera::Camera::secure(Script::USUAL).await;
+    let video = bh_fake_camera::Camera::secure(Script::USUAL).await;
     let fake = Fake::over(Some(acceptor), |port| with_secure_video(port, video.port)).await;
     let at = at();
     let device = connected(&fake, &at).await.device;
@@ -221,7 +221,7 @@ async fn another_certificate_for_the_video_is_refused_with_both() {
 
 #[tokio::test]
 async fn without_rtsps_the_video_comes_through_the_tunnel() {
-    let video = bh_rtsp::testing::camera::Camera::secure(Script::USUAL).await;
+    let video = bh_fake_camera::Camera::secure(Script::USUAL).await;
     let fake = Fake::new(|port| usual(port, video.port)).await;
     let target = bh_onvif::Target {
         host: "127.0.0.1".to_owned(),

@@ -1,5 +1,5 @@
 //! The whole driver against an invented camera: its ONVIF side answers by the name of what was
-//! asked, its video comes from the camera of `bh-rtsp`'s tests. All names are made up.
+//! asked, its video comes from `bh-fake-camera`. All names are made up.
 
 mod connecting;
 mod control;
@@ -14,8 +14,8 @@ use bh_driver::{
     At, Changed, DeviceEvent, DriverError, EventKind, EventSink, EventState, OutputChange, Report,
     SettingValue, SignIn, Sink, Take, Transport, Way,
 };
+use bh_fake_camera::Script;
 use bh_media::{Codec, Frame};
-use bh_rtsp::testing::camera::Script;
 use bh_tls::Acceptor;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
