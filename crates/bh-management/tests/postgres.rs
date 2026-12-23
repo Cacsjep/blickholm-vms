@@ -9,6 +9,8 @@
 mod devices;
 #[path = "postgres/page.rs"]
 mod page;
+#[path = "postgres/search.rs"]
+mod search;
 #[path = "../src/testing.rs"]
 mod testing;
 

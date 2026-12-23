@@ -36,7 +36,8 @@ use tokio::task::spawn_blocking;
 use crate::config::{Outbox, World};
 
 use device::Access;
-pub(crate) use driver::{Drivers, driver};
+pub(crate) use driver::{Drivers, all_drivers, driver};
+pub(crate) use wishes::Quiet;
 
 /// Devices signed in to at once. The others wait for their turn.
 const AT_ONCE: usize = 32;

@@ -39,21 +39,21 @@ async fn joined(browser: &mut Browser, peer: &Peer, name: &str) -> Server {
 }
 
 /// Does it to one thing and gives back the result, which has to be a success.
-async fn done(browser: &mut Browser, name: &str, id: &Value, with: Value) -> Value {
+pub(super) async fn done(browser: &mut Browser, name: &str, id: &Value, with: Value) -> Value {
     let body = json!({ "targets": { "ids": [id] }, "with": with });
     let answer = result(browser, name, body).await;
     assert_eq!(answer["state"], "done", "{name}: {answer}");
     answer
 }
 
-async fn failed(browser: &mut Browser, name: &str, id: &Value, with: Value) -> String {
+pub(super) async fn failed(browser: &mut Browser, name: &str, id: &Value, with: Value) -> String {
     let body = json!({ "targets": { "ids": [id] }, "with": with });
     let answer = result(browser, name, body).await;
     assert_eq!(answer["state"], "failed", "{name}: {answer}");
     answer["error"]["code"].as_str().unwrap().to_owned()
 }
 
-async fn camera(browser: &mut Browser, server: &Server, password: &str) -> Value {
+pub(super) async fn camera(browser: &mut Browser, server: &Server, password: &str) -> Value {
     let with = json!({
         "driver": "onvif", "address": "192.0.2.20", "login": "viewer", "password": password
     });

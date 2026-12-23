@@ -6,6 +6,7 @@ import { make, readOf } from '../act.js';
 import { DRIVERS, loginFields, nameField, placeFields, PLACES } from '../devices.js';
 import { editor } from '../form.js';
 import { fact } from '../views/strips.js';
+import { searchPart } from './search.js';
 
 const KEYS = { address: ['address', 'port', 'path', 'name'], login: ['login', 'password'] };
 
@@ -38,7 +39,26 @@ export function driver(wizard, entered) {
   return { el: h('div', {}, h('p', { class: 'why' }, t('adding.driver.why')), choice), work: async () => true };
 }
 
-export const address = (wizard, entered) => formStep('address', [...placeFields(entered.driver), nameField({ needed: false, placeholder: t('adding.name.none') })], entered);
+/** Where the camera is: typed, or taken from what the recording server finds in its network. */
+export function address(wizard, entered) {
+  const place = h('div');
+  let form;
+  const draw = () => {
+    form = formStep('address', [...placeFields(entered.driver), nameField({ needed: false, placeholder: t('adding.name.none') })], entered);
+    fill(place, form.el);
+  };
+  draw();
+  const found = searchPart(wizard.search, entered, ({ driver: way, address: at, port }) => {
+    form.stop();
+    Object.assign(entered, { driver: way, address: at, port: port ?? 0 });
+    draw();
+  });
+  place.addEventListener('input', () => {
+    form.stop();
+    found.mark();
+  });
+  return { el: h('div', {}, place, found.el), work: () => form.work(), shown: () => form.shown(), stop: () => form.stop() };
+}
 
 export const login = (wizard, entered) => formStep('login', loginFields({ isNew: true }), entered);
 

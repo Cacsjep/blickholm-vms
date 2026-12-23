@@ -4,6 +4,7 @@ import { fill, h } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
 import { comeIn, pill } from '../../../js/ui.js';
 import { connecting } from './connecting.js';
+import { Search } from './search.js';
 import { address, driver, login, summary } from './steps.js';
 
 /**
@@ -29,6 +30,7 @@ export function addCamera(app, server, given = {}) {
   const self = {
     app,
     server,
+    search: new Search(server),
     button: next,
     back,
     /** Back to the step a failure belongs to, with its sentence. */

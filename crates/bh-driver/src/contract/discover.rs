@@ -16,8 +16,8 @@ pub struct About {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Search {
-    /// The network in which the server has this address. With `0.0.0.0` the system chooses one
-    /// of its networks; the others are not searched.
+    /// The network in which the server has this address. `0.0.0.0` searches all of its
+    /// IPv4 networks at once.
     Network { own: Ipv4Addr },
     /// Every address from the first to the last, both included.
     Range { first: Ipv4Addr, last: Ipv4Addr },

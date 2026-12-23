@@ -93,6 +93,12 @@ export async function readOf(name, id, given) {
   return result.things ?? result.thing ?? result.value;
 }
 
+/** Whether the user may run an action at one place at least. */
+export async function offers(name) {
+  const { actions } = await ask('GET', '/api/actions');
+  return actions.some((one) => one.name === name);
+}
+
 /** Makes something new and says so. `id`: what it is made at, if it is made at something. */
 export async function make(name, given, id) {
   const made = await readOf(name, id, given);

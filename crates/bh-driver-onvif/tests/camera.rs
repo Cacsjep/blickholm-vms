@@ -92,7 +92,7 @@ fn camera() -> Option<(At, Target)> {
     Some((at, Target { port, login }))
 }
 
-/// Finds it only when it is in the network the system chooses for a group.
+/// Finds it only when it is in a network of this computer and `BH_TEST_CAMERA` is its address.
 #[tokio::test]
 #[ignore = "needs a real camera"]
 async fn the_search_finds_it() {

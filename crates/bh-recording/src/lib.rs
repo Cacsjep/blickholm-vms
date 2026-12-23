@@ -6,11 +6,12 @@
 //! Start, settings, certificate, role, log and the common routes come from `bh-node`. Each feature
 //! is a module with its routes, its background work and its tests, named once in [`features`]:
 //! `management` is the link, `config` asks for what the management server wants of this one, `cameras`
-//! does it, and `viewing` lets `bh-session` show the result.
+//! does it, `search` looks for new ones, and `viewing` lets `bh-session` show the result.
 
 mod cameras;
 mod config;
 mod management;
+mod search;
 #[cfg(test)]
 mod testing;
 mod viewing;
@@ -28,6 +29,7 @@ pub fn features(node: &Node) -> Service {
     let cameras = cameras::Cameras::new(node, Arc::new(cameras::driver));
     cameras.add(&mut service);
     config::add(node, &belonging, &cameras, &mut service);
+    search::add(node, &belonging, cameras::all_drivers(), &mut service);
     bh_session::add(
         service.routes(),
         node.stop(),

@@ -39,6 +39,8 @@ async function answer(world, method, path, body) {
   const open = OPEN[`${method} ${path}`];
   if (open) return open(world, body);
   if (!world.signedIn) return nobody();
+  // Only what the page asks for by name.
+  if (method === 'GET' && path === '/api/actions') return good({ actions: world.user.rights.includes('configure') ? [{ name: 'device.search' }] : [] });
   const [, name] = path.match(/^\/api\/do\/([^/]+)$/) ?? [];
   if (method !== 'POST' || !name) return bad(404, 'http.not_found', 'There is nothing at this path.');
   if (name === 'system.show') {

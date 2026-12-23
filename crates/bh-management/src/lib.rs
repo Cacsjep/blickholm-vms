@@ -16,6 +16,7 @@ mod media;
 mod page;
 mod password;
 pub mod registration;
+mod search;
 pub mod session;
 pub mod setup;
 pub mod system;
@@ -72,6 +73,7 @@ fn catalogue(
     system::register(node, config, &mut catalogue)?;
     bh_devices::add_actions(config, &mut catalogue)?;
     media::register(node, config, &mut catalogue)?;
+    search::register(node, config, &mut catalogue)?;
     Ok(catalogue)
 }
 

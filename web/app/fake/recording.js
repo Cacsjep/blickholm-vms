@@ -2,6 +2,7 @@
 import { failure } from '../../tray/fake/data.js';
 import { idOf } from './data.js';
 import { recordingOf, rule } from './devices.js';
+import { searched } from './search.js';
 
 const PAGE = 200;
 
@@ -136,6 +137,7 @@ const CHANGES = /\.(add|set|remove|trust|retry)$/;
 export async function record(world, name, { targets, with: given = {} }) {
   const it = recordingOf(world);
   if (CHANGES.test(name)) await new Promise((next) => { setTimeout(next, 400); });
+  if (name === 'device.search') return Promise.all(targets.ids.map(async (id) => ({ target: id, ...await searched(it) })));
   if (name === 'rule.list') return [things(it.rules)];
   if (name === 'rule.add') {
     const added = changedRule(rule(100 + it.rules.length, given.name), given);

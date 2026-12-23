@@ -38,3 +38,6 @@
 /* Choosing cameras. */
 .picker { display: flex; flex-direction: column; gap: var(--inset); max-height: calc(var(--row) * 6); overflow-y: auto; padding: var(--inset); }
 .picker .hint { margin: 0; }
+.picker > .row { flex: none; overflow-wrap: anywhere; }
+.picker > .row[aria-pressed='true'], .picker > .row[aria-pressed='true']:hover { background: var(--on-bg); }
+.picker > .row[aria-pressed='true'] :is(.title, .sub) { color: var(--on-fg); }

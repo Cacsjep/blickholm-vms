@@ -21,7 +21,7 @@ const RATE: &str = "stream.rate";
 const GOP: &str = "stream.gop";
 
 /// The device stays connected meanwhile, so its line does not show these steps.
-struct Quiet;
+pub(crate) struct Quiet;
 
 impl Report for Quiet {
     fn step(&self, _: Step, _: StepState) {}

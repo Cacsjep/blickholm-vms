@@ -52,6 +52,14 @@ pub(crate) fn driver(device: &Device) -> Result<Box<dyn Driver>, ApiError> {
     }
 }
 
+/// One of each kind, for what is asked before there is a device.
+pub(crate) fn all_drivers() -> Vec<Arc<dyn Driver>> {
+    let rtsp = RtspDriver::new(&["/".to_owned()]).ok();
+    let rtsp = rtsp.map(|driver| Arc::new(driver) as Arc<dyn Driver>);
+    let onvif: Arc<dyn Driver> = Arc::new(OnvifDriver);
+    [onvif].into_iter().chain(rtsp).collect()
+}
+
 /// What a driver needs of the settings beside address, port and login.
 pub(super) fn path(device: &Device) -> Option<Value> {
     device.settings.get("path").cloned()

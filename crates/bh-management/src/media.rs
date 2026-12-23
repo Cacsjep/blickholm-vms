@@ -187,7 +187,7 @@ async fn lost(this: &Media, request: &Request) -> Option<&'static str> {
     }
 }
 
-fn reach(server: &Server) -> Result<(&str, Trust), ApiError> {
+pub(crate) fn reach(server: &Server) -> Result<(&str, Trust), ApiError> {
     if server.state != RegistrationState::Accepted {
         return Err(ApiError::new(
             "media.not_accepted",
@@ -198,7 +198,7 @@ fn reach(server: &Server) -> Result<(&str, Trust), ApiError> {
     Ok((&server.address, Trust::Pinned(server.fingerprint.clone())))
 }
 
-fn not_visible() -> ApiError {
+pub(crate) fn not_visible() -> ApiError {
     ApiError::new(
         "media.not_visible",
         "There is no such recording server, or you may not see it: load the page again.",

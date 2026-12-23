@@ -65,7 +65,10 @@ const untrusted = (error, change) => recording(`#/device/${deviceId(9)}`, (all, 
 });
 
 /** The wizard as it stands at a step. */
-const adding = (given) => recording(`#/server/${idOf(1)}`, () => {}, { adding: { server: idOf(1), given } });
+const adding = (given, change) => recording(`#/server/${idOf(1)}`, change, { adding: { server: idOf(1), given } });
+
+/** The step of the address, where the search was started and ends in the way that `how` names: see search.js. */
+const searching = (how) => adding({ step: 'address', searches: true }, (all) => { all.search = how; });
 
 /** Every seventh waits, every eleventh is refused. */
 const stateOf = (number) => {
@@ -166,6 +169,18 @@ export const SCENES = {
   'rules-none': recording('#/rules', (all) => { all.rules = []; }),
   'adding-driver': adding({}),
   'adding-address': adding({ step: 'address' }),
+  'adding-search-running': searching('running'),
+  'adding-search-many': searching('many'),
+  'adding-search-few': searching('few'),
+  'adding-search-none': searching('none'),
+  'adding-search-blocked': searching('blocked'),
+  'adding-search-partly': searching('partly'),
+  'adding-search-busy': searching('busy'),
+  'adding-search-not-allowed': searching('not_allowed'),
+  'adding-search-not-accepted': searching('not_accepted'),
+  'adding-search-not-connected': searching('not_connected'),
+  // The service does not offer the search to this user: there is no button.
+  'adding-search-hidden': adding({ step: 'address' }, (all, it) => { it.user.rights = ['see']; }),
   'adding-login': adding({ step: 'login', address: '192.0.2.40' }),
   'adding-summary': adding({ step: 'summary', address: '192.0.2.40', name: 'Gate 2', login: 'viewer', password: 'a quiet green river' }),
   // Confirm it: the sign-in fails.

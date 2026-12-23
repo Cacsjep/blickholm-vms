@@ -180,6 +180,11 @@ impl World {
         Some((self.servers.get(server)?, part))
     }
 
+    /// Every device of the installation, in no order.
+    pub fn devices(&self) -> impl Iterator<Item = &Device> {
+        self.parts.values().flat_map(|part| part.devices.values())
+    }
+
     /// Every camera that is on, at a device that is on, with its server. In no order.
     pub fn cameras(&self) -> impl Iterator<Item = (&Sensor, &Server)> {
         let homes = self.parts.iter();
