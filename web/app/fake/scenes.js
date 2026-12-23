@@ -117,6 +117,9 @@ export const SCENES = {
   'viewing-live-16': viewing([1, 2, 3, null, 5, 6, 7, 8, 9, 10], { layout: '4x4' }),
   // Starting, waiting for the next try, a codec no browser has, not allowed, away with its last picture, no camera.
   'viewing-live-states': viewing([11, 12, 13, 14, 15, 17], { layout: '3x3' }),
+  // Switch sound and objects on: 1 and 2 sound, 3 has a codec no browser knows, 5 fails at the server; 1 and 4 have objects, those of 6 cannot be read.
+  'viewing-live-beside': viewing([1, 2, 3, 4, 5, 6], { layout: '3x3' }),
+  'viewing-archive-beside': viewing([1, 2, 3, 4, 5, 6], { mode: 'archive', layout: '3x3' }),
   'viewing-live-connecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'silent'; }),
   'viewing-live-reconnecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'breaks'; }),
   'viewing-live-refused': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'refused'; }),

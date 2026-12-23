@@ -49,9 +49,12 @@ export class LivePlayer {
   #width;
   #rest = null;
   #isPaused = false;
+  #beside;
 
-  /** `changed()` runs when `view` is another one. */
-  constructor({ camera, connection, face, changed }) {
+  /** `changed()` runs when `view` is another one. `beside`: takes sound and metadata, optional. */
+  constructor({ camera, connection, face, changed, beside = null }) {
+    this.#beside = beside;
+    beside?.start(true, () => this.#sendWish());
     this.#connection = connection;
     this.#face = face;
     this.#sensor = camera.id;
@@ -82,8 +85,15 @@ export class LivePlayer {
     this.#state = {};
     this.#request = this.#connection.request();
     this.#connection.send({ do: 'open', track: this.track, sensor: this.#sensor, stream: 'auto', width: this.#width });
+    this.#beside?.opened();
+    if (this.#beside?.wish) this.#sendWish();
     this.#connection.send({ do: 'live', req: this.#request, tracks: [this.track] });
     this.#changed();
+  }
+
+  #sendWish() {
+    const { sound = false, metadata = false } = this.#beside.wish ?? {};
+    if (!this.#isPaused) this.#connection.send({ do: 'parts', tracks: [this.track], sound, metadata });
   }
 
   /** The cell has another size. */
@@ -108,12 +118,18 @@ export class LivePlayer {
   }
 
   config(message) {
+    if (this.#beside?.hears(message)) return;
     this.#config = message.config;
     this.#problem = null;
     this.#decoder.configure(message);
   }
 
+  parts(message) {
+    this.#beside?.parts(message);
+  }
+
   state(message) {
+    this.#beside?.state(message);
     this.#state = message;
     this.#againAt = message.again_in ? Date.now() + message.again_in * 1000 : null;
     if (NOT_YET.includes(message.phase)) this.#isLive = false;
@@ -121,6 +137,7 @@ export class LivePlayer {
   }
 
   error(message) {
+    if (this.#beside?.hears(message)) return;
     this.#problem = message.error;
     this.#isLive = false;
     this.#changed();
@@ -133,7 +150,12 @@ export class LivePlayer {
   }
 
   frame(frame) {
-    if (frame.kind !== VIDEO || frame.request !== this.#request || frame.config !== this.#config) return;
+    if (frame.request !== this.#request) return;
+    if (frame.kind !== VIDEO) {
+      this.#beside?.frame(frame);
+      return;
+    }
+    if (frame.config !== this.#config) return;
     if (this.#decoder.queued > QUEUE && !frame.decodeOnly) {
       if (!frame.start) {
         this.#decoder.needsStart = true;
@@ -169,6 +191,7 @@ export class LivePlayer {
       return;
     }
     this.#knownAt = null;
+    this.#beside?.shown(time);
     if (!this.#isTold) this.#connection.send({ do: 'shown', track: this.track, ms: Math.round(performance.now() - this.#begun) });
     this.#isTold = true;
     if (this.#isLive) return;
@@ -193,6 +216,7 @@ export class LivePlayer {
     this.#hidden.clear();
     this.#knownAt = null;
     this.#decoder.reset();
+    this.#beside?.begin();
   }
 
   #retry = () => {
@@ -223,6 +247,7 @@ export class LivePlayer {
     clearTimeout(this.#rest);
     this.#cut();
     this.#decoder.close();
+    this.#beside?.stop();
     this.#connection.remove(this);
   }
 }

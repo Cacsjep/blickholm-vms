@@ -18,6 +18,7 @@ const between = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 export class Zoom {
   #box;
   #canvas;
+  #over;
   #changed;
   #scale = 1;
   #middle = { x: 0.5, y: 0.5 };
@@ -32,8 +33,9 @@ export class Zoom {
   #sizes = new ResizeObserver(() => this.#apply());
   #pixels = new MutationObserver(() => this.#apply());
 
-  /** `box`: the cell. `changed(scale)` runs when the scale is another one. */
-  constructor({ box, canvas, changed }) {
+  /** `box`: the cell. `over`: what lies over the picture and goes with it. `changed(scale)` runs when the scale is another one. */
+  constructor({ box, canvas, over, changed }) {
+    this.#over = over;
     this.#box = box;
     this.#canvas = canvas;
     this.#changed = changed;
@@ -66,16 +68,19 @@ export class Zoom {
   }
 
   #apply() {
-    const { style } = this.#canvas;
     if (!this.isZoomed) {
-      style.transform = '';
+      this.#place('');
       return;
     }
     const { w, h: ht, pw, ph } = this.#lie();
     if (!pw || !ph) return;
     this.#middle = { x: this.#kept(this.#middle.x, w, pw), y: this.#kept(this.#middle.y, ht, ph) };
     const [x, y] = [(0.5 - this.#middle.x) * pw * this.#scale, (0.5 - this.#middle.y) * ph * this.#scale];
-    style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${this.#scale.toFixed(4)})`;
+    this.#place(`translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${this.#scale.toFixed(4)})`);
+  }
+
+  #place(transform) {
+    for (const { style } of [this.#canvas, this.#over]) style.transform = transform;
   }
 
   #set(scale, middle = this.#middle) {

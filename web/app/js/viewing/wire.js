@@ -3,6 +3,8 @@
 
 const HEADER = 32;
 export const VIDEO = 1;
+export const SOUND = 2;
+export const METADATA = 3;
 
 /** The bits of the second byte. */
 const FLAGS = { start: 1, decodeOnly: 2, lastKnown: 4, gapBefore: 8, lossBefore: 16, last: 32 };

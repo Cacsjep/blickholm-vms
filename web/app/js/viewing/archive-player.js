@@ -8,6 +8,8 @@ import { stamp, VIDEO } from './wire.js';
 
 /** So many bytes may be on their way or wait here. */
 const WINDOW = 4_000_000;
+/** So much more may come at once when sound is switched on: it goes before the pictures that were sent already. */
+const MORE = 1_000_000;
 /** Pictures that are decoded ahead when playing forward, those still in the decoder included. */
 const AHEAD = 8;
 /** Pictures after the wanted one that are kept: a step on needs them. */
@@ -58,9 +60,13 @@ export class ArchivePlayer {
   #isInGap = false;
   #isTold = false;
   #said = '';
+  #beside;
 
-  /** `clock()`: the time of the session. `changed()` runs when `view` is another one. */
-  constructor({ camera, connection, face, clock, changed }) {
+  /** `clock()`: the time of the session. `changed()` runs when `view` is another one.
+   *  `beside`: takes sound and metadata. */
+  constructor({ camera, connection, face, clock, changed, beside }) {
+    this.#beside = beside;
+    beside.start(false, () => this.#wished());
     this.#connection = connection;
     this.#face = face;
     this.#sensor = camera.id;
@@ -76,6 +82,8 @@ export class ArchivePlayer {
     this.#configs.clear();
     this.#setUp = null;
     this.#connection.send({ do: 'open', track: this.track, sensor: this.#sensor, stream: 'auto', width: this.#face.width });
+    this.#beside.opened();
+    if (this.#beside.wish) this.#sendWish();
     if (this.#asked) this.#ask(this.#asked);
     this.#changed();
   }
@@ -114,7 +122,30 @@ export class ArchivePlayer {
     this.#credit();
   }
 
+  /** What was sent already has no sound yet, so it is wanted from the time that is shown. */
+  #sendWish(isPlaying = false) {
+    const { sound = false, metadata = false } = this.#beside.wish ?? {};
+    this.#connection.send({ do: 'parts', tracks: [this.track], sound, metadata, ...(isPlaying && { from: stamp(this.#clock() / 1000) }) });
+  }
+
+  /** The reader switched something. */
+  #wished() {
+    if (!this.#isUp) return;
+    const isPlaying = this.#asked?.way === 'forward' && !this.#asked.keys && this.#request !== 0;
+    this.#sendWish(isPlaying);
+    if (!this.#beside.wish || !this.#asked) return;
+    // An answer that is over has to be given again; else the video goes on as it is.
+    if ((this.#asked.way === 'goto' && this.#beside.wish.metadata) || (isPlaying && this.#isWhole)) this.#ask(this.#asked);
+    else if (isPlaying) this.#allow(MORE);
+  }
+
+  #allow(bytes) {
+    this.#inFlight += bytes;
+    this.#connection.send({ do: 'more', track: this.track, bytes });
+  }
+
   #forget() {
+    this.#beside.begin();
     this.#decoder.reset();
     this.#rewind?.stop();
     this.#rewind = null;
@@ -138,8 +169,13 @@ export class ArchivePlayer {
   // ---------- what the server says
 
   config(message) {
+    if (this.#beside.hears(message)) return;
     this.#configs.set(message.config, message);
     this.#feed();
+  }
+
+  parts(message) {
+    this.#beside.parts(message);
   }
 
   position(message) {
@@ -160,6 +196,7 @@ export class ArchivePlayer {
 
   error(message) {
     if (message.req && message.req !== this.#request) return;
+    if (this.#beside.hears(message)) return;
     this.#problem = message.error;
     this.#changed();
   }
@@ -172,8 +209,13 @@ export class ArchivePlayer {
   }
 
   frame(frame) {
-    if (frame.kind !== VIDEO || frame.request !== this.#request) return;
+    if (frame.request !== this.#request) return;
     this.#inFlight -= frame.data.length;
+    if (frame.kind !== VIDEO) {
+      this.#beside.frame(frame);
+      this.#credit();
+      return;
+    }
     this.#held += frame.data.length;
     this.#isWhole ||= frame.last;
     if (this.#rewind) this.#rewind.add(frame);
@@ -240,13 +282,11 @@ export class ArchivePlayer {
   /** The server sends only as much as it was allowed to, so a slow page never fills up. */
   #credit() {
     if (this.#asked?.way === 'goto' || !this.#request || this.#isWhole) return;
-    const free = WINDOW - this.#held - this.#inFlight;
+    const free = WINDOW - this.#held - this.#beside.held - this.#inFlight;
     // A group longer than the window has to come whole before it can be played backward.
     const isStarved = this.#rewind?.isWaiting && this.#inFlight <= 0;
     if (free < WINDOW / 2 && !isStarved) return;
-    const bytes = isStarved ? WINDOW : free;
-    this.#inFlight += bytes;
-    this.#connection.send({ do: 'more', track: this.track, bytes });
+    this.#allow(isStarved ? WINDOW : free);
   }
 
   #came(image, time) {
@@ -277,10 +317,11 @@ export class ArchivePlayer {
 
   // ---------- what the session does with every repaint
 
-  /** Draws what belongs to the time `now`. */
-  tick(now) {
+  /** Draws what belongs to the time `now`. `rate`: how fast the clock runs, 0 when it stands. */
+  tick(now, rate) {
     if (this.#rewind) this.#tickBack(now);
     else this.#tickForward(now);
+    this.#beside.tick(now, rate);
     if (this.#request) this.#feed();
     if (this.#asked && this.#asked.way !== 'goto') {
       const isGap = this.gap(now) !== null && !(this.isAtEnd && this.#shown);
@@ -421,6 +462,7 @@ export class ArchivePlayer {
   stop() {
     this.#forget();
     this.#decoder.close();
+    this.#beside.stop();
     this.#connection.remove(this);
   }
 }

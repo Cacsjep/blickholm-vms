@@ -132,7 +132,12 @@ export class ViewingArea {
   #make(id) {
     const camera = this.#camera(id) ?? { id, name: t('view.gone.name'), server: null };
     const place = () => this.#shown.inSight.indexOf(id);
-    return new Cell({ camera, connections: this.#connections, enlarge: () => this.#enlarge(place()), remove: () => this.#remove(place()) });
+    return new Cell({ camera, connections: this.#connections, enlarge: () => this.#enlarge(place()), remove: () => this.#remove(place()), sounds: () => this.#mute() });
+  }
+
+  /** Only one camera is heard at a time. */
+  #mute() {
+    for (const cell of this.#cells.values()) cell.mute();
   }
 
   #setLayout(layout) {

@@ -15,6 +15,9 @@ import { pill, sign } from '../../../js/ui.js';
 export class Face {
   canvas = h('canvas', { class: 'live-pic', width: 16, height: 9 });
   #context = this.canvas.getContext('2d', { alpha: false });
+  /** The frames round objects lie over the picture and are as large as it. */
+  over = h('canvas', { class: 'live-over', width: 16, height: 9, 'aria-hidden': 'true' });
+  #boxes = [];
   #name = h('span', { class: 'live-name', draggable: 'true' });
   #recording = h('i', { class: 'live-rec', 'data-tip': t('view.recording'), role: 'img', 'aria-label': t('view.recording'), hidden: true });
   #motion = h('i', { class: 'live-motion', 'data-tip': t('view.motion'), role: 'img', 'aria-label': t('view.motion'), hidden: true });
@@ -29,7 +32,7 @@ export class Face {
   hasPicture = false;
   /** So many times as large the picture is shown (the digital zoom). */
   zoom = 1;
-  el = h('div', { class: 'live', 'data-shows': 'none' }, this.canvas, this.#inside,
+  el = h('div', { class: 'live', 'data-shows': 'none' }, this.canvas, this.over, this.#inside,
     h('div', { class: 'live-veil' }, this.#over), h('div', { class: 'live-marks' }, this.#recording, this.#motion), this.#name);
 
   /** `resized(width)` gets the width of the picture's place in pixels of the screen. */
@@ -63,13 +66,36 @@ export class Face {
     if (this.canvas.width !== w || this.canvas.height !== ht) {
       Object.assign(this.canvas, { width: w, height: ht });
       this.el.style.setProperty('--ratio', width / height);
+      if (this.#boxes.length) this.#drawBoxes();
     }
     this.#context.drawImage(image, 0, 0, w, ht);
     if (!keep) image.close();
     this.hasPicture = true;
   }
 
+  /** Frames round objects, `{ x, y, width, height }` as shares of the picture. They stay until there are others. */
+  boxes(boxes) {
+    if (!boxes.length && !this.#boxes.length) return;
+    this.#boxes = boxes;
+    this.#drawBoxes();
+  }
+
+  #drawBoxes() {
+    const { width, height } = this.canvas;
+    // Another size also empties it.
+    Object.assign(this.over, { width, height });
+    const context = this.over.getContext('2d');
+    const line = Math.max(1, Math.round(window.devicePixelRatio || 1)) * 2;
+    const colour = getComputedStyle(this.el).getPropertyValue('--fill').trim();
+    // A dark line below the bright one, so it is seen on every picture.
+    for (const [style, wide] of [['#000', line * 2], [colour, line]]) {
+      Object.assign(context, { strokeStyle: style, lineWidth: wide });
+      for (const box of this.#boxes) context.strokeRect(box.x * width, box.y * height, box.width * width, box.height * height);
+    }
+  }
+
   forget() {
+    this.boxes([]);
     this.hasPicture = false;
   }
 

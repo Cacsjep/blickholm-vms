@@ -12,7 +12,7 @@ const LAST_TRACK = 0xffff;
 /** A service closed the connection itself; the reason is the code of its error. */
 const REFUSED = 4000;
 /** What the recording server says about a track, each the name of a method of its handler. */
-const WORDS = ['config', 'position', 'state', 'error', 'end'];
+const WORDS = ['config', 'parts', 'position', 'state', 'error', 'end'];
 
 let makeSocket = (path) => new WebSocket(`${location.protocol === 'http:' ? 'ws' : 'wss'}://${location.host}${path}`);
 

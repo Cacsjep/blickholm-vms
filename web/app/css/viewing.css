@@ -30,6 +30,9 @@
 .live-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--t3) var(--ease), filter var(--t2) var(--ease); }
 .live:is([data-shows='pic'], [data-behind]) .live-pic { opacity: 1; }
 .live:is([data-dim], [data-behind]) .live-pic { filter: brightness(0.35) saturate(0.6); }
+/* The frames round objects belong to a picture of now. */
+.live-over { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.live:is([data-dim], :not([data-shows='pic'])) .live-over { visibility: hidden; }
 .vw-cell.zoomed .live { cursor: grab; user-select: none; }
 .vw-cell.panning .live { cursor: grabbing; }
 .vw-cell.framing .live { cursor: crosshair; user-select: none; }
@@ -74,8 +77,13 @@
 .vw-cell:is(:hover, :focus-visible, .big) > .vw-tools, .vw-tools:focus-within { opacity: 1; }
 @media (hover: none) { .vw-cell.selected > .vw-tools { opacity: 1; } }
 .vw-tool { display: grid; place-items: center; width: var(--ctl-xs); height: var(--ctl-xs); padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--on-over); cursor: pointer; }
+.vw-tool[hidden] { display: none; }
+.vw-tool.on { background: var(--fill); color: var(--on-fill); }
+.vw-tool.bad { background: var(--danger); color: var(--on-danger); }
+/* Which camera is heard, and that one is not, is seen without the pointer. */
+.vw-tools:has(> .on) { opacity: 1; }
 .vw-tool :is(svg, .sign) { display: block; width: 16px; height: 16px; }
-.vw-tool:hover { background: rgba(255, 255, 255, 0.22); }
+.vw-tool:not(.on):hover { background: rgba(255, 255, 255, 0.22); }
 .vw-tool:focus-visible, .vw-zoom:focus-visible { outline: 2px solid var(--on-over); outline-offset: -2px; }
 
 .vw-zoom { position: absolute; right: var(--inset); bottom: var(--inset); z-index: 4; display: flex; align-items: center; gap: var(--inset); height: var(--ctl-xs); padding: 0 var(--inset); border: 0; border-radius: 9px; background: var(--over); color: var(--on-over); font: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }

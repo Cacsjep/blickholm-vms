@@ -2,6 +2,7 @@
 // media connection (web/app/js/viewing/connection.js) with pictures made here.
 import { failure } from '../../tray/fake/data.js';
 import { writeFrame } from '../js/viewing/wire.js';
+import { FakeParts } from './beside.js';
 import { readTrouble } from './cameras.js';
 import { Pictures, RATE } from './pictures.js';
 import { gapAt, GROUP, hasGroup, isMotion, nearestGroup } from './recordings.js';
@@ -89,17 +90,34 @@ class Track {
   #wake = () => {};
   /** What takes the pictures of the group that is being made. */
   #made = () => {};
+  #beside;
+  /** The time up to which a recording that plays forward was sent, or null. */
+  #sentTo = null;
 
   constructor(socket, { track, sensor }) {
     this.#socket = socket;
     this.#track = track;
     ({ number: this.#number, how: this.#how } = readTrouble(sensor));
+    this.#beside = new FakeParts(this.#number, {
+      say: (message) => this.#say(message),
+      frame: (frame) => {
+        this.#credit -= frame.data.length;
+        this.#socket.frame({ track: this.#track, request: this.#request, ...frame });
+      },
+    });
   }
 
   #say(message) { this.#socket.say({ track: this.#track, ...message }); }
 
+  parts(message) {
+    this.#beside.want(message);
+    if (this.#sentTo === null || !message.from) return;
+    for (let time = Date.parse(message.from); time < this.#sentTo; time += FRAME) this.#beside.give(time);
+  }
+
   /** What was asked for before ends. */
   #begin(request) {
+    this.#sentTo = null;
     this.#request = request;
     this.#credit = 0;
     for (const timer of this.#timers) clearInterval(timer);
@@ -148,7 +166,11 @@ class Track {
     this.#timers.push(setInterval(tell, STATE_EVERY));
     if (this.#how === 'last_known') this.#lastKnown();
     if (isStuck) return;
-    const pictures = this.#make((picture) => this.#frame(picture));
+    this.#beside.begin();
+    const pictures = this.#make((picture) => {
+      this.#beside.give(picture.time);
+      this.#frame(picture);
+    });
     let count = 0;
     this.#timers.push(setInterval(() => {
       pictures.add(Date.now(), count % (2 * RATE) === 0);
@@ -157,7 +179,7 @@ class Track {
   }
 
   #state(isStuck) {
-    const base = { error: null, again_in: null, recording: !isStuck && this.#number % 2 === 1, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
+    const base = { ...this.#beside.told, error: null, again_in: null, recording: !isStuck && this.#number % 2 === 1, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
     if (this.#how === 'waiting') return { ...base, phase: 'waiting', step: 'sign_in', error: failure('driver.sign_in', 'The camera refused the user name or the password: enter them again at the device.'), again_in: 12 };
     if (isStuck) return { ...base, phase: 'preparing', step: this.#how === 'starting' ? 'sign_in' : 'find' };
     return { ...base, phase: 'running', step: null };
@@ -184,6 +206,7 @@ class Track {
 
   async goto({ req, at, frames }) {
     this.#begin(req);
+    this.#beside.begin();
     const time = Date.parse(at);
     const from = Math.floor(time / GROUP) * GROUP;
     const near = { before: iso(nearestGroup(this.#number, from - GROUP, -1)), after: iso(nearestGroup(this.#number, from + GROUP, 1)) };
@@ -204,11 +227,15 @@ class Track {
     });
     for (let place = 0; place < count; place += 1) await pictures.add(from + place * FRAME, place === 0);
     await pictures.flush();
-    if (this.#request === req && held) this.#frame(held, { last: true });
+    if (this.#request !== req || !held) return;
+    if (frames !== 'key') this.#beside.give(time, false);
+    this.#frame(held, { last: true });
   }
 
   async play({ req, from, direction, frames }) {
     this.#begin(req);
+    this.#beside.begin();
+    const isWithParts = direction !== 'backward' && frames !== 'key';
     const way = direction === 'backward' ? -1 : 1;
     let next = nearestGroup(this.#number, Date.parse(from), way);
     let before = Math.floor(Date.parse(from) / GROUP) * GROUP - way * GROUP;
@@ -222,7 +249,11 @@ class Track {
         if (this.#request !== req) return;
       }
       const gapBefore = !hasGroup(this.#number, next - GROUP);
-      group.forEach((picture, place) => this.#frame(picture, { gapBefore: gapBefore && place === 0 }));
+      group.forEach((picture, place) => {
+        if (isWithParts && picture.time >= Date.parse(from)) this.#beside.give(picture.time);
+        this.#frame(picture, { gapBefore: gapBefore && place === 0 });
+      });
+      if (isWithParts) this.#sentTo = next + GROUP;
       before = next;
       next = nearestGroup(this.#number, next + way * GROUP, way);
     }

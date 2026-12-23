@@ -155,7 +155,8 @@ export class Session {
     // The recordings of the present are not all on the disk yet.
     if (this.#isRunning && this.#speed > 0 && this.now() > Date.now()) this.pause();
     const now = this.clock();
-    for (const player of this.#players) player.tick(now);
+    const rate = this.#isRunning ? this.#speed : 0;
+    for (const player of this.#players) player.tick(now, rate);
     this.#stepped();
     this.#watchSpeed(active);
     this.#painted();
