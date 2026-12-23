@@ -2,25 +2,36 @@
 
 use std::time::{Duration, Instant};
 
-use bh_archive::{ArchiveError, Direction, Found, GapReason, Recorded};
+use bh_archive::{ArchiveError, Direction, Found, GapReason, PartKind, Recorded};
 use bh_media::{Flags, StartPoint, UtcMicros};
 
+use super::beside::{Part, recorded_parts};
 use super::choice::choose;
 use super::message::{Frames, Gap, Say};
-use super::out::{Ended, Picture};
+use super::out::{Ended, Out, Picture};
 use super::shelf::{Hole, Next, Outcome, Shelf, end_of, just_before, on_disk};
 use super::stamp::{down, iso, up};
+use super::strip::Strips;
 use super::track::{Credit, Work};
 
 /// After it new streams and storages are looked for.
 const FRESH: Duration = Duration::from_secs(30);
 /// A smaller hole is only an estimate of how long the last picture was shown.
-const HOLE: i64 = 1_000_000;
+pub(super) const HOLE: i64 = 1_000_000;
+/// A picture of a moment comes with the metadata of so much before it.
+const AROUND: i64 = 1_000_000;
 
 /// The readers of a track. They keep their place and their open file from one request to the
 /// next, which makes a jump near the last one fast.
 #[derive(Default)]
-pub(super) struct Place(Option<(Shelf, Instant)>);
+pub(super) struct Place(Option<Opened>);
+
+struct Opened {
+    shelf: Shelf,
+    /// What is recorded beside the video.
+    parts: Vec<Part>,
+    since: Instant,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Asked {
@@ -43,21 +54,37 @@ impl Place {
             Some(stream.id.as_str().to_owned())
         });
         let done = on_disk(move || {
-            let (mut shelf, since) = known.unwrap_or_else(|| {
-                let shelf = Shelf::open(&*cameras, &sensor, preferred.as_deref());
-                (shelf, Instant::now())
+            let mut opened = known.unwrap_or_else(|| Opened {
+                shelf: Shelf::open(&*cameras, &sensor, preferred.as_deref()),
+                parts: recorded_parts(&*cameras, &sensor),
+                since: Instant::now(),
             });
-            let done = act(&mut shelf)?;
-            Ok((done, (shelf, since)))
+            let done = act(&mut opened.shelf)?;
+            Ok((done, opened))
         });
-        let (done, shelf) = done.await?;
-        self.0 = Some(shelf);
+        let (done, opened) = done.await?;
+        self.0 = Some(opened);
         Ok(done)
     }
 
     /// Before a new request, never in the middle of one.
     fn refresh(&mut self) {
-        self.0 = self.0.take().filter(|(_, since)| since.elapsed() < FRESH);
+        self.0 = self
+            .0
+            .take()
+            .filter(|opened| opened.since.elapsed() < FRESH);
+    }
+
+    /// Says which parts are recorded, unless the viewer knows it.
+    async fn tell_parts(&self, work: &mut Work) -> Result<(), Ended> {
+        let parts = self.0.as_ref().map(|opened| &opened.parts);
+        let Some(parts) = parts.filter(|parts| work.parts_told.as_ref() != Some(*parts)) else {
+            return Ok(());
+        };
+        let track = work.out.track;
+        let parts = parts.clone();
+        work.parts_told = Some(parts.clone());
+        say(work, Say::Parts { track, parts }).await
     }
 }
 
@@ -69,7 +96,9 @@ pub(super) async fn goto(
     frames: Frames,
 ) -> Result<(), Ended> {
     place.refresh();
-    let start = match place.with(work, move |shelf| shelf.seek(at)).await? {
+    let found = place.with(work, move |shelf| shelf.seek(at)).await?;
+    place.tell_parts(work).await?;
+    let start = match found {
         Found::At(start) => start,
         found => {
             let hole = found.hole().unwrap_or_default();
@@ -104,6 +133,10 @@ pub(super) async fn goto(
         return Err(Ended::Over);
     }
     say_found(work, req, start, survey.end, survey.frames).await?;
+    // Sound says nothing beside a picture that stands still.
+    let around = survey.wanted.get().saturating_sub(AROUND);
+    let around = UtcMicros::new(around).map_or(start, |around| around.max(start));
+    let mut strips = Strips::new(work, req, around, &[PartKind::Metadata]);
     let mut sent = 0;
     while sent < survey.frames {
         let is_first = sent == 0;
@@ -116,6 +149,7 @@ pub(super) async fn goto(
                 break;
             }
             sent += 1;
+            strips.until(work, frame.time, false, None).await?;
             let flags = Flags {
                 last_of_answer: sent == survey.frames,
                 ..flags(frame, Some(survey.wanted))
@@ -143,6 +177,9 @@ pub(super) async fn forward(
     if asked.frames == Frames::Key {
         return starts(work, place, asked, (Direction::Forward, start), credit).await;
     }
+    let kinds = [PartKind::Sound, PartKind::Metadata];
+    // In a gap the video begins behind it, and so does the rest.
+    let mut strips = Strips::new(work, req, asked.from.max(start), &kinds);
     let mut shown_to = start.get();
     let mut is_after_hole = false;
     loop {
@@ -155,6 +192,8 @@ pub(super) async fn forward(
             }
             let mut flags = flags(frame, Some(asked.from));
             flags.gap_before |= std::mem::take(&mut is_after_hole);
+            let strips = strips.until(work, frame.time, flags.gap_before, Some(credit));
+            strips.await?;
             send(work, req, frame, flags, Some(credit)).await?;
             shown_to = shown_to.max(end_of(frame));
         }
@@ -248,7 +287,9 @@ async fn begin(
         };
         Ok(start.map(|start| (start, found.hole())))
     };
-    match place.with(work, find).await? {
+    let next = place.with(work, find).await?;
+    place.tell_parts(work).await?;
+    match next {
         Some(next) => go(work, asked.req, next).await.map(Some),
         None => Ok(None),
     }
@@ -288,12 +329,22 @@ async fn send(
         config: &frame.config,
         data: &frame.data,
     };
+    paced(next, &mut work.out, picture, credit).await
+}
+
+/// Sends a frame once there is credit for it, unless `next` comes first.
+pub(super) async fn paced(
+    next: impl Future<Output = ()>,
+    out: &mut Out,
+    picture: Picture<'_>,
+    credit: Option<&Credit>,
+) -> Result<(), Ended> {
     let sending = async {
         if let Some(credit) = credit {
             credit.wait().await;
-            credit.spend(frame.data.len());
+            credit.spend(picture.data.len());
         }
-        work.out.picture(picture).await
+        out.picture(picture).await
     };
     tokio::select! {
         biased;

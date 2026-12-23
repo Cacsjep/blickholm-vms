@@ -1,7 +1,7 @@
 //! What was recorded of one camera, read as one: its streams on each storage. Where the wanted
 //! stream has nothing, another one may. Every call waits for the disk.
 
-use bh_archive::{ArchiveError, Direction, Found, GapReason, Reader, Recorded};
+use bh_archive::{ArchiveError, Direction, Found, GapReason, PartKind, Reader, Recorded};
 use bh_media::{StartPoint, UtcMicros};
 use bh_model::error::ApiError;
 use bh_model::id::SensorId;
@@ -78,6 +78,22 @@ impl Shelf {
         found.sort_by_key(|(is_other, _)| *is_other);
         Self {
             readers: found.into_iter().map(|(_, reader)| reader).collect(),
+            current: 0,
+        }
+    }
+
+    /// The recorded sound or metadata of the camera instead of its video.
+    pub(super) fn of_part(cameras: &dyn Cameras, sensor: &SensorId, kind: PartKind) -> Self {
+        let mut readers = Vec::new();
+        for storage in cameras.storages() {
+            for key in storage.archive.parts() {
+                if key.sensor() == sensor.as_str() && key.part() == Some(kind) {
+                    readers.push(storage.archive.reader(key));
+                }
+            }
+        }
+        Self {
+            readers,
             current: 0,
         }
     }
@@ -219,6 +235,32 @@ impl Shelf {
             frames.push(frame);
         }
         Ok((frames, false))
+    }
+
+    /// Frames shown from `from` on, up to the first one behind `until`. None: nothing follows now.
+    pub(super) fn stretch(
+        &mut self,
+        from: UtcMicros,
+        until: i64,
+    ) -> Result<Vec<Recorded>, ArchiveError> {
+        let (mut frames, mut bytes) = (Vec::new(), 0);
+        let Some(reader) = self.readers.get_mut(self.current) else {
+            return Ok(frames);
+        };
+        while bytes < BATCH
+            && let Some(frame) = reader.read()?
+        {
+            if frame.time < from {
+                continue;
+            }
+            let is_last = frame.time.get() > until;
+            bytes += frame.data.len();
+            frames.push(frame);
+            if is_last {
+                break;
+            }
+        }
+        Ok(frames)
     }
 
     /// Reads the group that begins at `start` as far as it is needed for the picture at `at`.

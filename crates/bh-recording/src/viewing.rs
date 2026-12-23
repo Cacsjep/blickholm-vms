@@ -146,7 +146,7 @@ mod tests {
 
     use super::*;
     use crate::config::World;
-    use crate::testing::{LARGE, Rig, SENSOR, handed};
+    use crate::testing::{LARGE, METADATA, Rig, SENSOR, SOUND, handed, with_parts};
 
     #[tokio::test]
     async fn a_camera_of_the_pipeline_can_be_watched() {
@@ -180,5 +180,32 @@ mod tests {
         drop(viewer);
         rig.cameras.end().await;
         assert!(rig.cameras.running(&sensor).is_none());
+    }
+
+    #[tokio::test]
+    async fn only_a_part_that_is_recorded_can_be_watched() {
+        let rig = Rig::new();
+        let mut world = World::default();
+        world.take(handed(1, true, rig.puts()));
+        with_parts(&mut world, false);
+        rig.cameras.apply(world).await;
+        let cameras: &dyn bh_session::Cameras = &rig.cameras;
+        let sensor = SensorId::parse(SENSOR).unwrap();
+        let metadata = StreamId::parse(METADATA).unwrap();
+        let viewer = soon(async {
+            loop {
+                match cameras.view(&sensor, &metadata) {
+                    Some(viewer) => return viewer,
+                    None => sleep(Duration::from_millis(5)).await,
+                }
+            }
+        })
+        .await;
+        let parts = cameras.running(&sensor).unwrap().parts;
+        assert_eq!((parts.len(), &parts[0].stream), (1, &metadata));
+        let sound = StreamId::parse(SOUND).unwrap();
+        assert!(cameras.view(&sensor, &sound).is_none());
+        drop(viewer);
+        rig.cameras.end().await;
     }
 }

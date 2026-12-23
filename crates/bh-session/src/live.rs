@@ -11,14 +11,17 @@ use super::choice::choose;
 use super::message::{Say, unknown_camera};
 use super::out::{Ended, Picture};
 use super::track::Work;
-use super::{Line, Viewer, now};
+use super::{Line, Viewer, live_parts, now};
 
 /// Until the camera is looked for again. What it does meanwhile the state says.
-const LOOK_AGAIN: Duration = Duration::from_millis(300);
+pub(super) const LOOK_AGAIN: Duration = Duration::from_millis(300);
 /// Frames that waited for longer are left out up to the next start point.
 const LATE: i64 = 3_000_000;
 
 pub(super) async fn play(work: &mut Work, req: u32) -> Result<(), Ended> {
+    // Other parts may be recorded than there are live, so they are said again after this.
+    work.parts_told = None;
+    let _parts = live_parts::start(work, req);
     let next = work.next_order();
     tokio::select! {
         biased;
@@ -62,6 +65,11 @@ async fn show(work: &mut Work, req: u32) -> Result<(), Ended> {
     }
 }
 
+/// Whether it waited for too long to be of use live.
+pub(super) fn is_late(frame: &Frame) -> bool {
+    now().saturating_sub(frame.arrival().get()) > LATE
+}
+
 fn off(name: &str) -> ApiError {
     let sentence =
         format!("There is no video from {name}, because it is switched off: switch it on.");
@@ -83,7 +91,7 @@ async fn follow(work: &mut Work, req: u32, mut viewer: Box<dyn Viewer>) -> Resul
     while let Some(viewed) = viewer.next().await {
         let frame = &viewed.frame;
         let time = clock.time(frame);
-        if !viewed.is_past && now().saturating_sub(frame.arrival().get()) > LATE {
+        if !viewed.is_past && is_late(frame) {
             is_behind = true;
         } else if is_behind && !frame.is_key_frame() {
             continue;
@@ -123,7 +131,7 @@ async fn send(
 /// The time a frame is shown at: the distances are those of the stream, which are even, and the
 /// time of day is that of the arrival, which is not.
 #[derive(Default)]
-struct Clock {
+pub(super) struct Clock {
     /// Arrival and time in the stream of the frame it counts from.
     from: Option<(i64, i64)>,
     last: Option<i64>,
@@ -135,7 +143,7 @@ impl Clock {
     const LOOSE: i64 = 500_000;
 
     /// Time and duration. Of a duration only the distance to the frame before is known.
-    fn time(&mut self, frame: &Frame) -> (UtcMicros, u32) {
+    pub(super) fn time(&mut self, frame: &Frame) -> (UtcMicros, u32) {
         let arrival = frame.arrival().get();
         let media = i64::try_from(frame.media_time().micros()).unwrap_or(i64::MAX);
         let distance = self.last.map(|last| media.saturating_sub(last));

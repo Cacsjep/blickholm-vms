@@ -62,7 +62,7 @@ Time from click to first picture: [M] in `docs\architecture.md` 4 for the camera
 - `<storage>\<server>\<sensor>\<stream>\<UTC date>\<UTC time>.mp4` and one `day.idx` per folder.
 - A stream is written once, however many rules want it. Each fragment says the days a rule named (the longest) or "those of the storage". So a rule can be deleted without losing what it recorded. When rules name different storages, that of the rule that keeps the longest is taken.
 - **Codecs**: H.264 and H.265. MJPEG and AV1 are neither unpacked (`bh-rtp`) nor recorded yet: such a stream is `unusable`.
-- **Sound and metadata**, **built**: streams of a kind of their own (`model.md` 3). A rule's flags decide (`bh_model::rule::beside`). Each has its own session, opened after the video and given up first when the camera's sessions are full: a notice, the video goes on. They lie in files of their own beside the video, folders `<stream id>.sound` and `<stream id>.metadata` in its storage, and live and die with the video of the same time. Sample entries: `ulaw`, `alaw`, `mp4a`, `Opus`; `metx` with the ONVIF namespace (ONVIF Export File Format). Empty metadata documents are counted, not stored. Not built: joining them with the video at export, and sending them to the page (section 8).
+- **Sound and metadata**, **built**: streams of a kind of their own (`model.md` 3). A rule's flags decide (`bh_model::rule::beside`). Each has its own session, opened after the video and given up first when the camera's sessions are full: a notice, the video goes on. They lie in files of their own beside the video, folders `<stream id>.sound` and `<stream id>.metadata` in its storage, and live and die with the video of the same time. Sample entries: `ulaw`, `alaw`, `mp4a`, `Opus`; `metx` with the ONVIF namespace (ONVIF Export File Format). Empty metadata documents are counted, not stored. Export: section 12.
 - A **fragment** ends after 2 s, 8 MB or 4,096 frames, and before every start point. So every start point begins a fragment.
 - A **segment** ends at the first start point after 10 minutes or 1 GiB; the first one of a stream after 5 to 10, so that ends are spread. It ends at once when the codec or its parameters change, when the clock was set, and at a pause of 10 minutes. Without a start point it ends after 20 minutes or 2 GiB, and the next is marked "continues".
 
@@ -126,7 +126,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 - **WebCodecs**: exact pictures, any speed, reverse, low delay, runs in a worker, needs HTTPS [D]. Chrome, Edge, Safari 26, Firefox on desktop since 130; not Firefox on Android [D]. Not: MSE (no reverse), WebRTC (no exact seek), HLS (seconds of delay).
 - The page asks the browser per codec and size first (`isConfigSupported`). H.265 depends on the computer in Chrome, Edge and Firefox; Safari has it [D]. AV1 is not promised everywhere [D].
 - The server never encodes. When the browser cannot decode the recorded codec, **there is no playback in that browser**, and the page says why: "This browser cannot decode H.265 on this computer." It offers what helps: another browser or the system's H.265 support; the clip as a file; for new recordings, H.264 at the camera or a second recorded stream. Live falls back to the small stream if that can be decoded. The page warns when such a codec is chosen for recording.
-- G.711 in our own script, AAC and Opus by WebCodecs, once sound is sent. Browsers without WebCodecs get `clip.mp4` in a `<video>` element (not built).
+- G.711 in our own script, AAC and Opus by WebCodecs. Browsers without WebCodecs get `clip.mp4` in a `<video>` element (not built).
 
 ## 8. The media connection
 
@@ -145,39 +145,54 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 {"do":"live","req":6,"tracks":[1,2]}
 {"do":"goto","req":7,"tracks":[1,2],"at":"2027-03-01T13:03:27.400Z","frames":"all"}
 {"do":"play","req":8,"tracks":[1,2],"from":"...","direction":"forward","frames":"key"}
+{"do":"parts","tracks":[1],"sound":true,"metadata":false,"from":"..."}
 {"do":"more","track":1,"bytes":4000000}
 {"do":"stop","tracks":[2]}
 {"do":"shown","track":1,"ms":310}                   click to first picture
 ```
 
 - `stream`: `auto`, `live`, `live_small`, `analysis`, `recording`. `auto` takes the small one when it is as wide as `width`, else the large one. `direction`: `forward`, `backward`. A newer request on a track ends the older one.
-- **Credit**: `play` sends nothing before `more` allows bytes, at most 64 MB ahead; without `track` it is for every playing one. Speed is the client's matter. Live and `goto` need none; live skips to the next key frame when the queue is full, and leaves out what is over 3 s late.
+- **Credit**: `play` sends nothing before `more` allows bytes (the data of all kinds counts), at most 64 MB ahead; without `track` it is for every playing one. Speed is the client's matter. Live and `goto` need none; live skips to the next key frame when the queue is full, and leaves out what is over 3 s late.
+- `parts`: sound and metadata both off after `open`; each message sets both from then on, and the video goes on. `from`: the time the page shows now; a part switched on while playing begins there.
+
+| Request | Brings beside the video |
+|---|---|
+| `live` | Both, while a rule records them. On a slow line, or over 3 s late, they are dropped before video |
+| `play` forward, all frames | Both, each before the first picture shown later; none is dropped |
+| `goto`, all frames | Metadata, from 1 s before |
+| Backward, or key frames only | Nothing |
 
 **Answers**:
 
 ```
 {"say":"config","track":1,"config":3,"kind":"video","codec":"avc1.640028","description":"<base64>","width":1920,"height":1080}
+{"say":"config","track":1,"config":4,"kind":"sound","codec":"mp4a.40.2","description":"<base64>","sample_rate":16000,"channels":1}
+{"say":"parts","track":1,"parts":[{"kind":"sound","codec":"aac","sample_rate":16000,"channels":1}]}
 {"say":"position","track":1,"req":7,"from":"...","to":"...","before":null,"after":"...","gap":{"reason":"no_motion","from":"...","to":"..."},"frames":25}
 {"say":"state","track":1,"stream":"...","phase":"running","step":null,"error":null,"again_in":null,"recording":true,
- "needed_by":[{"kind":"viewers","count":2}],"motion":{"on":true,"value":62,"threshold":50}}
+ "needed_by":[{"kind":"viewers","count":2}],"motion":{"on":true,"value":62,"threshold":50},
+ "sound":{"on":true,"phase":"running","error":null,"dropped":0},"metadata":{...}}
 {"say":"error","track":1,"req":7,"error":{}}        {"say":"end","track":1,"req":8}
 ```
 
-- `description` is the decoder set-up (`avcC`, `hvcC`). `position` with 0 frames: nothing is recorded there; `gap` says why, `before` and `after` where there is something. `gap` is null without one.
-- `state` comes when it changes (looked at each 0.5 s) and at least every 4 s; 15 s of silence means broken. `phase`: `idle` (no session, nobody needs it), `preparing`, `ready`, `starting`, `running`, `waiting` (tries again in `again_in` s), `unusable` (waiting does not heal it, such as a codec we cannot take). `needed_by`: `recording` and `seconds_before` with their rule, `motion`, `viewers`, `always`.
+- `config`: one for each kind. `description` is the decoder set-up (`avcC`, `hvcC`, AudioSpecificConfig) or null. `codec` can also be `opus`, `alaw`, `ulaw`, or `onvif_metadata` without rate and size.
+- `parts`: what there is live, or recorded at any time, with the model's codec names, null when unknown; said with the first answer and when it changes.
+- `position` counts video only. With 0 frames: nothing is recorded there; `gap` says why, `before` and `after` where there is something. `gap` is null without one.
+- `state` comes when it changes (looked at each 0.5 s) and at least every 4 s; 15 s of silence means broken. `phase`: `idle` (no session, nobody needs it), `preparing`, `ready`, `starting`, `running`, `waiting` (tries again in `again_in` s), `unusable` (waiting does not heal it, such as a codec we cannot take). `needed_by`: `recording` and `seconds_before` with their rule, `motion`, `viewers`, `always`. `sound` and `metadata` have the same fields; their `phase` is null when there is none live, `dropped` counts since `open`.
+- An `error` with a `kind` is about that part alone.
 - An error that ends the connection is said first; then it closes with 4000 and the code as the reason.
 
-**A frame** is binary: 32 bytes, big-endian, then the data. Only video is sent today.
+**A frame** is binary: 32 bytes, big-endian, then the data: a picture, a packet of sound or one XML document.
 
 | Byte | What |
 |---|---|
 | 0 | kind: 1 video, 2 sound, 3 metadata, 4 file |
-| 1 | flags: 1 start point, 2 decode only, 4 last known picture, 8 gap before, 16 loss before, 32 last of the answer |
+| 1 | flags: 1 start point, 2 decode only, 4 last known picture or document, 8 gap before, 16 loss before, 32 last of the answer |
 | 2, 4 | track (2 bytes), request number (4) |
-| 8, 16 | time of showing, microseconds since 1970 in UTC (8); duration in microseconds (4) |
-| 20, 24, 28 | number of its `config`, length, sequence number of the track (4 each) |
+| 8, 16 | time of showing, microseconds since 1970 in UTC (8); duration in microseconds (4), for live sound the distance to the packet before, for live metadata 0 |
+| 20, 24, 28 | number of its `config`, length, sequence number (4 each), counted for each kind, for sound and metadata anew with each request; a hole: dropped |
 
-**The direct way, not built.** **decided** (N28): WebTransport, on one UDP port per recording server with the number of its HTTPS port; where it is blocked, video goes through the management server, and the page says which way and why. **[P]** It accepts a self-signed certificate by its hash (ECDSA P-256, under 2 weeks [D]), so the recording server has a second certificate for browsers, changed each week. It needs a QUIC crate: a change of its own, after the trial. Chrome asks first when a page from a public address connects into the local network [D].
+**The direct way**, not built: `access.md`.
 
 ## 9. The API
 
@@ -230,7 +245,7 @@ Assumed: large stream 4 Mbit/s at 25 frames, small stream 0.5 Mbit/s at 10 frame
 | Tickets, direct way (WebTransport) | Three browsers, three systems |
 | Seconds before from the small stream; trimming in place | The seconds are there, also with a 60 s GOP |
 | Export with sound, `clip.mp4`, picture, MCP | Common players open it |
-| Sound and metadata to the page; AV1, slower storage | Simulated |
+| Sound and metadata in the page (the server sends them); AV1, slower storage | Simulated |
 | Failover with backfill, then the SD card | Playback while it runs; either side killed in the middle; empty disks; both recorded |
 
 End of the guide.

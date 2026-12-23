@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
 use bh_http::Request;
@@ -18,6 +17,7 @@ use super::message::{
     Ask, Person, Say, Wanted, Way, no_hello, no_tickets, not_open, not_ours, read, text,
     too_many_tracks, unknown_camera,
 };
+use super::out::Common;
 use super::state::{Told, of_track};
 use super::track::{Credit, Order, Track};
 use super::{Media, stamp};
@@ -35,8 +35,7 @@ struct Session {
     media: Media,
     socket: WebSocket,
     tracks: BTreeMap<u16, Open>,
-    /// Counts the set-ups.
-    numbers: Arc<AtomicU32>,
+    common: Arc<Common>,
 }
 
 struct Open {
@@ -67,7 +66,7 @@ pub(super) async fn serve(media: Media, request: Request, mut socket: WebSocket)
         media,
         socket,
         tracks: BTreeMap::new(),
-        numbers: Arc::default(),
+        common: Arc::default(),
     };
     session.run(shown.as_ref()).await;
     bh_log::debug!("The media connection for {who} ended.");
@@ -92,6 +91,7 @@ async fn refuse(socket: WebSocket, error: ApiError) {
     let say = Say::Error {
         track: None,
         req: None,
+        kind: None,
         error,
     };
     // Whoever is gone already hears nothing.
@@ -158,6 +158,12 @@ impl Session {
                 direction,
                 frames,
             } => self.play(req, &tracks, &from, (direction, frames)),
+            Ask::Parts {
+                tracks,
+                sound,
+                metadata,
+                from,
+            } => self.want(&tracks, (sound, metadata), from.as_deref()),
             Ask::More { track, bytes } => {
                 let meant = |number: &u16| track.is_none_or(|track| track == *number);
                 for (_, open) in self.tracks.iter().filter(|(number, _)| meant(number)) {
@@ -187,7 +193,7 @@ impl Session {
         if self.tracks.len() >= MOST_TRACKS {
             return self.error(number, None, too_many_tracks(MOST_TRACKS));
         }
-        let out = (number, self.socket.sender(), self.numbers.clone());
+        let out = (number, self.socket.sender(), self.common.clone());
         let track = Track::open(&self.media.cameras, sensor, look, out);
         self.tracks.insert(number, Open { track, told: None });
         self.tell();
@@ -211,6 +217,19 @@ impl Session {
         });
     }
 
+    fn want(&self, tracks: &[u16], (sound, metadata): (bool, bool), from: Option<&str>) {
+        for number in tracks {
+            let Some(open) = self.tracks.get(number) else {
+                self.error(*number, None, not_open(*number));
+                continue;
+            };
+            match from.map(stamp::read).transpose() {
+                Ok(from) => open.track.beside.want(sound, metadata, from),
+                Err(why) => self.error(*number, None, why),
+            }
+        }
+    }
+
     fn order(&self, req: u32, tracks: &[u16], order: impl Fn() -> Result<Order, ApiError>) {
         for number in tracks {
             let Some(open) = self.tracks.get(number) else {
@@ -225,11 +244,14 @@ impl Session {
     }
 
     fn error(&self, track: u16, req: Option<u32>, error: ApiError) {
-        let track = Some(track);
+        let say = Say::Error {
+            track: Some(track),
+            req,
+            kind: None,
+            error,
+        };
         // One that is too slow for a sentence has other worries, and one that is gone hears none.
-        let _ = self
-            .socket
-            .try_send(Message::Text(text(&Say::Error { track, req, error })));
+        let _ = self.socket.try_send(Message::Text(text(&say)));
     }
 
     /// Says what changed, and everything again after a while.
@@ -237,7 +259,8 @@ impl Session {
         for (number, open) in &mut self.tracks {
             let track = &open.track;
             let look = (track.wanted, track.width);
-            let Some(now) = of_track(&self.media.cameras, (*number, &track.sensor), look) else {
+            let cameras = &self.media.cameras;
+            let Some(now) = of_track(cameras, (*number, &track.sensor), look, &track.beside) else {
                 continue;
             };
             let is_due = open.told.as_ref().is_none_or(|(before, since)| {

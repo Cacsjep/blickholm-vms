@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::testing::{Fake, Owner, SENSOR, START};
 
+mod parts;
+
 const HELLO: &str = r#"{"do":"hello","user":{"id":"1","name":"Kim"}}"#;
 
 /// A recording server that belongs to the management server that asks.
@@ -65,13 +67,13 @@ impl Line {
             .unwrap();
     }
 
-    /// The next answer that is no state, or the next frame.
+    /// The next answer about the video, or the next frame.
     async fn next(&mut self) -> Result<Value, FrameHeader> {
         loop {
             match soon(self.0.receive()).await.unwrap() {
                 Message::Text(text) => {
                     let answer: Value = serde_json::from_str(&text).unwrap();
-                    if answer["say"] != "state" {
+                    if answer["say"] != "state" && answer["say"] != "parts" {
                         return Ok(answer);
                     }
                 }

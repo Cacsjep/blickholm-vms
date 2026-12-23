@@ -4,12 +4,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bh_archive::PartKind;
 use bh_media::UtcMicros;
 use bh_model::error::ApiError;
 use bh_model::id::SensorId;
 use bh_model::stream::StreamKind;
 use serde::Serialize;
 
+use super::beside::{Beside, kind_of};
 use super::choice::choose;
 use super::message::Wanted;
 use super::shelf::{Outcome, Shelf, on_disk};
@@ -26,6 +28,21 @@ pub(super) struct Told {
     /// Whether any video of the camera is written now.
     recording: bool,
     motion: Motion,
+    sound: PartTold,
+    metadata: PartTold,
+}
+
+/// How the sound or the metadata of a track does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct PartTold {
+    /// The viewer wants it.
+    on: bool,
+    /// What it does live. `None`: the camera gives none now.
+    phase: Option<Phase>,
+    /// Why there is none live though there should be.
+    error: Option<ApiError>,
+    /// Frames that were left out because the line to the viewer was too slow.
+    dropped: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -96,6 +113,7 @@ pub(super) fn of_track(
     cameras: &Arc<dyn Cameras>,
     (track, sensor): (u16, &SensorId),
     (wanted, width): (Wanted, u32),
+    beside: &Beside,
 ) -> Option<Told> {
     let camera = cameras.camera(sensor)?;
     let state = cameras.running(sensor);
@@ -104,7 +122,24 @@ pub(super) fn of_track(
         let chosen = chosen?;
         state.streams.iter().find(|one| one.stream == chosen.id)
     });
+    let part = |kind: PartKind| {
+        let running = state.as_ref().and_then(|state| {
+            let mut of_kind = camera
+                .streams
+                .iter()
+                .filter(|stream| kind_of(stream) == Some(kind));
+            of_kind.find_map(|stream| state.parts.iter().find(|one| one.stream == stream.id))
+        });
+        PartTold {
+            on: beside.on(kind).is_some(),
+            phase: running.map(|one| one.phase),
+            error: running.and_then(|one| one.given_up.clone().or_else(|| one.error.clone())),
+            dropped: beside.dropped(kind),
+        }
+    };
     Some(Told {
+        sound: part(PartKind::Sound),
+        metadata: part(PartKind::Metadata),
         track,
         stream: chosen.map(|stream| stream.id.as_str().to_owned()),
         how: how(&camera, running),

@@ -2,15 +2,16 @@
 //! one before.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use bh_http::ws::Sender;
 use bh_media::UtcMicros;
 use bh_model::id::SensorId;
 use tokio::sync::{Notify, watch};
 
+use super::beside::{Beside, Part};
 use super::message::{Frames, Wanted, Way};
-use super::out::{Ended, Out};
+use super::out::{Common, Ended, Out};
 use super::{Cameras, Task};
 use super::{archive, live};
 
@@ -75,6 +76,9 @@ pub(super) struct Work {
     pub(super) wanted: Wanted,
     pub(super) width: u32,
     pub(super) out: Out,
+    pub(super) beside: Arc<Beside>,
+    /// What was said last of the recorded parts.
+    pub(super) parts_told: Option<Vec<Part>>,
     orders: watch::Receiver<Order>,
 }
 
@@ -104,6 +108,7 @@ pub(super) struct Track {
     pub(super) sensor: SensorId,
     pub(super) wanted: Wanted,
     pub(super) width: u32,
+    pub(super) beside: Arc<Beside>,
     orders: watch::Sender<Order>,
     _task: Task,
 }
@@ -113,21 +118,25 @@ impl Track {
         cameras: &Arc<dyn Cameras>,
         sensor: SensorId,
         (wanted, width): (Wanted, u32),
-        (number, sender, numbers): (u16, Sender, Arc<AtomicU32>),
+        (number, sender, common): (u16, Sender, Arc<Common>),
     ) -> Self {
         let (orders, received) = watch::channel(Order::Rest);
+        let beside = Arc::new(Beside::default());
         let work = Work {
             cameras: cameras.clone(),
             sensor: sensor.clone(),
             wanted,
             width,
-            out: Out::new(number, sender, numbers),
+            out: Out::new(number, sender, common),
+            beside: beside.clone(),
+            parts_told: None,
             orders: received,
         };
         Self {
             sensor,
             wanted,
             width,
+            beside,
             orders,
             _task: Task::spawn(run(work)),
         }

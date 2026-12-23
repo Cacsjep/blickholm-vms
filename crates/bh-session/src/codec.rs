@@ -1,22 +1,83 @@
 //! What a browser's decoder is set up with.
 
-use bh_media::{Codec, Format, StreamConfig};
+use bh_media::{Codec, Format, PictureSize, StreamConfig};
 use bh_model::error::ApiError;
 use bh_mp4::decoder_config;
 use bh_ws::base64;
+use serde::Serialize;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(super) struct Setup {
+    /// As browsers name it, such as `avc1.640028` or `mp4a.40.2`; `jpeg` for single pictures.
     pub(super) codec: String,
+    /// `avcC`, `hvcC` or the AudioSpecificConfig as base64.
     pub(super) description: Option<String>,
-    pub(super) width: u32,
-    pub(super) height: u32,
+    #[serde(flatten)]
+    pub(super) shape: Shape,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(super) enum Shape {
+    Picture { width: u32, height: u32 },
+    Sound { sample_rate: u32, channels: u8 },
+    Data {},
 }
 
 pub(super) fn setup(config: &StreamConfig) -> Result<Setup, ApiError> {
-    let Format::Picture(size) = config.format() else {
-        return Err(unsupported(config.codec(), "it is no video"));
+    match config.format() {
+        Format::Picture(size) => picture(config, size),
+        Format::Sound { rate, channels } => sound(config, rate, channels),
+        Format::Data => Ok(Setup {
+            codec: config.codec().name().to_owned(),
+            description: None,
+            shape: Shape::Data {},
+        }),
+    }
+}
+
+fn sound(config: &StreamConfig, sample_rate: u32, channels: u8) -> Result<Setup, ApiError> {
+    let (codec, description) = match config.codec() {
+        Codec::Aac => {
+            let given = config.parameter_sets().first();
+            let named = given.and_then(|given| Some((aac_name(given)?, Some(base64(given)))));
+            named.ok_or_else(no_sound)?
+        }
+        // The names of the codec registry of WebCodecs.
+        Codec::G711A => ("alaw".to_owned(), None),
+        Codec::G711U => ("ulaw".to_owned(), None),
+        codec => (codec.name().to_owned(), None),
     };
+    Ok(Setup {
+        codec,
+        description,
+        shape: Shape::Sound {
+            sample_rate,
+            channels,
+        },
+    })
+}
+
+/// The object type is in the first 5 bits, or in the 6 behind them when those are full.
+fn aac_name(given: &[u8]) -> Option<String> {
+    let first = *given.first()?;
+    let object = match first >> 3 {
+        0 => return None,
+        31 => 32 + (((first & 7) << 3) | (*given.get(1)? >> 5)),
+        short => short,
+    };
+    Some(format!("mp4a.40.{object}"))
+}
+
+fn no_sound() -> ApiError {
+    ApiError::new(
+        "media.sound_codec",
+        "The sound comes as AAC and cannot be played, because the camera does not say how it is \
+         made: set G.711 or another form of AAC for the sound in the camera.",
+    )
+}
+
+fn picture(config: &StreamConfig, size: PictureSize) -> Result<Setup, ApiError> {
     let (codec, description) = match config.codec() {
         Codec::Mjpeg => ("jpeg".to_owned(), None),
         codec => {
@@ -34,8 +95,10 @@ pub(super) fn setup(config: &StreamConfig) -> Result<Setup, ApiError> {
     Ok(Setup {
         codec,
         description,
-        width: size.width(),
-        height: size.height(),
+        shape: Shape::Picture {
+            width: size.width(),
+            height: size.height(),
+        },
     })
 }
 
@@ -75,7 +138,7 @@ fn unsupported(codec: Codec, reason: &str) -> ApiError {
 
 #[cfg(test)]
 mod tests {
-    use bh_media::PictureSize;
+    use serde_json::json;
 
     use super::*;
 
@@ -99,11 +162,42 @@ mod tests {
         let sets = vec![vec![0x67, 66, 0, 30, 1], vec![0x68, 1]];
         let made = setup(&config(Codec::H264, sets)).unwrap();
         assert_eq!(made.codec, "avc1.42001e");
-        assert_eq!((made.width, made.height), (64, 48));
+        let (width, height) = (64, 48);
+        assert_eq!(made.shape, Shape::Picture { width, height });
         assert_eq!(made.description.unwrap(), "AUIAHv/hAAVnQgAeAQEAAmgB");
         let made = setup(&config(Codec::Mjpeg, Vec::new())).unwrap();
         assert_eq!((made.codec.as_str(), made.description), ("jpeg", None));
         let why = setup(&config(Codec::Av1, Vec::new())).unwrap_err();
         assert_eq!(why.code, "media.codec");
+    }
+
+    #[test]
+    fn sound_and_metadata_have_a_set_up_too() {
+        let made = |codec, format, sets| {
+            let config = StreamConfig::new(codec, format, sets).unwrap();
+            setup(&config).map(|made| serde_json::to_value(made).unwrap())
+        };
+        let format = Format::Sound {
+            rate: 16_000,
+            channels: 1,
+        };
+        let aac = json!({
+            "codec": "mp4a.40.2", "description": "FAg=", "sample_rate": 16_000, "channels": 1,
+        });
+        assert_eq!(made(Codec::Aac, format, vec![vec![0x14, 8]]), Ok(aac));
+        let why = made(Codec::Aac, format, Vec::new()).unwrap_err();
+        assert_eq!(why.code, "media.sound_codec");
+        let ulaw = made(Codec::G711U, format, Vec::new()).unwrap();
+        assert_eq!(
+            (&ulaw["codec"], &ulaw["description"]),
+            (&json!("ulaw"), &json!(null))
+        );
+        let data = json!({"codec": "onvif_metadata", "description": null});
+        assert_eq!(
+            made(Codec::OnvifMetadata, Format::Data, Vec::new()),
+            Ok(data)
+        );
+        assert_eq!(aac_name(&[0xf9, 0x40]).unwrap(), "mp4a.40.42");
+        assert_eq!(aac_name(&[]), None);
     }
 }

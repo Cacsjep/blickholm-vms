@@ -5,6 +5,8 @@ use bh_model::id::SensorId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
+use super::beside::Part;
+use super::codec::Setup;
 use super::state::Told;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -47,6 +49,19 @@ pub(super) enum Ask {
         direction: Way,
         #[serde(default)]
         frames: Frames,
+    },
+    /// What the viewer wants beside the video, until it says something else or opens the track
+    /// anew. The video goes on undisturbed.
+    Parts {
+        tracks: Vec<u16>,
+        #[serde(default)]
+        sound: bool,
+        #[serde(default)]
+        metadata: bool,
+        /// The moment the page shows while it plays a recording: what was sent ahead of it has
+        /// no sound yet, and gets it from there on.
+        #[serde(default)]
+        from: Option<String>,
     },
     More {
         /// `None`: each track that plays.
@@ -109,12 +124,14 @@ pub(super) enum Say {
         /// The number in the header of each frame that is decoded with it.
         config: u32,
         kind: &'static str,
-        /// As browsers name it, such as `avc1.640028`; `jpeg` for single pictures.
-        codec: String,
-        /// `avcC` or `hvcC` as base64.
-        description: Option<String>,
-        width: u32,
-        height: u32,
+        #[serde(flatten)]
+        setup: Setup,
+    },
+    /// What there is beside the video where the track is now, live or recorded. Said before the
+    /// first answer and when it is something else.
+    Parts {
+        track: u16,
+        parts: Vec<Part>,
     },
     Position {
         track: u16,
@@ -136,6 +153,9 @@ pub(super) enum Say {
         track: Option<u16>,
         #[serde(skip_serializing_if = "Option::is_none")]
         req: Option<u32>,
+        /// About this part alone: the video goes on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kind: Option<&'static str>,
         error: ApiError,
     },
     /// Nothing more follows.
@@ -224,6 +244,7 @@ pub(super) fn too_many_tracks(most: usize) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use bh_archive::PartKind;
     use bh_model::error::is_code;
 
     use super::*;
@@ -247,6 +268,14 @@ mod tests {
             frames: Frames::Key,
         };
         assert_eq!(read(play), Ok(expected));
+        let parts = r#"{"do":"parts","tracks":[1],"sound":true}"#;
+        let expected = Ask::Parts {
+            tracks: vec![1],
+            sound: true,
+            metadata: false,
+            from: None,
+        };
+        assert_eq!(read(parts), Ok(expected));
         let ticket = r#"{"do":"ticket","ticket":"..."}"#;
         assert_eq!(read(ticket), Ok(Ask::Ticket {}));
         for bad in [
@@ -267,10 +296,17 @@ mod tests {
         let error = Say::Error {
             track: None,
             req: None,
+            kind: None,
             error: ApiError::new("a.b", "No."),
         };
         let expected = r#"{"say":"error","error":{"code":"a.b","error":"No."}}"#;
         assert_eq!(text(&error), expected);
+        let parts = Say::Parts {
+            track: 1,
+            parts: vec![Part::new(PartKind::Sound, None)],
+        };
+        let expected = r#"{"say":"parts","track":1,"parts":[{"kind":"sound","codec":null,"sample_rate":null,"channels":null}]}"#;
+        assert_eq!(text(&parts), expected);
         let position = Say::Position {
             track: 1,
             req: 2,

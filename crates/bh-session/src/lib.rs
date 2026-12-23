@@ -1,5 +1,6 @@
 //! Video and what was recorded, for the management server, which passes it on to signed-in
-//! people: the media connection (`session`, with `live` and `archive` behind it), the timeline
+//! people: the media connection (`session`, with `live` and `archive` behind it), sound and
+//! metadata beside the video (`beside`, with `live_parts` and `strip`), the timeline
 //! and the state of a camera. It may use the crates below it, `serde`, `serde_json` and `tokio`.
 //! It knows neither the pipeline nor a driver: what it needs of them are the traits of `source`,
 //! which the recording server fulfils.
@@ -9,9 +10,11 @@
 //! that is `session::greet`, which now takes the word of the management server.
 
 mod archive;
+mod beside;
 mod choice;
 mod codec;
 mod live;
+mod live_parts;
 mod message;
 mod out;
 mod session;
@@ -19,6 +22,7 @@ mod shelf;
 mod source;
 mod stamp;
 mod state;
+mod strip;
 mod task;
 #[cfg(test)]
 mod testing;

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bh_archive::{GapReason, Storage, StreamKey};
+use bh_archive::{GapReason, PartKind, Storage, StreamKey};
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
 use bh_model::device::Sensor;
 use bh_model::error::ApiError;
@@ -26,6 +26,8 @@ const DEVICE: &str = "00000000-0000-4000-8000-000000000003";
 pub(crate) const SENSOR: &str = "00000000-0000-4000-8000-000000000004";
 pub(crate) const LARGE: &str = "00000000-0000-4000-8000-000000000005";
 pub(crate) const SMALL: &str = "00000000-0000-4000-8000-000000000006";
+/// The camera has it no more, but it was recorded.
+const SOUND: &str = "00000000-0000-4000-8000-000000000008";
 const METADATA: &str = "00000000-0000-4000-8000-000000000007";
 /// When the recording begins.
 pub(crate) const START: i64 = 1_900_000_000_000_000;
@@ -77,6 +79,33 @@ pub(crate) fn frame_at(arrival: i64, number: u32) -> Arc<Frame> {
     Arc::new(Frame::new(config, start, time, arrival, 0, data).unwrap())
 }
 
+/// A packet of 20 ms of G.711.
+fn packet_at(arrival: i64, number: u32) -> Arc<Frame> {
+    let format = Format::Sound {
+        rate: 8_000,
+        channels: 1,
+    };
+    let config = StreamConfig::new(Codec::G711U, format, Vec::new()).unwrap();
+    part(config, arrival, u64::from(number) * 160, vec![0xff; 160])
+}
+
+pub(crate) const DOCUMENT: &[u8] = b"<a><b/></a>";
+
+fn document_at(arrival: i64) -> Arc<Frame> {
+    let config = StreamConfig::new(Codec::OnvifMetadata, Format::Data, Vec::new()).unwrap();
+    part(config, arrival, 0, DOCUMENT.to_vec())
+}
+
+fn part(config: StreamConfig, arrival: i64, ticks: u64, data: Vec<u8>) -> Arc<Frame> {
+    let time = MediaTime {
+        ticks,
+        rate: 8_000.try_into().unwrap(),
+    };
+    let arrival = UtcMicros::new(arrival).unwrap();
+    let frame = Frame::new(Arc::new(config), StartPoint::Clean, time, arrival, 0, data);
+    Arc::new(frame.unwrap())
+}
+
 /// It belongs to the server with this certificate.
 pub(crate) struct Owner(pub(crate) Fingerprint);
 
@@ -107,7 +136,8 @@ impl Fake {
         fake
     }
 
-    /// Four groups of 25 frames, 40 ms each, from [`START`] on.
+    /// Four groups of 25 frames, 40 ms each, from [`START`] on, with sound all the time and a
+    /// document each second.
     fn record(&self) {
         let server = ServerId::parse(SERVER).unwrap();
         let stream = StreamId::parse(LARGE).unwrap();
@@ -118,6 +148,24 @@ impl Fake {
             writer.write(&frame).unwrap();
         }
         writer.finish(GapReason::Disabled).unwrap();
+
+        let part = |id: &str, kind| {
+            let stream = StreamId::parse(id).unwrap();
+            let key = StreamKey::of_part(&server, &sensor().id, &stream, kind);
+            self.archive.writer(key)
+        };
+        let mut sound = part(SOUND, PartKind::Sound);
+        for number in 0..200 {
+            let packet = packet_at(START + i64::from(number) * 20_000, number);
+            sound.write(&packet).unwrap();
+        }
+        sound.finish(GapReason::Disabled).unwrap();
+        let mut metadata = part(METADATA, PartKind::Metadata);
+        for second in 0..4 {
+            let document = document_at(START + second * 1_000_000);
+            metadata.write(&document).unwrap();
+        }
+        metadata.finish(GapReason::Disabled).unwrap();
     }
 }
 
@@ -172,8 +220,12 @@ impl Cameras for Fake {
         })
     }
 
-    fn view(&self, _: &SensorId, _: &StreamId) -> Option<Box<dyn Viewer>> {
-        self.is_on.then(|| Box::new(Playing(0)) as Box<dyn Viewer>)
+    fn view(&self, _: &SensorId, stream: &StreamId) -> Option<Box<dyn Viewer>> {
+        let playing = Playing {
+            number: 0,
+            is_video: stream.as_str() != METADATA,
+        };
+        self.is_on.then(|| Box::new(playing) as Box<dyn Viewer>)
     }
 
     fn storages(&self) -> Vec<OpenStorage> {
@@ -185,19 +237,28 @@ impl Cameras for Fake {
     }
 }
 
-/// The number of the next frame.
-struct Playing(u32);
+struct Playing {
+    /// Of the next frame.
+    number: u32,
+    /// Or metadata, whose first document is from before.
+    is_video: bool,
+}
 
 impl Viewer for Playing {
     fn next(&mut self) -> Upcoming<'_> {
         Box::pin(async move {
             sleep(Duration::from_millis(40)).await;
-            let frame = frame_at(now(), self.0);
-            self.0 += 1;
+            let is_first = self.number == 0;
+            let frame = if self.is_video {
+                frame_at(now(), self.number)
+            } else {
+                document_at(now())
+            };
+            self.number += 1;
             Some(Viewed {
                 frame,
                 skipped_before: false,
-                is_past: false,
+                is_past: is_first && !self.is_video,
             })
         })
     }
