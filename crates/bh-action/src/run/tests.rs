@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use bh_model::access::{BuiltInRole, Scope};
 use bh_model::action::{Effect, Gives, Input, Runs, Selection, Type};
 use bh_model::error::is_code;
-use bh_model::id::{ServerId, SiteId, UserId};
+use bh_model::id::{KeyId, PlanId, ServerId, SiteId, UserId};
 use bh_model::name::DisplayName;
 use bh_model::user::User;
 use serde::Deserialize;
@@ -72,6 +72,15 @@ struct Fake {
     selection: Option<Vec<String>>,
     is_broken: bool,
     written: Mutex<Vec<Written>>,
+    kept: Mutex<Vec<Kept>>,
+}
+
+/// What a plan was made of.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    targets: Vec<Option<String>>,
+    password: Json,
+    shown: Json,
 }
 
 impl Fake {
@@ -139,6 +148,18 @@ impl Host for Fake {
         });
         Box::pin(async move {})
     }
+
+    fn keep<'a>(&'a self, wish: Wish<'a>) -> Later<'a, Result<PlanId, ApiError>> {
+        assert_eq!(wish.kind, Some(Kind::Server));
+        let targets = wish.results.iter().map(|one| one.target.clone());
+        let with = serde_json::to_value(wish.with).unwrap();
+        self.kept.lock().unwrap().push(Kept {
+            targets: targets.collect(),
+            password: with["password"].clone(),
+            shown: wish.shown,
+        });
+        Box::pin(async move { Ok(PlanId::parse(HERE).unwrap()) })
+    }
 }
 
 /// Which targets the handler ran for, and whether as a trial.
@@ -190,6 +211,7 @@ fn caller(way: Way) -> Caller {
             name: "Jörg".to_owned(),
         },
         way,
+        from: "192.0.2.7".to_owned(),
     }
 }
 
@@ -334,31 +356,6 @@ async fn a_trial_reaches_the_handler_and_shows_what_would_change() {
 }
 
 #[tokio::test]
-async fn a_program_reads_but_changes_nothing() {
-    let host = Fake::with(Scope::Installation);
-    let (catalogue, ran) = catalogue();
-    let key = || Way::Mcp {
-        key: "Reports".to_owned(),
-    };
-    for way in [key(), Way::Agent] {
-        for trial in [false, true] {
-            let answer = catalogue
-                .run(&host, caller(way.clone()), "server.set", set(&[ONE]), trial)
-                .await;
-            let Err(Refusal::NeedsConsent(error)) = answer else {
-                panic!("{way:?} was not refused");
-            };
-            assert_eq!(error.code, "action.needs_consent");
-        }
-    }
-    assert!(ran.lock().unwrap().is_empty());
-    let answer = catalogue
-        .run(&host, caller(key()), "system.show", call(json!({})), false)
-        .await;
-    assert_eq!(codes(&answer.unwrap()), ["done"]);
-}
-
-#[tokio::test]
 async fn a_selection_is_limited_to_what_may_be_seen() {
     let body = || call(json!({"targets": {"where": {"site": HERE}}, "with": {"name": "REC"}}));
     let mut host = Fake::with(Scope::Site(site(HERE)));
@@ -431,3 +428,5 @@ async fn unknown_rights_are_no_rights() {
     let refusal = run(&host, "server.set", set(&[ONE])).await.unwrap_err();
     assert!(matches!(refusal, Refusal::Service(_)), "{refusal:?}");
 }
+
+mod programs;

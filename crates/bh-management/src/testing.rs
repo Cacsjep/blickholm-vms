@@ -101,6 +101,8 @@ pub(crate) struct Browser {
     address: String,
     /// The value of the session cookie.
     pub(crate) cookie: Option<String>,
+    /// The access key, for one who is a program and no browser.
+    pub(crate) key: Option<String>,
 }
 
 pub(crate) struct Answer {
@@ -116,6 +118,7 @@ impl Browser {
             connector: Connector::new(&running.node.identity()).unwrap(),
             address: running.address.clone(),
             cookie: None,
+            key: None,
         }
     }
 
@@ -125,9 +128,13 @@ impl Browser {
             Some(value) => format!("cookie: bh_session={value}\r\n"),
             None => String::new(),
         };
+        let key = match &self.key {
+            Some(key) => format!("authorization: Bearer {key}\r\n"),
+            None => String::new(),
+        };
         let request = format!(
             "{method} {path} HTTP/1.1\r\nhost: {}\r\nconnection: close\r\n\
-             content-type: application/json\r\ncontent-length: {}\r\n{cookie}\r\n{body}",
+             content-type: application/json\r\ncontent-length: {}\r\n{cookie}{key}\r\n{body}",
             self.address,
             body.len()
         );

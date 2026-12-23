@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::*;
-use crate::testing::{Browser, Folder, Running, code_of, open, soon};
+use crate::testing::{Browser, Folder, Running, open, soon};
 
 const WAIT: Action = Action {
     name: "test.wait",
@@ -57,13 +57,14 @@ fn actions(folder: &Folder, catalogue: Catalogue) -> Actions {
     let (_, config) = crate::devices(&node, &database, &mut service);
     Actions {
         catalogue: Arc::new(catalogue),
+        plans: crate::programs::plans(&node, &config),
         config,
         running: Arc::new(Semaphore::new(1)),
     }
 }
 
 /// Runs [`WAIT`] with an audit log that tells `written`.
-async fn run(this: &Actions, written: &Arc<Notify>) -> Result<Answer, Response> {
+async fn run(this: &Actions, written: &Arc<Notify>) -> Result<Answer, (u16, ApiError)> {
     let id = UserId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap();
     let caller = Caller {
         user: User {
@@ -71,6 +72,7 @@ async fn run(this: &Actions, written: &Arc<Notify>) -> Result<Answer, Response> 
             name: "admin".to_owned(),
         },
         way: Way::Page,
+        from: "192.0.2.7".to_owned(),
     };
     let host = Fake {
         written: Arc::clone(written),
@@ -104,9 +106,8 @@ async fn an_action_is_finished_and_recorded_when_its_caller_leaves() {
         () = soon(begun.notified()) => {}
     }
     // The caller is gone, and the only turn is still taken.
-    let refusal = run(&this, &written).await.unwrap_err();
-    assert_eq!(refusal.status(), 503);
-    assert_eq!(code_of(&refusal), "action.busy");
+    let (status, why) = run(&this, &written).await.unwrap_err();
+    assert_eq!((status, why.code.as_str()), (503, "action.busy"));
     go_on.notify_one();
     soon(written.notified()).await;
 }
@@ -121,9 +122,8 @@ async fn a_handler_that_panics_is_a_500_and_gives_its_turn_back() {
     let folder = Folder::new();
     let this = actions(&folder, catalogue);
     for _ in 0..2 {
-        let refusal = soon(run(&this, &Arc::default())).await.unwrap_err();
-        assert_eq!(refusal.status(), 500);
-        assert_eq!(code_of(&refusal), "action.broken");
+        let (status, why) = soon(run(&this, &Arc::default())).await.unwrap_err();
+        assert_eq!((status, why.code.as_str()), (500, "action.broken"));
     }
 }
 
@@ -136,8 +136,8 @@ fn a_refusal_has_the_status_of_its_kind() {
         (Refusal::NeedsConsent(why()), 403),
         (Refusal::Service(why()), 503),
     ] {
-        let answer = refused(refusal);
-        assert_eq!((answer.status(), code_of(&answer)), (status, "a.b".into()));
+        let (found, why) = refused(refusal);
+        assert_eq!((found, why.code.as_str()), (status, "a.b"));
     }
 }
 
@@ -166,7 +166,8 @@ fn all() -> Vec<Action> {
     let database = crate::database::add(&node, &mut service);
     let (changes, config) = crate::devices(&node, &database, &mut service);
     let registrations = crate::registration::add(&database, &changes, &mut service);
-    let catalogue = crate::catalogue(&node, &config, &registrations);
+    let plans = crate::programs::plans(&node, &config);
+    let catalogue = crate::catalogue(&node, &config, &registrations, &plans);
     let catalogue = catalogue.unwrap_or_else(|mistake| panic!("{mistake}"));
     catalogue.all().copied().collect()
 }
@@ -183,7 +184,14 @@ fn every_action_can_be_added_and_has_its_right() {
         ("device.search", Right::Configure),
         ("device.set", Right::Configure),
         ("device.trust", Right::Configure),
+        ("key.add", Right::ManageAccess),
+        ("key.end", Right::ManageAccess),
+        ("key.list", Right::ManageAccess),
         ("motion.set", Right::Configure),
+        ("plan.confirm", Right::See),
+        ("plan.list", Right::See),
+        ("plan.refuse", Right::See),
+        ("plan.show", Right::See),
         ("rule.add", Right::Configure),
         ("rule.list", Right::See),
         ("rule.remove", Right::Configure),

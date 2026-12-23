@@ -157,6 +157,7 @@ fn caller(way: Way) -> Caller {
             name: "Jörg".to_owned(),
         },
         way,
+        from: "192.0.2.7".to_owned(),
     }
 }
 
@@ -184,7 +185,23 @@ fn the_list_holds_what_the_caller_may_use() {
     );
     assert_eq!(names(Way::Page, Some(Scope::Site(site))), ["server.set"]);
     assert_eq!(names(Way::Page, None), [""; 0]);
-    assert_eq!(names(Way::Agent, everywhere()), ["system.show"]);
+    assert_eq!(
+        names(Way::Agent, everywhere()),
+        ["server.set", "system.show"],
+        "a program may ask for a change"
+    );
+}
+
+#[test]
+fn what_is_for_people_is_not_shown_to_a_program() {
+    let mut catalogue = Catalogue::new();
+    catalogue.register_for_people(SET, done::<Fits>).unwrap();
+    let held = [Held {
+        role: BuiltInRole::Administrator,
+        scope: Scope::Installation,
+    }];
+    assert_eq!(catalogue.list(&caller(Way::Page), &held).len(), 1);
+    assert!(catalogue.list(&caller(Way::Agent), &held).is_empty());
 }
 
 #[test]

@@ -21,7 +21,7 @@ pub use answer::{Answer, Given, Outcome, Refusal, State};
 pub use caller::{Caller, Way};
 pub use catalogue::{Catalogue, CatalogueError, Fault};
 pub use handler::{Done, NoInputs, Order};
-pub use host::{Ended, Entry, Host};
+pub use host::{Ended, Entry, Host, Wish};
 
 /// How an async function is held behind a trait object.
 pub type Later<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

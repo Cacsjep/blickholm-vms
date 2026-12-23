@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 
 use bh_model::access::Held;
-use bh_model::action::{Effect, Selection};
+use bh_model::action::{Action, Effect, Inputs, Selection};
 use bh_model::error::ApiError;
-use bh_model::id::{Kind, SiteId};
+use bh_model::id::{Kind, PlanId, SiteId};
 use serde_json::Value as Json;
 
-use crate::{Caller, Later};
+use crate::{Caller, Later, Outcome};
 
 /// The facts only. Whether they allow an action is decided by [`bh_model::access::may`].
 pub trait Host: Send + Sync {
@@ -38,6 +38,33 @@ pub trait Host: Send + Sync {
     /// Writes one entry of the audit log. The action has ended by then, so a failure to write
     /// is the service's to log and cannot change the answer.
     fn record<'a>(&'a self, entry: Entry<'a>) -> Later<'a, ()>;
+
+    /// Keeps what a program wants to change as a plan, until a person confirms it. A service
+    /// that has no plans refuses.
+    fn keep<'a>(&'a self, wish: Wish<'a>) -> Later<'a, Result<PlanId, ApiError>> {
+        let name = wish.action.name;
+        Box::pin(async move {
+            let sentence = format!(
+                "Nothing was done, because {name:?} changes something and a program may only \
+                 read: do it in the page yourself."
+            );
+            Err(ApiError::new("action.needs_consent", sentence).with("action", name))
+        })
+    }
+}
+
+/// What a program asked for, after it was tried.
+pub struct Wish<'a> {
+    pub caller: &'a Caller,
+    pub action: &'a Action,
+    /// The kind of the targets.
+    pub kind: Option<Kind>,
+    /// Everything the action needs to run later. There may be a secret in it.
+    pub with: &'a Inputs,
+    /// The same to be shown, without secrets.
+    pub shown: Json,
+    /// The targets at which it would succeed, with the values before and after.
+    pub results: &'a [Outcome],
 }
 
 /// What the audit log gets for each target. No secret among the inputs is in it.

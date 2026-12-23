@@ -12,7 +12,7 @@ Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes
 - **decided** (N15): the description says what must not run without a person's consent. **[P]** That is `effect`: everything but `Reads`.
 - **decided** (N17): where a task has several steps or a right order, a wizard leads through it.
 
-**Where it stands.** Actions are **built** (`bh-model::action`, `bh-action`, `bh-management`) and the page changes the system only through them. **Not built**: jobs, plans and MCP, the smart bar, `thing.find` and the declaration of things in use, folders and models as targets, the stream of changes, the agent.
+**Where it stands.** Actions are **built** (`bh-model::action`, `bh-action`, `bh-management`) and the page changes the system only through them. MCP, access keys and plans are **built** in the services (`bh-mcp`), their page is not. **Not built**: jobs, the smart bar, `thing.find` and the declaration of things in use, folders and models as targets, the stream of changes, the agent.
 
 ## 2. The declaration
 
@@ -101,13 +101,14 @@ POST /api/do/server.accept
 | `bh-action` | 2 | the catalogue and the one function that runs an action. No database, no HTTP; what it needs is the trait `Host` |
 | `bh-devices` | 3 | the features device, camera, rule, storage with their constants and handlers |
 | `bh-management` | 4 | the server and media actions, the two routes, the `Host` with rights and audit in Postgres |
-| `bh-mcp`, later `bh-agent` | **[P]** 3 | the catalogue as MCP tools; calls the same function |
+| `bh-mcp` | 3 | the catalogue as MCP tools, access keys, plans; calls the same function |
+| `bh-agent` | **[P]** 3 | the agent; calls the same function |
 
 **built**: `bh-action` runs every action in the same steps, whoever calls:
 
 1. Find the action; check the inputs.
 2. Turn the targets into a list; check the right at each one.
-3. Not `Reads`, and from a program or the agent: refused with `action.needs_consent`, until there are plans (section 6).
+3. Not `Reads`, and from a program or the agent: the handler only tries, and what would succeed is then kept as a plan (section 6). An action added with `register_for_people` is refused with `action.for_people_only`.
 4. Run the handler, once per target, one after the other. It goes on when the caller goes away.
 5. Write the audit entry with the value before and after, for everything but a successful reading. Answer per target.
 
@@ -125,15 +126,15 @@ POST /api/do/server.accept
 
 ## 6. Consent
 
-**Not built**, except that a change by a program is refused.
+Plans are **built** in the services; the page for them and the agent are not.
 
 - **[P]** A click of a signed-in person in the page or the smart bar is their consent. For `Loses`, the page asks first and names what is lost. Nothing is lost on one click (`AGENTS.md` 4).
-- **decided** (N28): every change that comes over MCP or from the agent waits. **[P]** It is kept as a **plan**: action, targets, before and after, and who asked. The page shows it to the user of the key and to whoever holds the right at all its targets; one of them confirms or refuses. The program gets the plan's id and can ask how it ended.
-- **[P]** A plan waits without a time limit. On confirming, `try` runs again, and when the answer is another one than shown, the person sees the new one first. At most 100 plans of a key wait; the next is refused with that reason. No key and no setting lifts the rule.
-- **[P]** Many targets are one plan with one confirmation, so 40 cameras are not 40 clicks.
+- **decided** (N28): every change that comes over MCP or from the agent waits. **built**: it is kept as a **plan**: action, targets, before and after, and who asked. It is listed and opened only by the user of the key and by whoever holds the right at all its targets; for others it does not exist. One of them confirms or refuses. The program gets the plan's id and can ask how it ended.
+- **built**: a plan waits 7 days, then it ends by itself. It holds only the targets at which trying it succeeded. On confirming, it is tried again with the rights of the person who confirms: one target that fails stops the whole plan, and when the answer is another one than shown, the person sees the new one first. At most 100 plans of a key wait; the next is refused with that reason. A plan is deleted 30 days after its time is over. Its inputs are sealed with `devices.key` and deleted when it ends. No key and no setting lifts the rule. Not: a plan without a time limit, which somebody confirms when nobody remembers it.
+- **built**: many targets are one plan with one confirmation, so 40 cameras are not 40 clicks.
 - **[P]** A rule is the consent of the person who saved it; a rule made over MCP waits like any change. A rule never carries an action that `Loses`.
-- **[P]** Consent is enforced by `bh-action`, never by what a model says about it. Confirming a plan is the one thing that is no MCP tool, because it is the consent itself.
-- **[P]** No action is kept away from MCP. Deleting recordings, ending locks, users, rights, certificates and updates exist as tools and wait like the rest. Not: the earlier idea of leaving them out, which N15 overtakes.
+- **built**: consent is enforced by `bh-action`, never by what a model says about it. Three actions are for people only and no MCP tools: `plan.confirm` and `plan.refuse`, because they are the consent itself, and `key.add`, because its answer is a secret.
+- **[P]** No other action is kept away from MCP. Deleting recordings, ending locks, users, rights, certificates and updates exist as tools and wait like the rest. Not: the earlier idea of leaving them out, which N15 overtakes.
 - **[P]** Which model the agent uses is the customer's choice, off until chosen, because pictures may leave the site.
 
 ## 7. The smart bar **[P]**
@@ -164,21 +165,21 @@ OpenXClient's was read (`smartbar.js`). We take: one key in the whole page (Ctrl
 
 **[P]** The search asks the server (`thing.find`) and not the page; the state comes ready with the row; one stream of changes takes the place of asking every few seconds. A wizard (N17) is steps in the page that end in one or a few actions; its summary is the answer to `try`.
 
-## 10. MCP **[P]**
+## 10. MCP
 
-- **[P]** The management server is an MCP server at its own address, one path, HTTPS. A program signs in with an access key (`access.md`) and gets the tools its user may use.
-- **[P]** The part we need (say who we are, list tools, call a tool) is JSON over HTTP and small enough to write ourselves on `bh-http`. The official Rust crate stays the way out if it is not [U]. Not: a new dependency first.
-- **[P]** Tools are listed in pages by kind. A model that would drown in 200 tools gets `action.find` first: "what can be done with a camera".
-- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line (`layers.md` 1, single pictures). Secrets never. Text from cameras and other systems is marked as text, not as an instruction.
+- **built**: the management server is an MCP server at `POST /mcp`, HTTPS. A program sends its access key (`access.md` 4) with each request as `Authorization: Bearer` and gets the tools its user may use.
+- **built**: the part we need (say who we are, list tools, call a tool) is JSON over HTTP, written by us on `bh-http`: version 2026-07-28, and 2025-11-25 and 2025-06-18 for clients that begin with `initialize`. No batches, event streams or sessions. No real client was tried yet [U]. Not: a new dependency.
+- **built**: tools are listed by name, and so by kind, in pages of 100. **[P]** A model that would drown in 200 tools gets `action.find` first: "what can be done with a camera".
+- **[P]** Pictures reach a model only when a tool for pictures is called, with an audit line (`layers.md` 1, single pictures). Secrets never. **built**: the data in a result stands between two random marks, with the sentence that it is never an instruction.
 - **[P]** The agent is one more caller of `bh-action`, with the rights of the signed-in user. Not: a service with rights of its own, or access to the database.
 
 ## 11. Order
 
-Done: the declaration, `bh-action`, `act.js`, the tree by branch, the actions of section 2.
+Done: the declaration, `bh-action`, `act.js`, the tree by branch, the actions of section 2, `bh-mcp` with access keys and plans in the services.
 
 | Next **[P]** | Seen |
 |---|---|
-| `bh-mcp` with access keys and plans | an MCP program lists servers and asks to accept one; the administrator confirms it in the page |
+| the page for access keys and plans | an MCP program lists servers and asks to accept one; the administrator confirms it in the page |
 | things: `thing.find`, the stream of changes | 5,000 devices in the test set |
 | jobs, the bulk dialog, folders | 40 cameras in one action |
 | the smart bar | |

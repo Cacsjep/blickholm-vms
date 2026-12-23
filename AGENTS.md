@@ -83,7 +83,7 @@ crates\<name>\    one folder a crate; `cargo xtask map` says what each is for
   layer 0   bh-model (the one data model, no I/O), bh-media, bh-ws
   layer 1   bh-log, bh-tls, bh-service, bh-auth, bh-config, bh-db (Postgres), bh-driver, bh-mp4, bh-rtp, bh-rtsp-wire, bh-soap (ONVIF messages, XML)
   layer 2   bh-http, bh-action, bh-rtsp, bh-onvif, bh-archive, bh-upward, bh-fake-camera (the invented RTSP camera of the tests)
-  layer 3   bh-node (what every service has in common), bh-devices, bh-pipeline, bh-session, bh-cameras, bh-driver-rtsp, bh-driver-onvif
+  layer 3   bh-node (what every service has in common), bh-devices, bh-pipeline, bh-session, bh-cameras, bh-mcp, bh-driver-rtsp, bh-driver-onvif
   layer 4   bh-management, bh-recording (also the failover role), bh-tray, bh-ctl,
             bh-setup (what the installers run), bh-sim-device (a simulated camera for tests, never installed)
 xtask\                  the checks and helpers of section 6; standard library only
@@ -198,6 +198,7 @@ V1 has no feature, so its only product is the pattern every later service and fe
 - A service whose port cannot be opened stays up on the local channel only, so the tray app can change the port.
 - In V1 the database is reached without TLS, so only on the same computer. The installer sets it up through `bh-setup`; no page asks for it. On Windows Postgres is the service `blickholm-vms-postgres`, on 127.0.0.1 from port 54320.
 - A right comes from a grant to a user group; `bh-model` decides. A function of the product is an action (`docs\architecture\ways.md`), run by `bh-action`.
+- A change a program asks for over MCP is only tried and waits as a plan until a person confirms it. An action that is itself the consent, or answers with a secret, is added with `register_for_people`.
 - After V1: `docs\architecture.md` section 3 lists what is decided.
 
 **Open** (not to be settled by a change): the trials and measurements of `docs\architecture.md` section 4.

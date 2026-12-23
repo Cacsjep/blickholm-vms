@@ -7,8 +7,12 @@
 
 #[path = "postgres/devices.rs"]
 mod devices;
+#[path = "postgres/mcp.rs"]
+mod mcp;
 #[path = "postgres/page.rs"]
 mod page;
+#[path = "postgres/plan_viewers.rs"]
+mod plan_viewers;
 #[path = "postgres/search.rs"]
 mod search;
 #[path = "../src/testing.rs"]

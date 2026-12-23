@@ -15,6 +15,7 @@ pub mod database;
 mod media;
 mod page;
 mod password;
+mod programs;
 pub mod registration;
 mod search;
 pub mod session;
@@ -26,13 +27,14 @@ mod testing;
 use bh_action::{Catalogue, CatalogueError};
 use bh_auth::SealKey;
 use bh_devices::{Config, Queue, with};
+use bh_mcp::Plans;
 use bh_node::{Node, Service};
 
 use database::Database;
 use registration::Registrations;
 
 /// The key for the passwords of devices, beside the data of the service: only the service and
-/// administrators may read that folder.
+/// administrators may read that folder. It seals the inputs of plans too.
 const KEY_FILE: &str = "devices.key";
 
 /// The features of the management server, for [`bh_node::run`].
@@ -51,22 +53,24 @@ pub fn features_with(node: &Node, limits: session::Limits) -> Service {
     service.work("forget", bh_devices::daily(config.clone()));
     bh_devices::add_routes(&config, service.routes());
     media::add(node, &config, &sessions, &mut service);
-    let catalogue = catalogue(node, &config, &registrations);
+    let plans = programs::plans(node, &config);
+    let catalogue = catalogue(node, &config, &registrations, &plans);
     let catalogue = catalogue.unwrap_or_else(|mistake| {
         // A test builds the same catalogue, so this never leaves our house.
         bh_log::error!("{mistake} No action can be used.");
         Catalogue::new()
     });
-    actions::add(node, &config, catalogue, &mut service);
+    actions::add(node, &config, catalogue, plans, &mut service);
     page::add(node, &mut service);
     service
 }
 
-/// Everything a user can do, whoever asks for it: the page, or later a program.
+/// Everything a user can do, whoever asks for it: the page, or a program.
 fn catalogue(
     node: &Node,
     config: &Config,
     registrations: &Registrations,
+    plans: &Plans,
 ) -> Result<Catalogue, CatalogueError> {
     let mut catalogue = Catalogue::new();
     registrations.register(&mut catalogue)?;
@@ -74,6 +78,7 @@ fn catalogue(
     bh_devices::add_actions(config, &mut catalogue)?;
     media::register(node, config, &mut catalogue)?;
     search::register(node, config, &mut catalogue)?;
+    bh_mcp::add_actions(plans, &mut catalogue)?;
     Ok(catalogue)
 }
 
@@ -138,6 +143,17 @@ mod tests {
         ]
         .map(|(method, path, access)| (method, path.to_owned(), access));
         assert_eq!(found, expected);
+    }
+
+    /// Programs have one address, and it lets nobody in without a key.
+    #[test]
+    fn programs_have_an_address_of_their_own() {
+        let folder = Folder::new();
+        let node = open(ServiceKind::Management, &folder);
+        let routes = features(&node).routes().describe();
+        let found = routes.iter().find(|route| route.path == bh_mcp::PATH);
+        let found = found.map(|route| (route.method, route.access));
+        assert_eq!(found, Some((Post, Open)));
     }
 
     /// A function of the product is an action. A route of its own would have no line in the

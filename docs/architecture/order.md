@@ -16,14 +16,14 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 |---|---|---|
 | 1 | Ids, site, server, groups and grants in the model; actions; the four server actions moved over | **done** |
 | 2 | Trials: WebTransport with a certificate hash in Chrome, Edge, Firefox and Safari, on Windows and Linux, and with UDP blocked; the cost of decoding 300 small streams, in software and hardware | open |
-| 3 | MCP with access keys and plans (`ways.md` 10, 11) | open |
+| 3 | MCP with access keys and plans (`ways.md` 6, 10) | **done** in the services; the page for keys and plans is open |
 | 4 | Device to stream, storage and rule in the model; configuration by revision; the tree by branch; jobs | **done**, but jobs |
 | 5 | Driver contract, simulated device, RTSP, ONVIF; the wizard "Add a camera" with its steps | **done**, but the search in the wizard |
 | 6 | Rules and their page; frames, MP4, writer, repair; playback from any moment; live in the page | **done**, over WebSocket through the management server; tickets open |
 | 7 | Direct way over WebTransport; needs the QUIC crate, a change of its own | open |
 | 8 | Motion with its live value; the shipped rule with the seconds before; worker, decoding, events; 300 cameras in the budget | **partly**: motion from the activity in the stream (`recording.md` 3), the shipped rule. Open: the worker with the FFmpeg libraries (a change of its own), events, the load test |
 
-**[P]** Next: what is open in step 5, then the load test and the worker (8), then tickets and the direct way (2, 7), then MCP and jobs (3, 4).
+**[P]** Next: what is open in step 5, then the load test and the worker (8), then tickets and the direct way (2, 7), then the page for keys and plans, and jobs (3, 4).
 
 ## 2. After it
 
@@ -67,6 +67,7 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 | `bh-upward` | 2 | configuration and reports between recording and management server | |
 | `bh-cameras` | 3 | what a recording server knows of cameras through their drivers; the search | |
 | `bh-devices` | 3 | devices, cameras, rules, storages at the management server; the configuration for recording servers | |
+| `bh-mcp` | 3 | MCP for programs, access keys, plans | none |
 | `bh-management`, `bh-recording` | 4 | the programs | |
 | `bh-sim-device` | 4 | a simulated RTSP camera, for tests only | |
 
@@ -81,7 +82,7 @@ Not needed as crates of their own: rights (`bh_model::access`), rules (`bh_model
 | `bh-rtmp` | 2 | RTMP in | one crate |
 | `bh-direct` | 2 | WebTransport for browsers | QUIC |
 | `bh-vision` | 2 | layers | |
-| `bh-mcp`, `bh-agent` | 3 | callers of `bh-action` | |
+| `bh-agent` | 3 | a caller of `bh-action`, as `bh-mcp` is | |
 | `bh-driver-axis` | 3 | a maker's driver | |
 | `bh-driver-check` | 3 | the test every driver has to pass | |
 | `bh-worker` | 4 | the program that decodes | |

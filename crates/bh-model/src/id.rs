@@ -20,10 +20,14 @@ pub enum Kind {
     Sensor,
     Stream,
     Rule,
+    /// An access key of a program.
+    Key,
+    /// What a program asked for and a person has to confirm.
+    Plan,
 }
 
 impl Kind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Site,
         Self::Server,
         Self::User,
@@ -35,6 +39,8 @@ impl Kind {
         Self::Sensor,
         Self::Stream,
         Self::Rule,
+        Self::Key,
+        Self::Plan,
     ];
 
     pub fn from_text(text: &str) -> Option<Self> {
@@ -54,6 +60,8 @@ impl Kind {
             Self::Sensor => "sensor",
             Self::Stream => "stream",
             Self::Rule => "rule",
+            Self::Key => "key",
+            Self::Plan => "plan",
         }
     }
 }
@@ -129,6 +137,10 @@ uuid_ids! {
     StreamId is Stream;
     /// The id of a rule.
     RuleId is Rule;
+    /// The id of an access key.
+    KeyId is Key;
+    /// The id of a plan.
+    PlanId is Plan;
 }
 
 #[cfg(test)]
@@ -180,6 +192,8 @@ mod tests {
             SensorId::parse("7").map_err(kind_of).err(),
             StreamId::parse("7").map_err(kind_of).err(),
             RuleId::parse("7").map_err(kind_of).err(),
+            KeyId::parse("7").map_err(kind_of).err(),
+            PlanId::parse("7").map_err(kind_of).err(),
         ];
         assert_eq!(found, Kind::ALL.map(|kind| Some(Some(kind))));
     }

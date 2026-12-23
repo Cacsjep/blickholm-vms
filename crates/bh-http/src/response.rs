@@ -6,7 +6,7 @@ use hyper::StatusCode;
 use hyper::body::Bytes;
 use hyper::header::{
     ALLOW, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, LOCATION,
-    SET_COOKIE, X_CONTENT_TYPE_OPTIONS,
+    SET_COOKIE, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
 use serde::Serialize;
 
@@ -44,6 +44,26 @@ impl Response {
             content_type: None,
             extra: Vec::new(),
         }
+    }
+
+    /// 202: it was taken, and there is no answer to it.
+    pub fn accepted() -> Self {
+        Self {
+            status: 202,
+            ..Self::empty()
+        }
+    }
+
+    /// Another status for the same body.
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = status;
+        self
+    }
+
+    /// 401 for a caller who has to send a key as `Authorization: Bearer ...`.
+    pub fn key_needed(error: ApiError) -> Self {
+        Self::from_error(401, error)
+            .with_header(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))
     }
 
     /// 200 with these bytes, such as a part of the page.
@@ -255,6 +275,12 @@ mod tests {
         assert_eq!((answer.status(), answer.body()), (201, &b"\"x\""[..]));
         let answer = Response::empty();
         assert_eq!((answer.status(), answer.body()), (204, &b""[..]));
+        let answer = Response::accepted();
+        assert_eq!((answer.status(), answer.body()), (202, &b""[..]));
+        let answer = Response::key_needed(ApiError::new("a.b", "No."));
+        assert_eq!(answer.status(), 401);
+        let sent = answer.into_http();
+        assert_eq!(sent.headers().get("www-authenticate").unwrap(), "Bearer");
         let answer = Response::error(409, "a.b", "No.");
         assert_eq!(
             (answer.status(), answer.body()),

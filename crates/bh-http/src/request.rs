@@ -117,6 +117,12 @@ impl Request {
         })
     }
 
+    /// Refuses what a page of another server asks for in a browser. The router does this for
+    /// [`crate::Access::User`]; an open route that knows its callers in its own way asks here.
+    pub fn check_page(&self) -> Result<(), Response> {
+        session::check_page(&self.headers)
+    }
+
     /// Who sent the request.
     pub fn caller(&self) -> &Caller {
         &self.caller

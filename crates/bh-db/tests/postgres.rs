@@ -24,6 +24,8 @@ mod access;
 mod config;
 #[path = "postgres/devices.rs"]
 mod devices;
+#[path = "postgres/keys_and_plans.rs"]
+mod keys_and_plans;
 #[path = "postgres/upgrade.rs"]
 mod upgrade;
 #[path = "postgres/users.rs"]

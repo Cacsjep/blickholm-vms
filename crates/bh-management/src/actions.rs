@@ -9,7 +9,9 @@ use std::sync::Arc;
 use bh_action::{Answer, Caller, Catalogue, Host, Refusal, Way};
 use bh_devices::Config;
 use bh_http::{Access, Method, Request, Response};
+use bh_mcp::Plans;
 use bh_model::action::{Action, Call};
+use bh_model::error::ApiError;
 use bh_node::{Node, Service};
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -24,9 +26,10 @@ const AT_ONCE: u32 = 64;
 
 /// Clones are the same one.
 #[derive(Clone)]
-struct Actions {
+pub(crate) struct Actions {
     catalogue: Arc<Catalogue>,
     config: Config,
+    plans: Plans,
     running: Arc<Semaphore>,
 }
 
@@ -36,12 +39,23 @@ struct Offered<'a> {
     actions: Vec<&'a Action>,
 }
 
-pub fn add(node: &Node, config: &Config, catalogue: Catalogue, service: &mut Service) {
+pub(crate) fn add(
+    node: &Node,
+    config: &Config,
+    catalogue: Catalogue,
+    plans: Plans,
+    service: &mut Service,
+) {
     let this = Actions {
         catalogue: Arc::new(catalogue),
         config: config.clone(),
+        plans,
         running: Arc::new(Semaphore::new(AT_ONCE as usize)),
     };
+    let ours = config.clone();
+    this.plans.bind(&this.catalogue, move |plans| {
+        Box::new(Installation::new(&ours, plans))
+    });
     let (stop, running) = (node.stop().clone(), Arc::clone(&this.running));
     // The service does not end before what has begun has ended, with its audit entries.
     service.work("actions", async move {
@@ -65,47 +79,55 @@ pub fn add(node: &Node, config: &Config, catalogue: Catalogue, service: &mut Ser
             "Runs an action on its targets, or with \"try\" says what it would change.",
             with(&this, post),
         );
+    crate::programs::add(config, this, service);
 }
 
 async fn list(this: Actions, request: Request) -> Result<Response, Response> {
     let caller = caller(&request)?;
-    let held = this.host(&request).held(&caller).await;
-    let held = held.map_err(|why| refused(Refusal::Service(why)))?;
-    Ok(Response::json(&Offered {
-        actions: this.catalogue.list(&caller, &held),
-    }))
+    let actions = this.offered(&caller).await;
+    let actions = actions.map_err(|why| Response::from_error(503, why))?;
+    Ok(Response::json(&Offered { actions }))
 }
 
 async fn post(this: Actions, request: Request) -> Result<Response, Response> {
     let caller = caller(&request)?;
     let name = request.value("name").unwrap_or_default().to_owned();
     let call: Call = request.json()?;
-    let host = this.host(&request);
-    let answer = this.run(host, caller, name, call).await?;
-    Ok(Response::json(&answer))
+    let host = this.host();
+    match this.run(host, caller, name, call).await {
+        Ok(answer) => Ok(Response::json(&answer)),
+        Err((status, why)) => Err(Response::from_error(status, why)),
+    }
 }
 
 fn caller(request: &Request) -> Result<Caller, Response> {
     Ok(Caller {
         user: session::user(request)?.clone(),
         way: Way::Page,
+        from: session::place(session::address(request.caller())),
     })
 }
 
 impl Actions {
-    fn host(&self, request: &Request) -> Installation {
-        let from = session::place(session::address(request.caller()));
-        Installation::new(&self.config, from)
+    pub(crate) fn host(&self) -> Installation {
+        Installation::new(&self.config, &self.plans)
     }
 
-    /// Runs the action to its end, also when the request is given up meanwhile.
-    async fn run(
+    /// What the caller may do at one place at least.
+    pub(crate) async fn offered(&self, caller: &Caller) -> Result<Vec<&Action>, ApiError> {
+        let held = self.host().held(caller).await?;
+        Ok(self.catalogue.list(caller, &held))
+    }
+
+    /// Runs the action to its end, also when the request is given up meanwhile. An error comes
+    /// with its HTTP status.
+    pub(crate) async fn run(
         self,
         host: impl Host + 'static,
         caller: Caller,
         name: String,
         call: Call,
-    ) -> Result<Answer, Response> {
+    ) -> Result<Answer, (u16, ApiError)> {
         let turn = self.running.try_acquire_owned().map_err(|_| busy())?;
         let catalogue = self.catalogue;
         let work = tokio::spawn(async move {
@@ -123,36 +145,33 @@ impl Actions {
     }
 }
 
-fn refused(refusal: Refusal) -> Response {
+fn refused(refusal: Refusal) -> (u16, ApiError) {
     let status = match refusal {
         Refusal::NotFound(_) => 404,
         Refusal::Invalid(_) => 400,
         Refusal::NeedsConsent(_) => 403,
         Refusal::Service(_) => 503,
     };
-    Response::from_error(status, refusal.into_error())
+    (status, refusal.into_error())
 }
 
-fn busy() -> Response {
-    Response::error(
-        503,
-        "action.busy",
-        format!(
-            "Nothing was done, because the management server is stopping or works on {AT_ONCE} \
-             other requests already: try again in a moment."
-        ),
-    )
-    .with_value("most", AT_ONCE.to_string())
+fn busy() -> (u16, ApiError) {
+    let sentence = format!(
+        "Nothing was done, because the management server is stopping or works on {AT_ONCE} \
+         other requests already: try again in a moment."
+    );
+    let why = ApiError::new("action.busy", sentence);
+    (503, why.with("most", AT_ONCE.to_string()))
 }
 
-fn broken() -> Response {
-    Response::error(
-        500,
+fn broken() -> (u16, ApiError) {
+    let why = ApiError::new(
         "action.broken",
         "The action stopped halfway because of a mistake in the program, so some of it may be \
          done: load the page again to see how things are now, and report it to Blickholm with \
          the log of the management server.",
-    )
+    );
+    (500, why)
 }
 
 #[cfg(test)]

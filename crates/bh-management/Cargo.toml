@@ -20,6 +20,7 @@ bh-db = { workspace = true }
 bh-devices = { workspace = true }
 bh-http = { workspace = true }
 bh-log = { workspace = true }
+bh-mcp = { workspace = true }
 bh-model = { workspace = true }
 bh-node = { workspace = true }
 bh-tls = { workspace = true }

@@ -49,6 +49,7 @@ bh-http = { path = "crates/bh-http" }
 bh-ws = { path = "crates/bh-ws" }
 bh-node = { path = "crates/bh-node" }
 bh-action = { path = "crates/bh-action" }
+bh-mcp = { path = "crates/bh-mcp" }
 bh-devices = { path = "crates/bh-devices" }
 
 # The outside crates that more than one of our crates may name; `cargo xtask check` reads this list.

@@ -2,28 +2,28 @@
 
 use std::collections::BTreeMap;
 
-use bh_action::{Caller, Ended, Entry, Host, Later, Way};
+use bh_action::{Caller, Ended, Entry, Host, Later, Way, Wish};
 use bh_devices::{Config, World};
+use bh_mcp::Plans;
 use bh_model::access::Held;
 use bh_model::action::{Effect, MAX_TARGETS, Selection};
 use bh_model::audit::{AuditEntry, AuditTarget};
 use bh_model::error::ApiError;
-use bh_model::id::{Kind, SiteId};
+use bh_model::id::{Kind, PlanId, SiteId};
 
 use crate::database::query_error;
 
-/// The installation as one request sees it.
-pub(super) struct Installation {
+/// The installation as an action sees it.
+pub(crate) struct Installation {
     config: Config,
-    /// Where the request came from, for the audit log.
-    from: String,
+    plans: Plans,
 }
 
 impl Installation {
-    pub(super) fn new(config: &Config, from: String) -> Self {
+    pub(super) fn new(config: &Config, plans: &Plans) -> Self {
         Self {
             config: config.clone(),
-            from,
+            plans: plans.clone(),
         }
     }
 
@@ -54,6 +54,10 @@ impl Host for Installation {
         Box::pin(async move {
             if kind == Kind::Rule {
                 return self.rules(ids).await;
+            }
+            if matches!(kind, Kind::Key | Kind::Plan) {
+                // They belong to users and lie at no site. Their actions say when one is gone.
+                return Ok(ids.iter().map(|id| (id.clone(), Vec::new())).collect());
             }
             if !World::knows(kind) {
                 return Err(no_place(kind));
@@ -88,6 +92,10 @@ impl Host for Installation {
     fn record<'a>(&'a self, entry: Entry<'a>) -> Later<'a, ()> {
         Box::pin(async move { self.audit(&entry).await })
     }
+
+    fn keep<'a>(&'a self, wish: Wish<'a>) -> Later<'a, Result<PlanId, ApiError>> {
+        Box::pin(async move { self.plans.keep(wish).await })
+    }
 }
 
 impl Installation {
@@ -121,7 +129,7 @@ impl Installation {
         let (way, key) = match &entry.caller.way {
             Way::Page => ("page", None),
             Way::SmartBar => ("smart_bar", None),
-            Way::Mcp { key } => ("mcp", Some(key.clone())),
+            Way::Mcp { key, .. } | Way::Confirmed { key } => ("mcp", Some(key.clone())),
             Way::Agent => ("agent", None),
         };
         Ok(AuditEntry {
@@ -129,7 +137,7 @@ impl Installation {
             who: entry.caller.user.name.clone(),
             way: way.to_owned(),
             key,
-            from: Some(self.from.clone()),
+            from: Some(entry.caller.from.clone()),
             action: entry.action.to_owned(),
             target: entry.target.map(|(kind, id)| AuditTarget {
                 kind,
@@ -157,7 +165,7 @@ impl Installation {
         };
         format!(
             "Audit: the user {:?} at {} ({:?}) {tried} {}{target}: {ended}.",
-            entry.caller.user.name, self.from, entry.caller.way, entry.action
+            entry.caller.user.name, entry.caller.from, entry.caller.way, entry.action
         )
     }
 }
@@ -193,6 +201,7 @@ mod tests {
                 name: "admin".to_owned(),
             },
             way: Way::Page,
+            from: "192.0.2.7".to_owned(),
         }
     }
 
@@ -201,7 +210,7 @@ mod tests {
         let mut service = Service::new();
         let database = crate::database::add(&node, &mut service);
         let (_, config) = crate::devices(&node, &database, &mut service);
-        Installation::new(&config, "192.0.2.7".to_owned())
+        Installation::new(&config, &crate::programs::plans(&node, &config))
     }
 
     #[tokio::test]
@@ -247,6 +256,22 @@ mod tests {
             "before": { "state": "pending" }, "after": { "state": "accepted" }
         });
         assert_eq!(serde_json::to_value(written).unwrap(), expected);
+
+        let confirmed = Caller {
+            way: Way::Confirmed {
+                key: "Reports".to_owned(),
+            },
+            ..caller.clone()
+        };
+        let written = host.written(&Entry {
+            caller: &confirmed,
+            ..done.clone()
+        });
+        let written = written.unwrap();
+        assert_eq!(
+            (written.way.as_str(), written.key.as_deref()),
+            ("mcp", Some("Reports"))
+        );
 
         let failed = Entry {
             target: None,

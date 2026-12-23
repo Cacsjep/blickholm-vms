@@ -328,6 +328,7 @@ dependencies = [
  "bh-devices",
  "bh-http",
  "bh-log",
+ "bh-mcp",
  "bh-model",
  "bh-node",
  "bh-service",
@@ -336,6 +337,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-postgres",
+]
+
+[[package]]
+name = "bh-mcp"
+version = "0.1.0"
+dependencies = [
+ "bh-action",
+ "bh-auth",
+ "bh-db",
+ "bh-http",
+ "bh-log",
+ "bh-model",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

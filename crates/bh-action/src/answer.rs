@@ -2,6 +2,7 @@
 
 use bh_model::action::{Gives, InputError};
 use bh_model::error::ApiError;
+use bh_model::id::PlanId;
 use serde::Serialize;
 use serde_json::Value as Json;
 
@@ -11,6 +12,10 @@ use crate::handler::Done;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Answer {
     pub results: Vec<Outcome>,
+    /// Set when nothing was changed yet: the results say what would change, and those that
+    /// succeeded wait as this plan until a person confirms it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -69,7 +74,7 @@ pub enum Refusal {
     NotFound(ApiError),
     /// The request does not fit the action.
     Invalid(ApiError),
-    /// A program asked for more than reading.
+    /// A program asked for something that only a person may do.
     NeedsConsent(ApiError),
     /// The service could not find out what it needs, such as the rights of the caller.
     Service(ApiError),

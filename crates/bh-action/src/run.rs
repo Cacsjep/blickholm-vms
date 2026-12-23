@@ -10,7 +10,7 @@ use bh_model::id::Kind;
 
 use crate::answer::{Answer, Given, Outcome, Refusal, State};
 use crate::handler::{Ready, Step};
-use crate::host::{Ended, Entry, Host};
+use crate::host::{Ended, Entry, Host, Wish};
 use crate::secrets::Secrets;
 use crate::{Caller, Catalogue};
 
@@ -23,6 +23,9 @@ struct Aim {
 impl Catalogue {
     /// Runs the action `name`, once for each target, one after the other. A target that fails
     /// stops and undoes no other. With `trial` the handlers change nothing.
+    ///
+    /// What a program wants to change is only tried, whatever it asked for, and then kept as a
+    /// plan ([`Host::keep`]). The answer names the plan.
     ///
     /// Dropping the future stops between two steps of a handler, perhaps before its audit entry
     /// is written. So the service runs it in a task that outlives the request.
@@ -39,6 +42,9 @@ impl Catalogue {
             .find(name)
             .ok_or_else(|| Refusal::NotFound(no_such_action(name)))?;
         let action = &entry.action;
+        if entry.is_for_people && caller.is_program() {
+            return Err(Refusal::NeedsConsent(for_people(action)));
+        }
         action.check(&call.with)?;
         action.check_targets(call.targets.as_ref())?;
         let secrets = Secrets::of(action, &call.with);
@@ -50,11 +56,9 @@ impl Catalogue {
         let held = host.held(&caller).await.map_err(Refusal::Service)?;
         let aims = aims(host, action, &held, call.targets).await?;
 
-        // 3. What a program may not do by itself. Here it will be kept as a plan, with these
-        // targets, until a person confirms it.
-        if caller.needs_consent(action) {
-            return Err(Refusal::NeedsConsent(needs_consent(action)));
-        }
+        // 3. What a program may not do by itself is only tried.
+        let is_wish = caller.needs_consent(action) && !trial;
+        let trial = trial || is_wish;
 
         // 4. Every row belongs to this site, as long as there are no others.
 
@@ -64,7 +68,31 @@ impl Catalogue {
         for aim in aims {
             results.push(one(host, action, &handler, &caller, &secrets, aim, trial).await);
         }
-        Ok(Answer { results })
+
+        // 6. The wish of a program waits for a person, with the targets at which it can succeed.
+        let mut plan = None;
+        if is_wish {
+            let good: Vec<Outcome> = results
+                .iter()
+                .filter(|one| matches!(one.state, State::Done(_)))
+                .cloned()
+                .collect();
+            if !good.is_empty() {
+                let wish = Wish {
+                    caller: &caller,
+                    action,
+                    kind: match action.target {
+                        Target::None => None,
+                        Target::One(kind) | Target::Many(kind) => Some(kind),
+                    },
+                    with: &call.with,
+                    shown: secrets.hide(serde_json::to_value(&call.with).unwrap_or_default()),
+                    results: &good,
+                };
+                plan = Some(host.keep(wish).await.map_err(Refusal::Service)?);
+            }
+        }
+        Ok(Answer { results, plan })
     }
 }
 
@@ -228,13 +256,13 @@ fn no_selection(kind: Kind) -> ApiError {
     ApiError::new("targets.selection_unsupported", sentence).with("kind", kind)
 }
 
-fn needs_consent(action: &Action) -> ApiError {
+fn for_people(action: &Action) -> ApiError {
     let sentence = format!(
-        "The action {:?} changes something, and a program may only read: a later version will \
-         keep such a request until a person confirms it. Until then, do it in the page.",
+        "Nothing was done, because {:?} is for a person only and never for a program: do it in \
+         the page yourself.",
         action.name
     );
-    ApiError::new("action.needs_consent", sentence).with("action", action.name)
+    ApiError::new("action.for_people_only", sentence).with("action", action.name)
 }
 
 /// The inputs passed the constant but not the finer rules of the handler's type. The reason

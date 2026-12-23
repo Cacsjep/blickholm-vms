@@ -21,6 +21,7 @@ pub struct Catalogue {
 pub(crate) struct Registered {
     pub action: Action,
     pub prepare: Prepare,
+    pub is_for_people: bool,
 }
 
 impl Catalogue {
@@ -38,11 +39,22 @@ impl Catalogue {
         H: Fn(Order<I>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Done, ApiError>> + Send + 'static,
     {
-        self.add(action, names_of::<I>(), erase::<I, H, Fut>(handler))
-            .map_err(|fault| CatalogueError {
-                action: action.name,
-                fault,
-            })
+        self.add(action, names_of::<I>(), erase::<I, H, Fut>(handler), false)
+    }
+
+    /// Like [`Self::register`], for the few actions a program never sees, not even to ask for
+    /// them: those that are the consent of a person, or answer with a secret.
+    pub fn register_for_people<I, H, Fut>(
+        &mut self,
+        action: Action,
+        handler: H,
+    ) -> Result<(), CatalogueError>
+    where
+        I: DeserializeOwned + Send + Sync + 'static,
+        H: Fn(Order<I>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Done, ApiError>> + Send + 'static,
+    {
+        self.add(action, names_of::<I>(), erase::<I, H, Fut>(handler), true)
     }
 
     fn add(
@@ -50,6 +62,27 @@ impl Catalogue {
         action: Action,
         fields: Option<&[&'static str]>,
         prepare: Prepare,
+        is_for_people: bool,
+    ) -> Result<(), CatalogueError> {
+        self.check(&action, fields, &prepare)
+            .map_err(|fault| CatalogueError {
+                action: action.name,
+                fault,
+            })?;
+        let entry = Registered {
+            action,
+            prepare,
+            is_for_people,
+        };
+        self.entries.insert(action.name, entry);
+        Ok(())
+    }
+
+    fn check(
+        &self,
+        action: &Action,
+        fields: Option<&[&'static str]>,
+        prepare: &Prepare,
     ) -> Result<(), Fault> {
         if !is_code(action.name) {
             return Err(Fault::BadName);
@@ -80,8 +113,6 @@ impl Catalogue {
                     reason: reason.to_string(),
                 })?;
         }
-        self.entries
-            .insert(action.name, Registered { action, prepare });
         Ok(())
     }
 
@@ -94,11 +125,14 @@ impl Catalogue {
         self.entries.values().map(|entry| &entry.action)
     }
 
-    /// What this caller may do at one place at least, with what they hold. An action that would
-    /// be refused everywhere is not in it.
+    /// What this caller may do at one place at least, with what they hold; a program may only
+    /// ask for some of it. An action that would be refused everywhere is not in it.
     pub fn list(&self, caller: &Caller, held: &[Held]) -> Vec<&Action> {
-        self.all()
-            .filter(|action| !caller.needs_consent(action) && may_somewhere(held, action))
+        self.entries
+            .values()
+            .filter(|entry| !(entry.is_for_people && caller.is_program()))
+            .map(|entry| &entry.action)
+            .filter(|action| may_somewhere(held, action))
             .collect()
     }
 }

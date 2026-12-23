@@ -164,6 +164,8 @@ impl ModelError {
                 Kind::Sensor => "sensor_id.invalid",
                 Kind::Stream => "stream_id.invalid",
                 Kind::Rule => "rule_id.invalid",
+                Kind::Key => "key_id.invalid",
+                Kind::Plan => "plan_id.invalid",
             },
             Self::BadFingerprint { .. } => "fingerprint.invalid",
             Self::BadHostName { .. } => "host_name.invalid",
