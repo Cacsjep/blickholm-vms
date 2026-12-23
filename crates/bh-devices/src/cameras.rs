@@ -1,5 +1,5 @@
 //! What a person sees and sets of the cameras: the rows of the tree, the view of one camera
-//! with what it does and why, and its sensitivity to motion. What is set of its streams is in
+//! with what it does and why, and from when on it sees motion. What is set of its streams is in
 //! `streams`.
 
 mod streams;
@@ -65,12 +65,20 @@ pub const SHOW: Action = Action {
 
 pub const MOTION_SET: Action = Action {
     name: "motion.set",
-    sentence: "Sets how little movement is enough for motion at a camera.",
-    inputs: &[Input::needed(
-        "sensitivity",
-        whole(1, 100, ""),
-        "With 100 the smallest stir counts, with 1 only the greatest.",
-    )],
+    sentence: "Sets how little movement is enough for motion at a camera. What is not named \
+               stays.",
+    inputs: &[
+        Input::optional(
+            "sensitivity",
+            whole(1, 100, ""),
+            "With 100 the smallest stir counts, with 1 only the greatest.",
+        ),
+        Input::optional(
+            "threshold",
+            whole(1, 100, ""),
+            "The value of motion from which on it counts as motion.",
+        ),
+    ],
     gives: Gives::Nothing,
     right: Right::Configure,
     target: Target::Many(Kind::Sensor),
@@ -94,7 +102,8 @@ struct After {
 
 #[derive(Deserialize)]
 struct SetMotion {
-    sensitivity: i64,
+    sensitivity: Option<i64>,
+    threshold: Option<i64>,
 }
 
 /// A row of the tree.
@@ -225,6 +234,7 @@ async fn show(this: Config, order: Order<NoInputs>) -> Result<Done, ApiError> {
         "device_state": states.of(Kind::Device, device.id.as_str()),
         "notices": device.seen.notices,
         "sensitivity": settings::sensitivity(device, sensor.id.as_str()),
+        "threshold": settings::threshold(device, sensor.id.as_str()),
         "streams": shown,
         "does": does,
     }))
@@ -266,7 +276,17 @@ fn does<'a>(rule: &'a Rule, part: &'a Part, sensor: &Sensor, streams: &[Stream])
 
 async fn set_motion(this: Config, order: Order<SetMotion>) -> Result<Done, ApiError> {
     let id: SensorId = order.id()?;
-    let number = order.inputs.sensitivity;
+    let SetMotion {
+        sensitivity,
+        threshold,
+    } = *order.inputs;
+    if sensitivity.is_none() && threshold.is_none() {
+        return Err(ApiError::new(
+            "motion.nothing_given",
+            "The motion settings were not changed, because no new value was given: enter the \
+             sensitivity, the threshold or both.",
+        ));
+    }
     let world = this.world().await?;
     let part = home(
         world.home(Kind::Sensor, id.as_str()),
@@ -277,11 +297,21 @@ async fn set_motion(this: Config, order: Order<SetMotion>) -> Result<Done, ApiEr
     let device = device_of(part, id.as_str())?;
     let sensor = id.clone();
     let edited = this.edit(device, order.trial, Password::Keep, move |tree| {
-        settings::set_sensitivity(&mut tree.device, sensor.as_str(), number);
+        if let Some(number) = sensitivity {
+            settings::set_sensitivity(&mut tree.device, sensor.as_str(), number);
+        }
+        if let Some(number) = threshold {
+            settings::set_threshold(&mut tree.device, sensor.as_str(), number);
+        }
         Ok(())
     });
     let (before, after) = edited.await?;
-    let shown = |device| json!({ "sensitivity": settings::sensitivity(device, id.as_str()) });
+    let shown = |device| {
+        json!({
+            "sensitivity": settings::sensitivity(device, id.as_str()),
+            "threshold": settings::threshold(device, id.as_str()),
+        })
+    };
     Ok(Done::nothing().changed(shown(&before.device), shown(&after.device)))
 }
 

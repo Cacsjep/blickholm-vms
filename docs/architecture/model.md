@@ -74,6 +74,7 @@ installation
 | `path` | the path of the RTSP address, for the driver `rtsp` |
 | `transport` | by the id of a stream: `udp` (without an entry), `tcp`, `http`, `secure` (N31; what works: `drivers.md` 3) |
 | `sensitivity` | by the id of a sensor: 1 to 100, 50 without an entry (`recording.md` 3) |
+| `threshold` | by the id of a sensor: 1 to 100, 50 without an entry. From this value on it is motion |
 
 - **decided** (N24): a device is reached through a driver, and the model never knows which one. The driver's own settings are kept as the driver describes them. What a driver is and says: `docs\architecture\drivers.md`.
 - **decided** (N4): adding a camera looks for a main and a sub stream, and analysis takes the sub stream. **built**: that is what "automatic" means: recording and live take the largest, analysis and live small the smallest that is large enough (640 wide); with our own profiles, the large one serves recording and live, the small one live small and analysis; else H.264 comes first, and JPEG is never chosen.

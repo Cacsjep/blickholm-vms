@@ -197,6 +197,7 @@ async fn a_camera_is_found_set_and_removed() {
         assert_eq!(shown["sensor"]["name"], "192.0.2.20");
         assert_eq!(shown["device"]["seen"]["model"], "Model 1");
         assert_eq!(shown["sensitivity"], 50);
+        assert_eq!(shown["threshold"], 50);
         let [large, small] = shown["streams"].as_array().unwrap().as_slice() else {
             panic!("two streams");
         };
@@ -233,10 +234,20 @@ async fn a_camera_is_found_set_and_removed() {
         assert_eq!(set["thing"]["wish"]["codec"], "h265");
         let with = json!({ "sensitivity": 80 });
         done(&mut browser, "motion.set", &sensor, with).await;
+        let with = json!({ "threshold": 30 });
+        done(&mut browser, "motion.set", &sensor, with).await;
+        let code = failed(&mut browser, "motion.set", &sensor, json!({})).await;
+        assert_eq!(code, "motion.nothing_given");
+        let shown = done(&mut browser, "sensor.show", &sensor, json!({})).await;
+        let shown = &shown["value"];
+        assert_eq!(shown["sensitivity"], 80);
+        assert_eq!(shown["threshold"], 30);
         let config = peer.config(&json!(0)).await.to_string();
         let transport = json!({ stream.as_str().unwrap(): "tcp" }).to_string();
         let sensitivity = json!({ sensor.as_str().unwrap(): 80 }).to_string();
+        let threshold = json!({ sensor.as_str().unwrap(): 30 }).to_string();
         assert!(config.contains(&transport) && config.contains(&sensitivity));
+        assert!(config.contains(&threshold));
 
         // The stored password never goes to another address.
         let with = json!({ "address": "192.0.2.99" });

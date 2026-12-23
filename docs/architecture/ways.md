@@ -57,7 +57,7 @@ pub const ACCEPT: Action = Action {
 |---|---|
 | Servers | `system.show`, `server.accept`, `server.refuse`, `server.remove`, `server.children` |
 | Devices | `device.add`, `device.set`, `device.trust`, `device.retry` (try now), `device.remove`, `device.children` |
-| Cameras | `sensor.show`, `stream.set` (codec, size, rate, bit rate, key frame distance, transport, always runs), `motion.set` (sensitivity), `stream.state` |
+| Cameras | `sensor.show`, `stream.set` (codec, size, rate, bit rate, key frame distance, transport, always runs), `motion.set` (sensitivity, threshold), `stream.state` |
 | Rules | `rule.list`, `rule.add`, `rule.set`, `rule.remove` |
 | Recordings | `archive.timeline`, `storage.list`, `storage.set` |
 
@@ -99,8 +99,8 @@ POST /api/do/server.accept
 |---|---|---|
 | `bh-model` | 0 | module `action`: `Action`, `Input`, `Type`, the check of a body against them; `access::may`, the one answer yes or no |
 | `bh-action` | 2 | the catalogue and the one function that runs an action. No database, no HTTP; what it needs is the trait `Host` |
-| `bh-devices` | 3 | the features device, camera, rule, storage with their constants and handlers |
-| `bh-management` | 4 | the server and media actions, the two routes, the `Host` with rights and audit in Postgres |
+| `bh-devices` | 3 | the features registration (`server.accept`, `server.refuse`, `server.remove`), device, camera, rule, storage with their constants and handlers |
+| `bh-management` | 4 | `system.show` and the media actions, the two routes, the `Host` with rights and audit in Postgres |
 | `bh-mcp` | 3 | the catalogue as MCP tools, access keys, plans; calls the same function |
 | `bh-agent` | **[P]** 3 | the agent; calls the same function |
 
