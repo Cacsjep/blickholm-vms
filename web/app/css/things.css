@@ -10,6 +10,18 @@
 .row.says .grow { color: var(--text); padding-block: var(--inset); }
 .row.two .grow { padding-block: var(--inset); }
 
+/* A setting that is not at its usual value has an edge and the way back, and rare ones are folded away. */
+.row.changed { box-shadow: inset 3px 0 0 var(--accent); }
+.row.changed > .grow { color: var(--text); font-weight: 600; }
+.row > .back { flex: none; background: var(--panel); }
+.more { margin-top: var(--gap); }
+.more > summary { width: fit-content; list-style: none; cursor: pointer; background: var(--label); }
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover, .more[open] > summary { background: var(--surface-hover); }
+.more[open] > summary { margin-bottom: var(--inset); }
+.more-says { color: var(--accent); }
+.more-says:empty { display: none; }
+
 /* Two lines or more: as with the strip of a server (views.css), nothing is cut into it. */
 .row:is(.two, .says) > .pocket { align-self: center; background: none; }
 .row:is(.two, .says) .pocket .pill { background: color-mix(in srgb, var(--text) 7%, var(--label)); }

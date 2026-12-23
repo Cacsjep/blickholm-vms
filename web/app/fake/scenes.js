@@ -1,7 +1,7 @@
 // The scenes of `?fake=<scene>`: how the server stands, and what the page starts with.
 import { failed, failure } from '../../tray/fake/data.js';
 import { camera } from './cameras.js';
-import { certificateChanged, deviceId, encryptionLost, noPicture, notices, Recording, refused, rule, sensorId, storage } from './devices.js';
+import { certificateChanged, deviceId, encryptionLost, noPicture, notices, Recording, refused, rule, sensorId, storage, streamId } from './devices.js';
 import { idOf, server, SITE, world } from './data.js';
 
 const unreachable = () => failure('database.unreachable', 'The database cannot be reached.', { host: '127.0.0.1', port: '5432', reason: 'connection refused' });
@@ -65,7 +65,7 @@ const untrusted = (error, change) => recording(`#/device/${deviceId(9)}`, (all, 
 });
 
 /** The page of a camera with something beside its video. What becomes of it when it is switched on stands in beside.js by its number. */
-const counter = (number, parts, change) => recording(`#/sensor/${sensorId(number)}`, (all) => {
+const counter = (number, parts, change, area = '') => recording(`#/sensor/${sensorId(number)}${area}`, (all) => {
   all.add(idOf(1), number, 'Counter', { parts });
   change?.(all);
 });
@@ -145,11 +145,11 @@ export const SCENES = {
   'recording-many': recording(`#/device/${deviceId(20)}`, (all) => {
     for (let number = 20; number < 1000; number += 1) all.add(idOf(1), number, `CAM-${String(number).padStart(4, '0')}`);
   }),
-  // A page with tabs opens at the one that its address ends with.
+  // A page with tabs or areas opens at the one that its address ends with.
   device: recording(`#/device/${deviceId(1)}`),
   'device-connection': recording(`#/device/${deviceId(1)}/connection`),
   'device-notices': recording(`#/device/${deviceId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
-  'camera-notices': recording(`#/sensor/${sensorId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
+  'camera-notices': recording(`#/sensor/${sensorId(8)}/streams`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'device-refused': recording(`#/device/${deviceId(3)}`),
   'device-certificate': untrusted(certificateChanged),
   'device-certificate-lost': untrusted(encryptionLost),
@@ -157,8 +157,20 @@ export const SCENES = {
   'device-certificate-no-right': untrusted(certificateChanged, (it) => { it.user.rights = ['see']; }),
   'device-missing': recording(`#/device/${deviceId(999)}`),
   camera: recording(`#/sensor/${sensorId(1)}`),
+  // The large one is not as usual: its codec, and two of the values that are folded away.
+  'camera-streams': counter(31, ['sound', 'metadata'], (all) => {
+    all.rules[0].while = 'always';
+    Object.assign(all.streams.find(({ id }) => id === streamId(31, 0)), { wish: { codec: 'h265', kilobits: 4000 }, always_runs: true });
+  }, `/streams/${streamId(31, 0)}`),
+  'camera-streams-none': counter(37, [], (all) => { all.streams = []; }, '/streams'),
+  'camera-motion': recording(`#/sensor/${sensorId(1)}/motion`),
+  // The recording server has no pictures of it to look at.
+  'camera-motion-by-sizes': counter(36, [], () => {}, '/motion'),
+  // One of its rules names a storage that is not there.
+  'camera-recording': recording(`#/sensor/${sensorId(1)}/recording`),
+  'camera-connection': recording(`#/sensor/${sensorId(7)}/connection`),
   'camera-refused': recording(`#/sensor/${sensorId(3)}`),
-  'camera-stream-failed': recording(`#/sensor/${sensorId(1)}/video`, (all) => {
+  'camera-stream-failed': recording(`#/sensor/${sensorId(1)}/streams/${streamId(1, 0)}`, (all) => {
     all.states.set(all.streams.find((one) => one.sensor === sensorId(1)).id, { state: 'failed', step: 'first_frame', error: noPicture() });
   }),
   // Switch sound and objects on over the live picture. The first has both, and a rule that records its sound.
@@ -169,11 +181,11 @@ export const SCENES = {
   'camera-sound-codec': counter(34, ['sound']),
   'camera-objects-unreadable': counter(35, ['metadata']),
   // The camera had no session left for its metadata.
-  'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}/others`, (all) => {
+  'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}/streams/${streamId(8, 2)}`, (all) => {
     all.add(idOf(1), 8, 'Counter', { parts: ['metadata'] });
     all.givenUp.add(all.streams.at(-1).id);
   }),
-  'camera-not-recorded': recording(`#/sensor/${sensorId(2)}`, (all) => { all.rules = []; }),
+  'camera-not-recorded': recording(`#/sensor/${sensorId(2)}/recording`, (all) => { all.rules = []; }),
   rules: recording('#/rules'),
   'rules-none': recording('#/rules', (all) => { all.rules = []; }),
   'adding-driver': adding({}),

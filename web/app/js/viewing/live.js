@@ -49,6 +49,8 @@ export class LivePlayer {
   #width;
   #rest = null;
   #isPaused = false;
+  /** The recording server is to say several times a second what moves. */
+  #isWatching = false;
   #beside;
 
   /** `changed()` runs when `view` is another one. `beside`: takes sound and metadata, optional. */
@@ -87,6 +89,7 @@ export class LivePlayer {
     this.#connection.send({ do: 'open', track: this.track, sensor: this.#sensor, stream: 'auto', width: this.#width });
     this.#beside?.opened();
     if (this.#beside?.wish) this.#sendWish();
+    if (this.#isWatching) this.#sendWatch();
     this.#connection.send({ do: 'live', req: this.#request, tracks: [this.track] });
     this.#changed();
   }
@@ -94,6 +97,17 @@ export class LivePlayer {
   #sendWish() {
     const { sound = false, metadata = false } = this.#beside.wish ?? {};
     if (!this.#isPaused) this.#connection.send({ do: 'parts', tracks: [this.track], sound, metadata });
+  }
+
+  #sendWatch() {
+    this.#connection.send({ do: 'motion', tracks: [this.track], on: this.#isWatching });
+  }
+
+  /** Asks for what moves, several times a second. It comes to `motion(message)`, which whoever asks brings along. */
+  watch(on) {
+    if (on === this.#isWatching) return;
+    this.#isWatching = on;
+    if (this.#isUp && !this.#isPaused) this.#sendWatch();
   }
 
   /** The cell has another size. */

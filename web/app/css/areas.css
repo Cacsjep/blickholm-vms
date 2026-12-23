@@ -1,0 +1,64 @@
+/* A page with areas (views/areas.js): the list at the side, the search over them, and the areas of a camera. */
+.areas { display: grid; grid-template-columns: calc(var(--row) * 7) minmax(0, 1fr); gap: calc(var(--gap) * 2); align-items: start; }
+.areas-list { position: sticky; top: calc(var(--ctl) + var(--gap) * 2); z-index: 1; display: flex; flex-direction: column; gap: 2px; }
+.area { display: flex; align-items: center; gap: var(--gap); padding: var(--inset) var(--gap); border-radius: var(--r); color: var(--text); text-decoration: none; transition: background var(--t1) var(--ease); }
+.area:hover { background: var(--strip-hover); }
+.area:focus-visible { outline-offset: -2px; }
+.area[aria-current] { background: var(--label); }
+.area > .sign { color: var(--sec); }
+.area[aria-current] > .sign { color: var(--accent); }
+.area-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.area .title { display: block; font-weight: 600; }
+.area .sub { display: block; font-size: 12px; color: var(--sec); }
+.area-needs { flex: none; color: var(--orange); }
+.area-needs .sign { width: 16px; height: 16px; }
+.areas-view { min-width: 0; }
+.area-column { max-width: calc(var(--row) * 20); }
+.area-column > section + section { margin-top: calc(var(--gap) * 2); }
+
+.finder { position: relative; margin-bottom: var(--gap); }
+.finder > ak-field { width: 100%; }
+.finder .ak-fl { display: none; }
+.found { position: absolute; inset: calc(100% + var(--inset)) auto auto 0; z-index: 8; box-sizing: border-box; width: max(100%, min(calc(var(--row) * 9), 90vw)); max-height: calc(var(--row) * 9); overflow-y: auto; display: flex; flex-direction: column; gap: var(--inset); padding: var(--inset); border-radius: var(--r); background: var(--panel); box-shadow: var(--shadow); }
+.found > * { flex: none; }
+.found > .hint { margin: var(--inset) var(--gap); }
+.found-here { border-radius: var(--r); outline: 2px solid var(--accent); }
+
+/* The picture with little beside it. */
+.bench { display: grid; grid-template-columns: minmax(0, 3fr) minmax(calc(var(--row) * 8), 2fr); gap: calc(var(--gap) * 1.5); align-items: start; }
+.bench > * { min-width: 0; }
+
+/* The list of streams. With little room it says less, because the opened stream says it all. */
+.streams { container-type: inline-size; min-width: 0; }
+.stream { --columns: 1.1fr 1.5fr 2.4fr 0.8fr 0.9fr calc(var(--row) * 3.4); }
+.stream, .row.stream { display: grid; grid-template-columns: var(--columns); align-items: center; gap: var(--gap); }
+.stream > * { min-width: 0; overflow-wrap: anywhere; }
+.row.stream { color: var(--sec); }
+.row.stream > span:not(.pocket) { padding-block: var(--inset); }
+.row.stream > .pocket { justify-self: end; }
+.row.stream[aria-expanded='true'] { box-shadow: inset 3px 0 0 var(--accent); background: var(--strip-hover); }
+.of-rate { font-variant-numeric: tabular-nums; }
+.stream-heads { padding: 0 0 var(--inset) 16px; font-size: 12px; color: var(--sec); }
+.streams-of { margin: var(--gap) 0 var(--inset) 16px; font-size: 12px; color: var(--sec); }
+@container (max-width: 700px) {
+  .stream { --columns: 1.1fr 1.5fr 0.9fr calc(var(--row) * 3.4); }
+  .stream > :is(.of-offer, .of-transport) { display: none; }
+}
+@container (max-width: 420px) {
+  .stream { --columns: 1fr calc(var(--row) * 3.4); }
+  .stream > :is(.of-uses, .of-rate) { display: none; }
+}
+.stream-panel { box-sizing: border-box; padding: var(--gap); border-radius: var(--pr); box-shadow: 0 0 0 1px var(--sep); }
+.stream-panel .caprow > .cap { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The kit gives the first of two panels its width in place. */
+.no-panel > .streams { flex: 1 !important; }
+.no-panel > :not(.streams) { display: none; }
+
+@media (max-width: 1100px) {
+  .areas, .bench { grid-template-columns: minmax(0, 1fr); }
+  .areas-list { position: static; }
+}
+@media (max-width: 900px) {
+  .areas-view ak-split { flex-direction: column; gap: var(--gap); }
+  .areas-view ak-split > .streams { flex: none !important; }
+}

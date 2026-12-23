@@ -13,6 +13,9 @@ const STEP_LASTS = 900;
 export const deviceId = (number) => idOf(DEVICE + number);
 export const sensorId = (number) => idOf(SENSOR + number);
 
+/** Of a camera with one picture: 0 and 1 are its video, then come its `parts`. */
+export const streamId = (number, at) => idOf(50_000 + number * 4 + at);
+
 export const refused = () => failure('driver.auth.wrong_password', 'The device refused the user viewer or the password.', { user: 'viewer', address: '192.0.2.99', device: 'Gate', step: 'sign_in' });
 export const noPicture = () => failure('driver.timeout.first_frame', 'Large was started over UDP, but no picture came in 10 s.', { stream: 'Large', transport: 'UDP', seconds: '10', device: 'Entrance' });
 const certificate = { address: '198.51.100.10', device: 'Back door', step: 'secure' };
@@ -74,12 +77,12 @@ export class Recording {
     this.sensors.push({ id, device, number: place, key: `video_${place}`, name, is_on: true, storage: null, uses: { live: null, live_small: null, analysis: null } });
     this.states.set(id, state);
     [['Large', { width: 1920, height: 1080 }, 25], ['Small', { width: 640, height: 360 }, 15]].forEach(([title, size, rate], at) => {
-      const stream = idOf(50_000 + number * 4 + at);
+      const stream = streamId(number, at);
       this.streams.push({ id: stream, sensor: id, kind: 'video', key: `profile_${at}`, name: title, profile: at && number % 3 === 0 ? 'camera' : 'ours', wish: {}, always_runs: false, offer: { codec: at ? 'h264' : 'h265', size, rate, gop: 50 } });
       this.states.set(stream, { state: 'applied' });
     });
     parts.forEach((kind, at) => {
-      const stream = idOf(50_000 + number * 4 + 2 + at);
+      const stream = streamId(number, 2 + at);
       this.streams.push({ id: stream, sensor: id, kind, key: `${kind}:0`, name: kind === 'sound' ? 'Microphone' : 'Metadata', profile: 'camera', wish: {}, always_runs: false, offer: OFFERS[kind] });
       this.states.set(stream, { state: 'applied' });
     });

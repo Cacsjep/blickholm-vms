@@ -28,6 +28,15 @@ export function doesFacts(does) {
   };
 }
 
+/** The ids of the streams that the rules record, of those of `sensor.show`. */
+export function recordedOf(streams, does) {
+  const ids = new Set(does.map(({ stream }) => stream));
+  // Of several sound or metadata streams the first one is recorded. A rule names both by the words of `kind`.
+  const first = (kind) => streams.find(({ stream }) => stream.kind === kind)?.stream.id;
+  const others = ['sound', 'metadata'].filter((kind) => does.some(({ rule }) => rule.record[kind])).map(first);
+  return new Set(streams.map(({ stream }) => stream.id).filter((id) => ids.has(id) || others.includes(id)));
+}
+
 /** What a rule does, for the list of the rules: for which cameras, when, and for how long. */
 export function ruleText({ cameras, but_not: butNot, while: lasts, record }) {
   const which = cameras.which === 'any' ? t('rule.for.any') : count('rule.for.these', cameras.sensors.length);
@@ -45,6 +54,9 @@ export function offerText({ codec, size, rate, sample_rate: sampled, channels })
   ];
   return parts.filter(Boolean).join(', ');
 }
+
+/** How much a stream sends, from its bits a second: `4.2 Mbit/s`. */
+export const rateText = (bits) => (bits >= 1e6 ? `${number(Math.round(bits / 1e5) / 10)} Mbit/s` : `${number(Math.max(1, Math.round(bits / 1000)))} kbit/s`);
 
 /** The sides are no amounts, so they get no marks between their digits. */
 export const sizeText = ({ width, height }) => `${width} × ${height}`;

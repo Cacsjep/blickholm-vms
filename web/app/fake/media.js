@@ -13,9 +13,25 @@ const FRAME = 1000 / RATE;
 /** Pictures after the wanted one that a jump sends too. */
 const MORE = 3;
 
+/** The cameras whose pictures the recording server cannot look at, so it finds motion by the size of the frames. */
+const BY_SIZES = [36];
+const noPictures = () => failure('motion.no_worker', 'The program that looks at the pictures does not start (bh-worker: file not found): install the recording server again.', { path: 'bh-worker', reason: 'file not found' });
+/** How often what moves is told, in milliseconds. */
+const MOVES_EVERY = 200;
+
 const pause = (time) => new Promise((done) => { setTimeout(done, time); });
 /** How much moves, from 0 to 100: a little always, and much while there is motion. */
 const activityOf = (number, time) => Math.round((isMotion(number, time) ? 70 : 15) + 12 * Math.sin(time / 900));
+const foundBy = (number) => (BY_SIZES.includes(number) ? { detected_by: 'frame_sizes', detected_why: noPictures() } : { detected_by: 'pictures', detected_why: null });
+/** The cells of the box that goes through the lower part of a picture (pictures.js), as the recording server sends them. */
+function cellsAt(time) {
+  const bytes = new Uint8Array((64 * 36) / 8);
+  const middle = ((time % 10_000) / 10_000) * 64;
+  for (let y = 26; y < 30; y += 1) {
+    for (let x = Math.max(0, Math.floor(middle - 4)); x < Math.min(64, middle + 4); x += 1) bytes[(y * 64 + x) >> 3] |= 1 << (x % 8);
+  }
+  return btoa(String.fromCharCode(...bytes));
+}
 const iso = (ms) => (ms === null ? null : new Date(ms).toISOString());
 
 /** `trouble(server)`: what is wrong with the whole connection: "refused", "breaks", "silent" or null. */
@@ -82,6 +98,7 @@ class Track {
   #number;
   #how;
   #timers = [];
+  #moves = null;
   #pictures = null;
   #request = 0;
   #sequence = 0;
@@ -127,7 +144,20 @@ class Track {
     this.#wake();
   }
 
-  stop() { this.#begin(0); }
+  stop() {
+    this.#begin(0);
+    clearInterval(this.#moves);
+  }
+
+  /** What moves, for as long as it is wanted. */
+  motion({ on }) {
+    clearInterval(this.#moves);
+    if (!on || this.#how) return;
+    this.#moves = setInterval(() => {
+      const now = Date.now();
+      this.#say({ say: 'motion', time: iso(now), on: isMotion(this.#number, now), value: activityOf(this.#number, now), cells: BY_SIZES.includes(this.#number) ? null : cellsAt(now) });
+    }, MOVES_EVERY);
+  }
 
   more({ bytes }) {
     this.#credit += bytes;
@@ -179,7 +209,7 @@ class Track {
   }
 
   #state(isStuck) {
-    const base = { ...this.#beside.told, error: null, again_in: null, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
+    const base = { ...this.#beside.told, error: null, again_in: null, motion: isStuck ? { on: false, value: 0, threshold: 50 } : { ...foundBy(this.#number), on: isMotion(this.#number, Date.now()), value: activityOf(this.#number, Date.now()), threshold: 50 } };
     if (this.#how === 'waiting') return { ...base, phase: 'waiting', step: 'sign_in', error: failure('driver.sign_in', 'The camera refused the user name or the password: enter them again at the device.'), again_in: 12 };
     if (isStuck) return { ...base, phase: 'preparing', step: this.#how === 'starting' ? 'sign_in' : 'find' };
     return { ...base, phase: 'running', step: null };

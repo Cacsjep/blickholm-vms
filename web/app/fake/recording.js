@@ -15,6 +15,9 @@ const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.
 /** The settings of a device that belong to one thing: `transport.<id of the stream>`. The fake keeps them so. */
 const setting = (device, key, usual) => device.settings[key] ?? usual;
 
+/** The bits a second that a running stream sends. */
+const BITS = { h265: 4_200_000, h264: 600_000, g711u: 64_000 };
+
 /** What the streams do now, as the recording server tells it. */
 function running(it, sensor) {
   const { does } = show(it, sensor);
@@ -22,14 +25,18 @@ function running(it, sensor) {
   const streams = it.streams.filter((one) => one.sensor === sensor.id).map((stream) => {
     const isGivenUp = it.givenUp.has(stream.id);
     const isRecording = wants(stream) && !isGivenUp;
+    // Motion is looked for in the small one, so it always runs.
+    const isRunning = isRecording || (stream.kind === 'video' && stream.name === 'Small');
     return {
-      stream: stream.id, name: stream.name, kind: stream.kind, phase: isRecording ? 'running' : 'ready', step: null, error: null, again_in: null, needed_by: [],
-      recording: isRecording, storage: null, recording_error: null, transport: 'UDP', transport_error: null, frames: isRecording ? 1200 : 0, bytes: 0, lost: 0, dropped: 0, ended: 0,
+      stream: stream.id, name: stream.name, kind: stream.kind, phase: isRunning ? 'running' : 'ready', step: null, error: null, again_in: null, needed_by: [],
+      recording: isRecording, storage: null, recording_error: null, transport: 'UDP', transport_error: null, frames: isRunning ? 1200 : 0, bytes: isRunning ? Math.round(((performance.now() / 1000) * (BITS[stream.offer.codec] ?? 12_000)) / 8) : 0, lost: 0, dropped: 0, ended: 0,
       given_up: isGivenUp ? failure('pipeline.part_given_up', `The ${stream.kind} of the camera is not recorded for some minutes.`, { kind: stream.kind }) : null,
     };
   });
-  return { sensor: sensor.id, motion: { on: false, value: 0, threshold: 50 }, streams, recorded_from: null, storages: [] };
+  return { sensor: sensor.id, motion: { on: false, value: 0, threshold: thresholdOf(it, sensor) }, streams, recorded_from: null, storages: [] };
 }
+
+const thresholdOf = (it, sensor) => setting(it.devices.find((one) => one.id === sensor.device), `threshold.${sensor.id}`, 50);
 
 function show(it, sensor) {
   const device = it.devices.find((one) => one.id === sensor.device);
@@ -39,6 +46,7 @@ function show(it, sensor) {
   return {
     sensor, device, server: { id: device.server, name: 'REC-01' }, state: it.stateOf(sensor.id), device_state: it.stateOf(device.id), notices: device.notices,
     sensitivity: setting(device, `sensitivity.${sensor.id}`, 50),
+    threshold: thresholdOf(it, sensor),
     streams: streams.map((stream, at) => ({ stream, transport: setting(device, `transport.${stream.id}`, 'udp'), uses: stream.kind !== 'video' ? [] : at ? ['live_small', 'analysis'] : ['live'], state: it.stateOf(stream.id) })),
     does: reaching.map((one) => {
       const named = storages.find(({ name }) => name === one.record.storage);
@@ -112,8 +120,9 @@ const WORK = {
   }],
   'sensor.show': ['sensors', (it, sensor) => ({ state: 'done', value: show(it, sensor) })],
   'stream.state': ['sensors', (it, sensor) => ({ state: 'done', value: running(it, sensor) })],
-  'motion.set': ['sensors', (it, sensor, { sensitivity }) => {
-    it.devices.find((one) => one.id === sensor.device).settings[`sensitivity.${sensor.id}`] = sensitivity;
+  'motion.set': ['sensors', (it, sensor, given) => {
+    const { settings } = it.devices.find((one) => one.id === sensor.device);
+    for (const [key, value] of Object.entries(given)) settings[`${key}.${sensor.id}`] = value;
     return done();
   }],
   'stream.set': ['streams', setStream],

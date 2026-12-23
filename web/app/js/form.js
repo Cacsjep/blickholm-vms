@@ -47,6 +47,18 @@ function chosen(tag, { label, options, disabled }, changed) {
   };
 }
 
+/** What the usual value of a field is called. */
+function usualText({ kind, options, usual, placeholder }) {
+  if (kind === 'switch') return t(usual ? 'form.on' : 'form.off');
+  return options?.find(([one]) => one === usual)?.[1] ?? placeholder ?? String(usual);
+}
+
+/** The button of a strip that is not at its usual value. */
+export function setBack(label, usual, onclick) {
+  const text = t('form.back', { usual });
+  return h('button', { class: 'pill tiny icon back', type: 'button', hidden: true, 'aria-label': `${label}: ${text}`, 'data-tip': text, onclick }, h('ak-icon', { name: 'refresh' }));
+}
+
 /** What is wrong with a value before it is sent, or an empty text. */
 function wrong({ kind, least = 0, most, needed }, value) {
   if (kind === 'amount' && value !== 0 && !(Number.isInteger(value) && value >= least && value <= most)) return t('form.amount', { least: number(least), most: number(most) });
@@ -59,7 +71,8 @@ function wrong({ kind, least = 0, most, needed }, value) {
  * a control of its own, which may be `wide`: then it stands below its strip. `save(changes, values)` resolves to an
  * error, to null when the user did not go on after a question, or to nothing when it is done. `places`: by the code
  * of an error the field it belongs to. `isNew`: everything counts as changed. Without a bar the buttons are elsewhere
- * and call `send`. `arrange(strips)`: how the strips of the fields stand, in one group without it.
+ * and call `send`. `arrange(strips)`: how the strips of the fields stand, in one group without it. A field with a
+ * `usual` value is marked while it has another one, and can be set back; those that are `rare` are folded away.
  */
 export function editor(fields, { save, places = {}, isNew = false, hasBar = !isNew, kind = '', arrange = (all) => h('div', { class: 'group' }, all) }) {
   let now = {};
@@ -69,6 +82,9 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
   const keep = pill(t('action.save'), () => run(keep, t('form.saving'), send), { kind });
   const bar = h('div', { class: 'acts', hidden: true }, discard, keep);
   const strips = fields.map(strip);
+  const [rare, common] = [true, false].map((isRare) => strips.filter(({ field }) => !!field.rare === isRare));
+  const figure = h('span', { class: 'more-says' });
+  const more = rare.length > 0 && h('details', { class: 'more' }, h('summary', { class: 'pill' }, t('form.more'), figure), h('div', { class: 'group' }, rare.map(({ el }) => el)));
   const values = () => ({ ...now, ...Object.fromEntries(changes) });
 
   function strip(field) {
@@ -81,13 +97,19 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
     const control = field.make?.(changed) ?? CONTROLS[field.kind](field, changed);
     const note = h('p', { class: 'hint bad', role: 'alert', hidden: true });
     const text = h('span', { class: 'grow' }, field.sub ? [h('span', { class: 'title' }, field.label), h('span', { class: 'sub' }, field.sub)] : field.label);
-    const el = field.wide ? h('div', { class: 'wide-field' }, control.el, note) : h('div', {}, h('div', { class: 'row' }, text, control.el), note);
+    const back = 'usual' in field && setBack(field.label, usualText(field), () => {
+      control.set(field.usual);
+      changed(field.usual);
+      control.el.focus?.();
+    });
+    const row = !field.wide && h('div', { class: 'row' }, text, back, control.el);
+    const el = field.wide ? h('div', { class: 'wide-field' }, control.el, note) : h('div', {}, row, note);
     const setError = (sentence) => {
       if ('error' in control.el) control.el.error = sentence;
       setText(note, sentence);
       note.hidden = !sentence;
     };
-    return { field, control, el, setError, shown: undefined };
+    return { field, control, el, row, back, setError, shown: undefined };
   }
 
   /** `typing`: the field that the user is in; it holds what is wanted already. */
@@ -99,7 +121,12 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
       const value = JSON.stringify(all[key]);
       if (key !== typing && value !== one.shown) one.control.set(all[key]);
       one.shown = value;
+      if (!one.back) continue;
+      one.back.hidden = all[key] === one.field.usual;
+      one.row.classList.toggle('changed', !one.back.hidden);
     }
+    const others = rare.filter(({ back }) => back && !back.hidden).length;
+    setText(figure, others ? t('form.more.changed', { n: others }) : '');
     bar.hidden = !hasBar || !changes.size;
   }
 
@@ -110,7 +137,13 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
     const place = strips.find((one) => one.field.key === places[problem.code] && !one.el.hidden);
     if (place) place.setError(errorText(problem));
     else fill(said, banner('bad', errorText(problem)));
-    place?.control.el.focus?.();
+    comeTo(place);
+  }
+
+  /** What is folded away is opened for it. */
+  function comeTo(one) {
+    if (rare.includes(one)) more.open = true;
+    one?.control.el.focus?.();
   }
 
   /** Whether everything that is entered can be sent; what cannot says so. */
@@ -121,7 +154,7 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
       one.setError(sentence);
       return sentence;
     });
-    bad[0]?.control.el.focus?.();
+    comeTo(bad[0]);
     return !bad.length;
   }
 
@@ -143,8 +176,10 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
   }
 
   return {
-    el: h('div', {}, arrange(strips.map((one) => one.el)), said, bar),
+    el: h('div', {}, arrange(common.map((one) => one.el)), more, said, bar),
     send, check, values, say,
+    /** Its fields for a search: `[{ key, label, el }]`. */
+    settings: strips.map(({ field: { key, label }, el }) => ({ key, label, el })),
     get isDirty() { return changes.size > 0; },
     /** What the service says now. */
     update(given) {
