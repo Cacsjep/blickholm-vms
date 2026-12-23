@@ -202,7 +202,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 |---|---|---|
 | `GET /api/media/session` | Opens the media connection (section 8) | |
 | `GET /api/media/timeline` | `sensor`, `from`, `to`: spans recorded and gaps with reasons, motion, the nearest before and after. At most 2,000 spans, small holes are closed | `archive.timeline` |
-| `GET /api/media/state` | `sensor`: motion; per stream phase, transport and why not the wanted one, frames, bytes, lost, recording, recorded from; the storages | `stream.state` |
+| `GET /api/media/state` | `sensor`: motion; per stream phase, transport and why not the wanted one, frames, bytes, lost, recording; recorded from and the storages, read from the disk at most every 30 s per camera | `stream.state` |
 
 **Not built**, **[P]**: `clip.mp4` (`archive.clip`), `picture.jpg` (`archive.picture`), `export.start` as a job; lock and event marks in the timeline; the ticket of `access.md`, checked by signature, time, server and right per sensor, never in an address (addresses reach logs); a one-time address for a download, valid one minute.
 

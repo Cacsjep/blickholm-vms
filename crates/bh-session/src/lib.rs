@@ -13,6 +13,7 @@ mod archive;
 mod beside;
 mod choice;
 mod codec;
+mod figures;
 mod live;
 mod live_parts;
 mod message;
@@ -57,6 +58,8 @@ struct Media {
     stop: Stop,
     belonging: Arc<dyn Belonging>,
     cameras: Arc<dyn Cameras>,
+    /// What was read of the disk for the states.
+    remembered: Arc<figures::Remembered>,
 }
 
 /// Adds the routes. `stop` ends the connections.
@@ -70,6 +73,7 @@ pub fn add(
         stop: stop.clone(),
         belonging,
         cameras,
+        remembered: Arc::default(),
     };
     let (for_session, for_timeline, for_state) = (this.clone(), this.clone(), this);
     router
@@ -131,7 +135,7 @@ fn time(request: &Request, name: &str) -> Result<UtcMicros, Response> {
 
 async fn state_of(this: Media, request: Request) -> Result<Response, Response> {
     let sensor = this.asked(&request)?;
-    match state::whole(&this.cameras, &sensor).await {
+    match state::whole(&this.cameras, &sensor, &this.remembered).await {
         Some(state) => Ok(Response::json(&state)),
         None => Err(Response::from_error(404, message::unknown_camera(&sensor))),
     }

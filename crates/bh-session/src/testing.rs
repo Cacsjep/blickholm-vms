@@ -1,6 +1,7 @@
 //! What the tests share: a recording server with one camera, which plays or was recorded.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bh_archive::{GapReason, PartKind, Storage, StreamKey};
@@ -119,6 +120,10 @@ pub(crate) struct Fake {
     is_on: bool,
     archive: Arc<Storage>,
     path: StoragePath,
+    /// How often its storages were asked for.
+    touched: AtomicU64,
+    /// The bytes of its streams, more each time.
+    bytes: AtomicU64,
 }
 
 impl Fake {
@@ -129,11 +134,17 @@ impl Fake {
             is_on,
             archive: Storage::open(&path).unwrap(),
             path: StoragePath::parse(&path.to_string_lossy()).unwrap(),
+            touched: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
         };
         if !is_on {
             fake.record();
         }
         fake
+    }
+
+    pub(crate) fn touched(&self) -> u64 {
+        self.touched.load(Ordering::Relaxed)
     }
 
     /// Four groups of 25 frames, 40 ms each, from [`START`] on, with sound all the time and a
@@ -194,7 +205,7 @@ impl Cameras for Fake {
             transport: Some("TCP".to_owned()),
             transport_error: None,
             frames: 1,
-            bytes: 6,
+            bytes: self.bytes.fetch_add(6, Ordering::Relaxed),
             lost: 0,
             dropped: 0,
             empty: 0,
@@ -229,6 +240,7 @@ impl Cameras for Fake {
     }
 
     fn storages(&self) -> Vec<OpenStorage> {
+        self.touched.fetch_add(1, Ordering::Relaxed);
         vec![OpenStorage {
             id: StorageId::parse(STORAGE).unwrap(),
             path: self.path.clone(),

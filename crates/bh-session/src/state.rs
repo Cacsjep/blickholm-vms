@@ -2,10 +2,9 @@
 //! `GET /api/media/state`.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bh_archive::PartKind;
-use bh_media::UtcMicros;
 use bh_model::error::ApiError;
 use bh_model::id::SensorId;
 use bh_model::stream::StreamKind;
@@ -13,9 +12,8 @@ use serde::Serialize;
 
 use super::beside::{Beside, kind_of};
 use super::choice::choose;
+use super::figures::{Figures, Remembered};
 use super::message::Wanted;
-use super::shelf::{Outcome, Shelf, on_disk};
-use super::stamp::{iso, up};
 use super::{Camera, Cameras, Line, Motion, Needed, Phase, Running, RunningStream, now};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -60,9 +58,8 @@ pub(super) struct Whole {
     sensor: String,
     motion: Motion,
     streams: Vec<StreamTold>,
-    /// The oldest recording.
-    recorded_from: Option<String>,
-    storages: Vec<StorageTold>,
+    #[serde(flatten)]
+    figures: Figures,
 }
 
 #[derive(Debug, Serialize)]
@@ -87,16 +84,6 @@ struct StreamTold {
     ended: u32,
     /// Why this sound or metadata has no session now. It comes back by itself.
     given_up: Option<ApiError>,
-}
-
-#[derive(Debug, Serialize)]
-struct StorageTold {
-    storage: String,
-    path: String,
-    /// Of all recordings in it.
-    bytes: u64,
-    free: Option<u64>,
-    total: Option<u64>,
 }
 
 impl Told {
@@ -189,8 +176,16 @@ fn how(camera: &Camera, stream: Option<&RunningStream>) -> How {
     }
 }
 
-pub(super) async fn whole(cameras: &Arc<dyn Cameras>, sensor: &SensorId) -> Option<Whole> {
-    let camera = cameras.camera(sensor)?;
+/// `None`: the camera is gone.
+pub(super) async fn whole(
+    cameras: &Arc<dyn Cameras>,
+    sensor: &SensorId,
+    remembered: &Remembered,
+) -> Option<Whole> {
+    let Some(camera) = cameras.camera(sensor) else {
+        remembered.forget(sensor);
+        return None;
+    };
     let state = cameras.running(sensor);
     let streams = camera.streams.iter().map(|stream| {
         let running = state.as_ref().and_then(|state| {
@@ -218,35 +213,11 @@ pub(super) async fn whole(cameras: &Arc<dyn Cameras>, sensor: &SensorId) -> Opti
         }
     });
     let streams = streams.collect();
-    let (for_disk, of) = (cameras.clone(), sensor.clone());
-    let read = on_disk(move || {
-        let mut shelf = Shelf::open(&*for_disk, &of, None);
-        let first = UtcMicros::new(0).ok();
-        let first = match first {
-            Some(first) => shelf.seek(first)?.hole().and_then(|(_, _, after)| after),
-            None => None,
-        };
-        let storages = for_disk.storages().into_iter().map(|one| {
-            let space = one.archive.space().ok();
-            StorageTold {
-                storage: one.id.as_str().to_owned(),
-                path: one.path.as_str().to_owned(),
-                bytes: one.archive.bytes(),
-                free: space.map(|space| space.free),
-                total: space.map(|space| space.total),
-            }
-        });
-        Ok((first, storages.collect()))
-    });
-    let (first, storages) = read.await.unwrap_or_else(|why| {
-        bh_log::warn!("{}", why.error);
-        (None, Vec::new())
-    });
+    let figures = remembered.of(cameras, sensor, Instant::now()).await;
     Some(Whole {
         sensor: sensor.as_str().to_owned(),
         motion: state.map(|state| state.motion).unwrap_or_default(),
         streams,
-        recorded_from: first.and_then(|first| iso(up(first.get()))),
-        storages,
+        figures,
     })
 }
