@@ -4,6 +4,7 @@ import { t } from '../../../js/lang.js';
 import { ArchivePlayer } from './archive-player.js';
 import { Face, problemState } from './face.js';
 import { LivePlayer } from './live.js';
+import { MotionCells } from './motion-cells.js';
 import { BesideTools, iconButton, paintTool, renameButton } from './tools.js';
 import { Zoom } from './zoom.js';
 
@@ -19,7 +20,10 @@ export class Cell {
   #zoom;
   #enlarge;
   #tools;
-  #changes;
+  #motion;
+  /** What moves is marked in the picture. */
+  #isMarked = false;
+  #cells = new MotionCells();
   el;
 
   /** `enlarge()` and `remove()` run when the reader presses the tools of the cell, `sounds()` before its sound is switched on. */
@@ -29,12 +33,14 @@ export class Cell {
     this.#face = new Face(camera.name, (width) => this.player?.resize?.(width));
     this.#enlarge = iconButton('enlarge', t('view.enlarge'), enlarge, { kind: 'vw-tool' });
     this.#tools = new BesideTools({ face: this.#face, sounds });
-    this.#changes = iconButton('changes', t('view.changes.show'), () => {
-      this.#face.changes.set(!this.#face.changes.isOn);
+    this.#face.over.append(this.#cells.el);
+    this.#motion = iconButton('changes', t('view.changes.show'), () => {
+      this.#isMarked = !this.#isMarked;
+      this.player?.watch?.(this.#isMarked);
       this.paint();
     }, { kind: 'vw-tool', hidden: true });
     this.el = h('div', { class: 'vw-cell', tabindex: 0, role: 'group', 'aria-label': camera.name }, this.#face.el,
-      h('div', { class: 'vw-tools' }, this.#tools.buttons, this.#changes, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
+      h('div', { class: 'vw-tools' }, this.#tools.buttons, this.#motion, this.#enlarge, iconButton('close', t('view.remove'), remove, { kind: 'vw-tool' })));
     this.#zoom = new Zoom({ box: this.el, canvas: this.#face.canvas, over: this.#face.over, changed: (scale) => this.#zoomed(scale) });
   }
 
@@ -61,6 +67,10 @@ export class Cell {
     if (camera.server && !this.#isGone) {
       const given = { camera, connection: this.#connections.of(camera.server), face: this.#face, changed: () => this.paint(), beside: this.#tools.beside };
       this.player = session ? new ArchivePlayer({ ...given, clock: session.clock }) : new LivePlayer(given);
+      if (!session) {
+        this.player.motion = ({ cells }) => this.#moved(cells);
+        this.player.watch(this.#isMarked);
+      }
       session?.add(this.player);
       if (this.#isPaused) this.player.pause?.(true);
     }
@@ -90,18 +100,32 @@ export class Cell {
   /** Another cell sounds now. */
   mute() { this.#tools.beside.set('sound', false); }
 
+  /** `cells`: where the recording server saw a change, or null. */
+  #moved(cells) {
+    // One that was on its way when it was switched off.
+    if (!this.#isMarked) return;
+    this.#mark(!!cells);
+    if (cells) this.#cells.draw(cells, this.#face.canvas);
+  }
+
+  /** Without cells of the server, as with a recording, the browser itself looks where the picture changes. */
+  #mark(hasCells) {
+    const { changes } = this.#face;
+    if (!this.#isMarked || !hasCells) this.#cells.clear();
+    const isOwn = this.#isMarked && !hasCells;
+    if (changes.isOn !== isOwn) changes.set(isOwn);
+  }
+
   /** Draws how things are. Also runs now and then, for what is counted down. */
   paint() {
     this.#tools.paint();
-    const { changes, hasPicture } = this.#face;
-    paintTool(this.#changes, { isThere: hasPicture, isOn: changes.isOn, isBad: false, text: t(changes.isOn ? 'view.changes.hide' : 'view.changes.show') }, 'changes');
+    this.#mark(this.player?.hasCells === true);
+    paintTool(this.#motion, { isThere: this.#face.hasPicture, isOn: this.#isMarked, isBad: false, text: t(this.#isMarked ? 'view.changes.hide' : 'view.changes.show') }, 'changes');
     if (!this.player) {
       const gone = this.#isListCut ? 'view.not_listed' : 'view.gone';
       this.#face.show(problemState({ code: this.#isGone ? gone : 'view.no_server' }));
       return;
     }
-    // The archive does not say it: there it stays as it was.
-    if (this.player.sensitivity) changes.sensitivity = this.player.sensitivity;
     this.#face.show(this.player.view);
   }
 

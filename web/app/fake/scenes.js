@@ -129,6 +129,8 @@ export const SCENES = {
   // Switch sound and objects on: 1 and 2 sound, 3 has a codec no browser knows, 5 fails at the server; 1 and 4 have objects, those of 6 cannot be read.
   'viewing-live-beside': viewing([1, 2, 3, 4, 5, 6], { layout: '3x3' }),
   'viewing-archive-beside': viewing([1, 2, 3, 4, 5, 6], { mode: 'archive', layout: '3x3' }),
+  // Switch the marks for motion on: 1 has the cells of the recording server, 36 has none, so the browser looks itself.
+  'viewing-live-motion': viewing([1, 36], {}, (it) => { it.system.cameras.push(camera(36, 'Barrier', idOf(1))); }),
   'viewing-live-connecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'silent'; }),
   'viewing-live-reconnecting': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'breaks'; }),
   'viewing-live-refused': viewing([1, 2], {}, (it) => { it.media[idOf(1)] = 'refused'; }),

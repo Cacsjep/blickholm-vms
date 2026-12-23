@@ -1,6 +1,6 @@
 // Where a picture is another than the one before it: both are made small, compared cell by cell, and the cells that
-// differ enough light up over the picture and fade. This is the browser's own look at the picture. Whether there is
-// motion is decided by the recording server, in another way.
+// differ enough light up over the picture and fade. This is the browser's own look at the picture, for
+// where the recording server gives no cells (motion-cells.js). Whether there is motion the server decides.
 import { h } from '../../../js/dom.js';
 
 /** So many cells along the longer side of a picture. */

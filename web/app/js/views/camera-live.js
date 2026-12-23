@@ -4,8 +4,8 @@ import { h } from '../../../js/dom.js';
 import { Connection } from '../viewing/connection.js';
 import { Face } from '../viewing/face.js';
 import { LivePlayer } from '../viewing/live.js';
+import { MotionCells } from '../viewing/motion-cells.js';
 import { BesideTools } from '../viewing/tools.js';
-import { MotionCells } from './motion-cells.js';
 
 /** What is counted down in the picture is drawn this often. */
 const PAINT_EVERY = 1000;

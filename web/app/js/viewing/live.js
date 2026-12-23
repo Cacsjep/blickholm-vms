@@ -239,11 +239,8 @@ export class LivePlayer {
     else this.#connection.retry();
   };
 
-  /** How sensitive the camera is to motion, from 1 to 100; null while the recording server does not say. */
-  get sensitivity() {
-    const threshold = this.#state.motion?.threshold;
-    return Number.isFinite(threshold) ? 100 - threshold : null;
-  }
+  /** The recording server looks at the pictures of the camera, so it has cells to draw. */
+  get hasCells() { return this.#state.motion?.detected_by === 'pictures'; }
 
   /** What the face shows. */
   get view() {
