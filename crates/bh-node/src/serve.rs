@@ -91,7 +91,7 @@ pub(crate) async fn serve_on(
     let failure = tokio::select! {
         biased;
         () = node.stop().wait() => None,
-        ended = channels.join_next() => Some(why_ended(ended)),
+        ended = channels.join_next() => why_ended(ended, node.stop().is_requested()),
     };
     // Also after a failure: the other channel and the work have to end too.
     node.stop().request();
@@ -132,20 +132,23 @@ async fn watched(health: Health, name: &'static str, work: Work) {
     }
 }
 
-fn why_ended(ended: Option<Result<Result<(), ApiError>, JoinError>>) -> ApiError {
+/// Why the first channel that ended is a failure. `None` when it ended because of the stop: the
+/// channels wait for the same stop as [`serve_on`], and may hear of it first.
+fn why_ended(
+    ended: Option<Result<Result<(), ApiError>, JoinError>>,
+    is_stopping: bool,
+) -> Option<ApiError> {
     let reason = match ended {
-        Some(Ok(Err(problem))) => return problem,
+        Some(Ok(Ok(()))) if is_stopping => return None,
+        Some(Ok(Err(problem))) => return Some(problem),
         Some(Err(ended)) => ended.to_string(),
         Some(Ok(Ok(()))) | None => "it closed by itself".to_owned(),
     };
-    ApiError::new(
-        "node.channel_ended",
-        format!(
-            "The service no longer listened for requests ({reason}): start it again and report \
-             this mistake."
-        ),
-    )
-    .with("reason", reason)
+    let sentence = format!(
+        "The service no longer listened for requests ({reason}): start it again and report this \
+         mistake."
+    );
+    Some(ApiError::new("node.channel_ended", sentence).with("reason", reason))
 }
 
 #[cfg(test)]
@@ -161,6 +164,24 @@ mod tests {
     use crate::port;
     use crate::routes::status::Status;
     use crate::testing::{Folder, Running, local_name, node, program, soon};
+
+    #[tokio::test]
+    async fn a_channel_that_ends_because_of_the_stop_is_no_failure() {
+        async fn broken() -> Result<(), ApiError> {
+            panic!("on purpose")
+        }
+        let code = |ended, is_stopping| why_ended(Some(ended), is_stopping).map(|why| why.code);
+        let failed = || Ok(Err(ApiError::new("node.local_channel", "No.")));
+        assert_eq!(code(Ok(Ok(())), true), None);
+        let by_itself = code(Ok(Ok(())), false);
+        assert_eq!(by_itself.as_deref(), Some("node.channel_ended"));
+        for is_stopping in [false, true] {
+            let refused = code(failed(), is_stopping);
+            assert_eq!(refused.as_deref(), Some("node.local_channel"));
+            let lost = code(tokio::spawn(broken()).await, is_stopping);
+            assert_eq!(lost.as_deref(), Some("node.channel_ended"));
+        }
+    }
 
     #[tokio::test]
     async fn a_stop_ends_the_service_and_its_work() {

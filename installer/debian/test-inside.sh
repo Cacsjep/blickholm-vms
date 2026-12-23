@@ -12,9 +12,22 @@ pid=''
 step() { echo "-- $*"; }
 fail() {
     echo "FAILED: $*" >&2
-    tail -n 40 /var/log/blickholm-vms/*/*.log 2>/dev/null >&2 || true
     exit 1
 }
+
+# at_end: whatever stopped the test, also a command that failed without a word of its own, the last
+# lines of each log say why. With --service the service writes to its log file only.
+at_end() {
+    local code=$? log
+    [ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null || true
+    [ "$code" -ne 0 ] || return 0
+    for log in /var/log/blickholm-vms/*/*.log; do
+        [ -f "$log" ] || continue
+        echo "---- the last lines of $log" >&2
+        tail -n 80 "$log" >&2 || true
+    done
+}
+trap at_end EXIT
 apt_get() { timeout 900 apt-get -y -q -o Dpkg::Use-Pty=0 "$@" </dev/null; }
 install_ours() { apt_get install --no-install-recommends "$@"; }
 
@@ -93,8 +106,6 @@ has_role() {
     [[ "$answer" =~ \"role\"[[:space:]]*:[[:space:]]*\"$1\" ]] ||
         fail "the role is not $1: $answer"
 }
-
-trap '[ -z "$pid" ] || kill -KILL "$pid" 2>/dev/null || true' EXIT
 
 step "what our packages need, before the first look at the files"
 timeout 300 apt-get -q update </dev/null
