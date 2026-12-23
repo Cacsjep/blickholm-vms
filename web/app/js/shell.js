@@ -1,7 +1,8 @@
 // The shell: the tree at the side is the navigation, the view of the chosen node beside them. What is
-// chosen stands in the address as `#/<key of the node>`; without one it is the top.
+// chosen stands in the address (address.js); without anything there it is the top.
 import { fill, h, setText } from '../../js/dom.js';
 import { dateTime, errorText, t } from '../../js/lang.js';
+import { where } from './address.js';
 import { keyOf, kindOf, nodeOf, pathTo } from './nodes/registry.js';
 import { banner, comeIn, failure, loading, pill, sign } from '../../js/ui.js';
 import { resizable } from '../../js/resizer.js';
@@ -40,6 +41,8 @@ export class Shell {
   #burger = h('button', { class: 'pill icon burger', type: 'button', 'aria-label': t('nav.open'), 'aria-expanded': 'false', onclick: () => this.#drawer(!this.#isOpen) }, h('ak-icon', { name: 'more' }));
   #icon = h('span', { class: 'kind' });
   #title = h('h1');
+  /** In place of the title when the view itself says the name: what the node lies in. */
+  #way = h('nav', { class: 'label way', 'aria-label': t('nav.way'), hidden: true });
   #note = h('div', { class: 'notes' });
   #place = h('div', { class: 'place' });
   #actions = h('div', { class: 'notch bc actions', hidden: true });
@@ -60,7 +63,7 @@ export class Shell {
     const main = h('div', { class: 'pane' },
       h('div', { class: 'surface' }, this.#scroll),
       h('div', { class: 'heads' },
-        h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title),
+        h('div', { class: 'notch tl' }, this.#burger, this.#icon, this.#title, this.#way),
         h('div', { class: 'notch tr' }, this.#user.el)),
       this.#actions);
     this.el = h('div', { class: 'screen shell' },
@@ -104,7 +107,7 @@ export class Shell {
   }
 
   #where() {
-    return location.hash.replace(/^#\/?/, '') || keyOf(ROOT);
+    return where().key || keyOf(ROOT);
   }
 
   #update = () => {
@@ -118,15 +121,16 @@ export class Shell {
     }
     this.#tree.el.hidden = false;
     this.#tree.update(state, ROOT, key);
-    const node = pathTo(state, ROOT, key)?.at(-1);
+    const path = pathTo(state, ROOT, key);
+    const node = path?.at(-1);
     if (!node) {
       this.#showMissing(state, key);
       return;
     }
     const kind = kindOf(node);
-    this.#name(kind.label(state, node), kind.icon(state, node));
     this.#show(`node ${key}`, () => kind.detail(this.#app, node));
     this.#view.update?.(state);
+    this.#name(kind.label(state, node), kind.icon(state, node), this.#view.hasHead ? path.slice(1, -1) : null);
   };
 
   #showNothing(problem) {
@@ -172,12 +176,28 @@ export class Shell {
     view?.stop?.();
   }
 
-  #name(text, icon) {
+  /** `way`: the nodes that the shown one lies in, when its view has the name in a head of its own. */
+  #name(text, icon, way = null) {
     setText(this.#title, text);
     this.#title.title = text;
+    this.#title.hidden = !!way;
+    this.#way.hidden = !way;
+    if (way) icon = this.#paintWay(way);
     if (this.#icon.dataset.name !== icon) fill(this.#icon, sign(icon));
     this.#icon.dataset.name = icon;
     document.title = t('app.window', { view: text });
+  }
+
+  /** Gives the icon of the first one. */
+  #paintWay(nodes) {
+    const { state } = this.#store;
+    const steps = nodes.map((node) => ({ key: keyOf(node), label: kindOf(node).label(state, node) }));
+    const text = steps.map(({ label }) => label).join(' › ');
+    const drawn = JSON.stringify(steps);
+    if (this.#way.dataset.drawn !== drawn) fill(this.#way, steps.map(({ key, label }, at) => [at > 0 && ' › ', h('a', { href: `#/${key}` }, label)]));
+    this.#way.dataset.drawn = drawn;
+    this.#way.title = text;
+    return kindOf(nodes[0]).icon(state, nodes[0]);
   }
 
   /** The last answer stays on the screen when a later one is missing, but it says so. */

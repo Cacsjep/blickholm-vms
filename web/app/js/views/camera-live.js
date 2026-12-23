@@ -41,7 +41,9 @@ export function cameraLive({ camera, moved }) {
     face.marks(player.marks);
     face.show(player.view);
   };
-  const hide = () => player?.pause(document.hidden);
+  /** Its place in the page is open. */
+  let isOpen = true;
+  const hide = () => player?.pause(document.hidden || !isOpen);
   return {
     el: h('div', { class: 'camera-live' }, face.el, h('div', { class: 'vw-tools' }, tools.buttons)),
     /** The picture has to be in the page, so that its size is known. */
@@ -51,6 +53,11 @@ export function cameraLive({ camera, moved }) {
       timer = setInterval(paint, PAINT_EVERY);
       document.addEventListener('visibilitychange', hide);
       paint();
+    },
+    /** Whether the picture is in sight: a stream nobody sees is not asked for. */
+    show(on) {
+      isOpen = on;
+      hide();
     },
     stop() {
       clearInterval(timer);

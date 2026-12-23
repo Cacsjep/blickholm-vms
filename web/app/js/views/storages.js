@@ -1,10 +1,11 @@
 // The storages of a recording server: where it keeps the recordings, for how long and how much of the disk.
-import { fill, h } from '../../../js/dom.js';
+import { fill, h, setText } from '../../../js/dom.js';
 import { t } from '../../../js/lang.js';
 import { caption, failure, loading } from '../../../js/ui.js';
 import { readOf } from '../act.js';
 import { follow } from '../follow.js';
 import { editor } from '../form.js';
+import { beside, section } from './detail.js';
 import { rowList } from './server-row.js';
 import { fact } from './strips.js';
 
@@ -24,6 +25,7 @@ const FIELDS = () => [
 
 function one(app, first, changed) {
   let storage = first;
+  const title = caption('');
   const form = editor(FIELDS(), {
     places: PLACES,
     async save(changes) {
@@ -33,9 +35,10 @@ function one(app, first, changed) {
     },
   });
   return {
-    el: h('div', { class: 'apart' }, h('div', { class: 'group' }, fact(t('storage.path'), storage.path)), h('div', { class: 'apart' }, form.el)),
+    el: section(title, null, h('div', { class: 'group' }, fact(t('storage.path'), storage.path)), h('div', { class: 'apart' }, form.el)),
     update(now) {
       storage = now;
+      setText(title, t('storage.named', { name: now.name }));
       form.update({ name: now.name, days: now.keep.days, limit_gb: now.keep.limit_gb ?? 0, reserve_gb: now.reserve_gb, is_default: now.is_default });
     },
   };
@@ -45,17 +48,17 @@ export function serverStorages(app, server) {
   let isShown = false;
   let storages = [];
   const other = h('div', {}, loading());
-  const list = h('div');
+  const list = beside();
   const draw = rowList(list, (id) => one(app, storages.find((storage) => storage.id === id), () => reading.again()));
   const reading = follow(() => readOf('storage.list', server), {
     every: EVERY,
     show(now) {
       isShown = true;
       storages = now;
-      fill(other, !now.length && h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, t('storage.none')))));
+      fill(other, !now.length && section(t('storage.title'), null, h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, t('storage.none'))))));
       draw(now);
     },
     fail: (problem) => { if (!isShown) fill(other, failure(problem, () => reading.again())); },
   });
-  return { el: h('div', { class: 'part' }, caption(t('storage.title')), other, list), stop: reading.stop };
+  return { el: h('div', {}, other, list), stop: reading.stop };
 }

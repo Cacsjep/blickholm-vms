@@ -15,9 +15,10 @@
  *   with an address or a model names it here, and the tree needs no change
  * - `state`: how it is, `{ text, tone }` or null, optional. The icon takes the colour of `tone` (on,
  *   warn, bad), the tooltip says `text`, a short sentence with the cause when there is one
- * - `detail(app, node)`: its view: `{ el, actions, full, update(state), stop() }`. With `full` it takes the
- *   whole surface instead of a column in it. `actions` (optional)
- *   lies in the notch at the foot; `update` and `stop` are optional too.
+ * - `detail(app, node)`: its view: `{ el, actions, full, hasHead, update(state), stop() }`, all but `el`
+ *   optional. With `full` it takes the whole surface instead of a column in it. `actions` lies in the notch at the
+ *   foot. With `hasHead` it begins with the strip of `views/detail.js`, which has the name and the actions; the
+ *   shell shows the way to the node in place of its title then
  */
 const kinds = new Map();
 

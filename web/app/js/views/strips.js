@@ -7,22 +7,39 @@ import { stepText, thingBadge } from '../states.js';
 
 export const fact = (label, text) => h('div', { class: 'row' }, h('span', { class: 'grow' }, label), value(text));
 
-/** The state of a thing as a strip, and below it why it is so. `buttons` stand beside the cause. */
-export function stateStrip(label, ...buttons) {
-  const end = h('span', { class: 'pocket' });
-  const said = h('div', { class: 'notes', 'aria-live': 'polite' });
+/** How a thing is: a badge, or the step it is in. */
+export function stateMark() {
+  const el = h('span', { 'aria-live': 'polite' });
   let drawn = '';
   return {
-    el: h('div', {}, h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, label), end)), said),
+    el,
     update(state) {
-      const next = JSON.stringify(state);
+      const next = JSON.stringify([state.state, state.step]);
       if (next === drawn) return;
       drawn = next;
-      fill(end, state.state === 'applying' ? h('ak-spinner', { label: stepText(state.step) }) : badge(thingBadge(state)));
-      fill(said, state.state === 'failed' && banner('bad', errorText(state.error), buttons));
+      fill(el, state.state === 'applying' ? h('ak-spinner', { label: stepText(state.step) }) : badge(thingBadge(state)));
     },
   };
 }
+
+/** Why a thing is not well, while it is not. `buttons` stand beside the cause. */
+export function stateCause(...buttons) {
+  const el = h('div', { class: 'notes', 'aria-live': 'polite' });
+  let drawn = '';
+  return {
+    el,
+    update(state) {
+      const error = state.state === 'failed' ? state.error : null;
+      const next = JSON.stringify(error);
+      if (next === drawn) return;
+      drawn = next;
+      fill(el, error && banner('bad', errorText(error), buttons));
+    },
+  };
+}
+
+/** The same state for the strip at the top of a page, see `headStrip`. */
+export const headState = (state) => ({ state: thingBadge(state), doing: state.state === 'applying' ? stepText(state.step) : '' });
 
 /** Has the recording server try a device now, with the streams of its cameras. `device()`: which one. `after()` reads anew. */
 export function retryButton(acts, device, after = () => {}) {

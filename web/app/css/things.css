@@ -3,8 +3,6 @@
 /* An icon in the tree that is paler than the others: somebody switched it off. */
 .node .sign.off { opacity: 0.45; }
 
-/* A part of a page with its own caption: the kit takes the distance above a first caption away, but here something stands above it. */
-.part > .cap:first-child { margin-top: var(--pr); }
 .apart { margin-top: var(--inset); }
 .apart:empty { display: none; }
 .why { margin: 0 0 var(--gap); color: var(--sec); }
@@ -22,8 +20,7 @@
 .roomy > dialog.ak-dialog { width: min(calc(var(--row) * 19), calc(100vw - var(--gap) * 2)); }
 
 /* The live picture. What lies over it is light on dark in both themes (viewing.css). */
-.camera-live { --over: rgba(0, 0, 0, 0.6); --on-over: #fff; position: relative; width: min(calc(var(--row) * 14), 100%); aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r); }
-.camera-live + * { margin-top: var(--gap); }
+.camera-live { --over: rgba(0, 0, 0, 0.6); --on-over: #fff; position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r); }
 /* The name stands above the view already. */
 .camera-live .live-name { display: none; }
 /* Its tools come as those of a cell do, and without any there is no place for them. */

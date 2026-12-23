@@ -16,6 +16,18 @@ export function doesWarning({ rule, storage, storage_name: name, is_other_storag
 /** All of it for one camera in one text. */
 export const allDoes = (does) => (does.length ? does.map(doesText).join(' ') : t('does.nothing'));
 
+/** The same as facts: when it records, for how long and on what. Of several rules each different answer. */
+export function doesFacts(does) {
+  const works = does.filter(({ stream, storage }) => stream && storage);
+  const each = (values) => [...new Set(values.filter(Boolean))].join(', ');
+  const isAlways = works.some(({ rule }) => rule.while === 'always');
+  return {
+    records: t(`does.records.${!works.length ? 'nothing' : isAlways ? 'always' : 'motion'}`),
+    days: each(works.map(({ days }) => days && count('does.days', days))),
+    storage: each(works.map(({ storage_name: name }) => name)),
+  };
+}
+
 /** What a rule does, for the list of the rules: for which cameras, when, and for how long. */
 export function ruleText({ cameras, but_not: butNot, while: lasts, record }) {
   const which = cameras.which === 'any' ? t('rule.for.any') : count('rule.for.these', cameras.sensors.length);

@@ -145,7 +145,9 @@ export const SCENES = {
   'recording-many': recording(`#/device/${deviceId(20)}`, (all) => {
     for (let number = 20; number < 1000; number += 1) all.add(idOf(1), number, `CAM-${String(number).padStart(4, '0')}`);
   }),
+  // A page with tabs opens at the one that its address ends with.
   device: recording(`#/device/${deviceId(1)}`),
+  'device-connection': recording(`#/device/${deviceId(1)}/connection`),
   'device-notices': recording(`#/device/${deviceId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'camera-notices': recording(`#/sensor/${sensorId(8)}`, (all) => all.add(idOf(1), 8, 'Side entrance', { notices: notices() })),
   'device-refused': recording(`#/device/${deviceId(3)}`),
@@ -157,7 +159,7 @@ export const SCENES = {
   'device-missing': recording(`#/device/${deviceId(999)}`),
   camera: recording(`#/sensor/${sensorId(1)}`),
   'camera-refused': recording(`#/sensor/${sensorId(3)}`),
-  'camera-stream-failed': recording(`#/sensor/${sensorId(1)}`, (all) => {
+  'camera-stream-failed': recording(`#/sensor/${sensorId(1)}/video`, (all) => {
     all.states.set(all.streams.find((one) => one.sensor === sensorId(1)).id, { state: 'failed', step: 'first_frame', error: noPicture() });
   }),
   // Switch sound and objects on over the live picture. The first has both, and a rule that records its sound.
@@ -168,7 +170,7 @@ export const SCENES = {
   'camera-sound-codec': counter(34, ['sound']),
   'camera-objects-unreadable': counter(35, ['metadata']),
   // The camera had no session left for its metadata.
-  'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}`, (all) => {
+  'camera-metadata-given-up': recording(`#/sensor/${sensorId(8)}/others`, (all) => {
     all.add(idOf(1), 8, 'Counter', { parts: ['metadata'] });
     all.givenUp.add(all.streams.at(-1).id);
   }),

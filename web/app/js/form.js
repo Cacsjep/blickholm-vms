@@ -59,9 +59,9 @@ function wrong({ kind, least = 0, most, needed }, value) {
  * a control of its own, which may be `wide`: then it stands below its strip. `save(changes, values)` resolves to an
  * error, to null when the user did not go on after a question, or to nothing when it is done. `places`: by the code
  * of an error the field it belongs to. `isNew`: everything counts as changed. Without a bar the buttons are elsewhere
- * and call `send`.
+ * and call `send`. `arrange(strips)`: how the strips of the fields stand, in one group without it.
  */
-export function editor(fields, { save, places = {}, isNew = false, hasBar = !isNew, kind = '' }) {
+export function editor(fields, { save, places = {}, isNew = false, hasBar = !isNew, kind = '', arrange = (all) => h('div', { class: 'group' }, all) }) {
   let now = {};
   const changes = new Map();
   const said = h('div', { class: 'notes', 'aria-live': 'polite' });
@@ -143,7 +143,7 @@ export function editor(fields, { save, places = {}, isNew = false, hasBar = !isN
   }
 
   return {
-    el: h('div', {}, h('div', { class: 'group' }, strips.map((one) => one.el)), said, bar),
+    el: h('div', {}, arrange(strips.map((one) => one.el)), said, bar),
     send, check, values, say,
     get isDirty() { return changes.size > 0; },
     /** What the service says now. */

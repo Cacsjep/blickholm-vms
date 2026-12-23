@@ -5,15 +5,13 @@ import { offerText, sizeText } from '../does.js';
 import { editor } from '../form.js';
 import { streamState } from '../states.js';
 import { caption, value } from '../../../js/ui.js';
-import { stateStrip } from './strips.js';
+import { beside, section } from './detail.js';
+import { stateCause, stateMark } from './strips.js';
 
 const CODECS = ['h264', 'h265', 'av1', 'mjpeg'];
 const TRANSPORTS = ['udp', 'tcp', 'http', 'secure'];
 const SIZES = [[3840, 2160], [2560, 1440], [1920, 1080], [1280, 720], [960, 540], [640, 360]];
 const AUTOMATIC = 'automatic';
-/** The order of the sections. A rule names what is not video by the same words, as `record.sound` and `record.metadata`. */
-const KINDS = ['video', 'sound', 'metadata'];
-
 const label = (key) => t(`action.stream.set.${key}.label`);
 const sides = (size) => (size === AUTOMATIC ? { width: 0, height: 0 } : Object.fromEntries(size.split(' × ').map((side, at) => [['width', 'height'][at], Number(side)])));
 
@@ -51,7 +49,8 @@ function one(app, first, changed, again) {
   const name = caption('');
   const offer = value('');
   const uses = value('');
-  const state = stateStrip(t('view.parts'), again());
+  const mark = stateMark();
+  const cause = stateCause(again());
   const form = editor(fields(stream), {
     async save({ size, ...changes }) {
       const problem = await app.acts.save('stream.set', stream, { ...changes, ...(size && sides(size)) });
@@ -60,7 +59,7 @@ function one(app, first, changed, again) {
     },
   });
   return {
-    el: h('div', { class: 'part' }, name, state.el, h('div', { class: 'group' },
+    el: section(name, mark.el, cause.el, h('div', { class: 'group' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.uses')), uses),
       h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.offer')), offer)),
     isVideo ? stream.profile === 'camera' && h('p', { class: 'hint' }, t('stream.not_ours'))
@@ -72,40 +71,57 @@ function one(app, first, changed, again) {
       const title = isVideo ? stream.name : t(`stream.kind.${kind}`);
       setText(name, isVideo || among === 1 ? title : `${title}: ${stream.name}`);
       setText(offer, offerText(stream.offer) || t('stream.offer.unknown'));
-      // Of several sound or metadata streams the first one is recorded.
+      // Of several sound or metadata streams the first one is recorded. A rule names both by the words of `kind`.
       const isRecorded = does.some(({ rule, stream: id }) => (isVideo ? id === stream.id : place === 0 && rule.record[kind]));
       const all = [...(isRecorded ? ['recording'] : []), ...shown.uses];
       setText(uses, all.length ? all.map((use) => t(`stream.use.${use}`)).join(', ') : t('stream.use.none'));
-      state.update(streamState(shown.state, now));
+      const state = streamState(shown.state, now);
+      mark.update(state);
+      cause.update(state);
       form.update(valuesOf(shown));
+    },
+  };
+}
+
+/** The streams of `kinds`, in that order, or the sentence that there are none. */
+function streamList(app, kinds, nothing, changed, again) {
+  const list = beside();
+  const none = h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, nothing)));
+  const parts = new Map();
+  return {
+    el: h('div', {}, list, none),
+    update(streams, does, running) {
+      const groups = kinds.map((kind) => streams.filter(({ stream }) => stream.kind === kind));
+      const shown = groups.flatMap((group) => group.map((one, place) => ({ one, place, among: group.length })));
+      const ids = new Set(shown.map(({ one: { stream } }) => stream.id));
+      for (const [id, part] of parts) {
+        if (ids.has(id)) continue;
+        part.el.remove();
+        parts.delete(id);
+      }
+      shown.forEach(({ one: stream, place, among }, at) => {
+        const { id } = stream.stream;
+        if (!parts.has(id)) parts.set(id, one(app, stream, changed, again));
+        const part = parts.get(id);
+        if (list.children[at] !== part.el) list.insertBefore(part.el, list.children[at] ?? null);
+        part.update(stream, does, { place, among, now: running.get(id) });
+      });
+      none.hidden = shown.length > 0;
     },
   };
 }
 
 /** `changed()` reads the camera again. `again()` makes the button that has the device tried again. */
 export function cameraStreams(app, changed, again) {
-  const el = h('div');
-  const none = h('div', { class: 'group' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, t('stream.none'))));
-  const parts = new Map();
+  const video = streamList(app, ['video'], t('stream.none'), changed, again);
+  const others = streamList(app, ['sound', 'metadata'], t('stream.none.others'), changed, again);
   return {
-    el: h('div', {}, el, none),
+    video: video.el,
+    others: others.el,
     /** `running`: what each stream does at this moment, by its id. */
-    update(streams, does, running) {
-      const groups = KINDS.map((kind) => streams.filter(({ stream }) => stream.kind === kind));
-      const ids = new Set(streams.map(({ stream }) => stream.id));
-      for (const [id, part] of parts) {
-        if (ids.has(id)) continue;
-        part.el.remove();
-        parts.delete(id);
-      }
-      groups.flatMap((group) => group.map((shown, place) => [shown, place, group.length])).forEach(([shown, place, among], at) => {
-        const { id } = shown.stream;
-        if (!parts.has(id)) parts.set(id, one(app, shown, changed, again));
-        const part = parts.get(id);
-        if (el.children[at] !== part.el) el.insertBefore(part.el, el.children[at] ?? null);
-        part.update(shown, does, { place, among, now: running.get(id) });
-      });
-      none.hidden = streams.length > 0;
+    update(...now) {
+      video.update(...now);
+      others.update(...now);
     },
   };
 }
