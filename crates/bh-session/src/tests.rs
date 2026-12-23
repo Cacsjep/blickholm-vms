@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::testing::{Fake, Owner, SENSOR, START};
 
+mod moves;
 mod parts;
 
 const HELLO: &str = r#"{"do":"hello","user":{"id":"1","name":"Kim"}}"#;
@@ -18,6 +19,7 @@ const HELLO: &str = r#"{"do":"hello","user":{"id":"1","name":"Kim"}}"#;
 struct Bench {
     server: Running,
     asks: Node,
+    cameras: Arc<Fake>,
     _folders: [Folder; 2],
 }
 
@@ -27,16 +29,18 @@ impl Bench {
         let video = Folder::new();
         let cameras = Arc::new(Fake::new(is_on, &video));
         let (asks, folder) = testing::node(ServiceKind::Management);
+        let for_server = cameras.clone();
         let owner = Arc::new(Owner(asks.fingerprint()));
         let server = Running::start(move |node| {
             let mut service = Service::new();
-            add(service.routes(), node.stop(), owner, cameras);
+            add(service.routes(), node.stop(), owner, for_server);
             service
         })
         .await;
         Self {
             server,
             asks,
+            cameras,
             _folders: [video, folder],
         }
     }
@@ -148,13 +152,17 @@ async fn live_video_comes_with_its_set_up_and_its_state() {
         (&state["say"], &state["track"]),
         (&json!("state"), &json!(3))
     );
-    let motion = json!({"on": true, "value": 60, "threshold": 50});
+    let motion = json!({
+        "on": true, "value": 60, "threshold": 50, "detected_by": "frame_sizes",
+        "detected_why": {"code": "a.c", "error": "No."},
+    });
     assert_eq!(state["motion"], motion);
     assert_eq!(state["recording"], false);
     let whole = bench
         .get(&format!("/api/media/state?sensor={SENSOR}"))
         .await
         .unwrap();
+    assert_eq!(whole["motion"], motion);
     let streams = whole["streams"].as_array().unwrap();
     assert_eq!(streams.len(), 3);
     assert_eq!(

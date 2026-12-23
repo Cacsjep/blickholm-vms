@@ -7,8 +7,8 @@ use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{RuleId, SensorId, StreamId};
 use bh_pipeline::{NeededBy, PartState, StreamState};
 use bh_session::{
-    Camera, Line, Motion, Needed, OpenStorage, Phase, Recording, Running, RunningStream, Upcoming,
-    Viewed, Viewer,
+    Camera, DetectedBy, Line, Motion, MotionViewer, Moved, Needed, OpenStorage, Phase, Recording,
+    Running, RunningStream, Upcoming, Viewed, Viewer,
 };
 
 use crate::cameras::{Cameras, LineState};
@@ -50,6 +50,11 @@ impl bh_session::Cameras for Cameras {
                 on: state.motion.is_on,
                 value: state.motion.value,
                 threshold: state.threshold,
+                detected_by: Some(match state.detected_by {
+                    bh_pipeline::DetectedBy::Pictures => DetectedBy::Pictures,
+                    bh_pipeline::DetectedBy::FrameSizes => DetectedBy::FrameSizes,
+                }),
+                detected_why: state.detected_why,
             },
             streams: state.streams.into_iter().map(running).collect(),
             parts: state.parts.into_iter().map(running_part).collect(),
@@ -59,6 +64,14 @@ impl bh_session::Cameras for Cameras {
     fn view(&self, sensor: &SensorId, stream: &StreamId) -> Option<Box<dyn Viewer>> {
         let viewer = self.pipeline().view(sensor, stream).ok()?;
         Some(Box::new(Watching(viewer)))
+    }
+
+    fn watch_motion(&self, sensor: &SensorId) -> Option<Box<dyn MotionViewer>> {
+        Some(Box::new(Moving {
+            watch: self.pipeline().watch_motion(sensor).ok()?,
+            cameras: self.clone(),
+            sensor: sensor.clone(),
+        }))
     }
 
     fn storages(&self) -> Vec<OpenStorage> {
@@ -136,6 +149,27 @@ impl Viewer for Watching {
     }
 }
 
+struct Moving {
+    watch: bh_pipeline::MotionWatch,
+    cameras: Cameras,
+    sensor: SensorId,
+}
+
+impl MotionViewer for Moving {
+    fn next(&mut self) -> Upcoming<'_, Moved> {
+        Box::pin(async move {
+            self.watch.next().await?;
+            // The cells are kept before the value is said, so they are not older than it.
+            let state = self.cameras.pipeline().state(&self.sensor).ok()?;
+            Some(Moved {
+                on: state.motion.is_on,
+                value: state.motion.value,
+                cells: state.cells.map(|cells| cells.0.to_vec()),
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -180,6 +214,46 @@ mod tests {
         drop(viewer);
         rig.cameras.end().await;
         assert!(rig.cameras.running(&sensor).is_none());
+    }
+
+    #[tokio::test]
+    async fn motion_is_looked_for_while_somebody_watches_it() {
+        let rig = Rig::new();
+        let mut world = World::default();
+        world.take(handed(1, true, rig.puts()));
+        // Without a rule nobody else needs the camera.
+        world.rules.clear();
+        rig.cameras.apply(world).await;
+        let cameras: &dyn bh_session::Cameras = &rig.cameras;
+        let sensor = SensorId::parse(SENSOR).unwrap();
+        let until = async |is_needed: bool| {
+            soon(async {
+                loop {
+                    let running = cameras.running(&sensor);
+                    let is_so = running.is_some_and(|running| {
+                        let mut all = running.streams.iter();
+                        all.any(|one| one.needed_by.contains(&Needed::Motion)) == is_needed
+                    });
+                    if is_so {
+                        return;
+                    }
+                    sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await;
+        };
+        until(false).await;
+        let mut viewer = cameras.watch_motion(&sensor).unwrap();
+        until(true).await;
+        let moved = soon(viewer.next()).await.unwrap();
+        // This server has no worker, so nothing looks at pictures.
+        assert!(moved.value <= 100 && moved.cells.is_none());
+        let motion = cameras.running(&sensor).unwrap().motion;
+        assert_eq!(motion.detected_by, Some(DetectedBy::FrameSizes));
+        drop(viewer);
+        until(false).await;
+        rig.cameras.end().await;
+        assert!(cameras.watch_motion(&sensor).is_none());
     }
 
     #[tokio::test]

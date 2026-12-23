@@ -161,6 +161,11 @@ impl Out {
         }
     }
 
+    /// Says it if the line takes it now. `false`: it was left out, as everything beside the video.
+    pub(super) fn offer_say(&self, say: &Say) -> Result<bool, Ended> {
+        self.put(Message::Text(text(say)))
+    }
+
     /// A hole in the numbers shows the page that something was left out.
     fn skip(&mut self) -> bool {
         self.sequence = self.sequence.wrapping_add(1);

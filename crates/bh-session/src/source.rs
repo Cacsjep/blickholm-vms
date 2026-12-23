@@ -31,11 +31,15 @@ pub trait Cameras: Send + Sync {
     /// Live video, for as long as the viewer is kept. `None` while there is none to join.
     fn view(&self, sensor: &SensorId, stream: &StreamId) -> Option<Box<dyn Viewer>>;
 
+    /// What moves, for as long as the viewer is kept: motion is looked for meanwhile, also when no
+    /// rule asks for it. `None` while the camera is not signed in to.
+    fn watch_motion(&self, sensor: &SensorId) -> Option<Box<dyn MotionViewer>>;
+
     /// The open storages, the default one first.
     fn storages(&self) -> Vec<OpenStorage>;
 }
 
-pub type Upcoming<'a> = Pin<Box<dyn Future<Output = Option<Viewed>> + Send + 'a>>;
+pub type Upcoming<'a, T = Viewed> = Pin<Box<dyn Future<Output = Option<T>> + Send + 'a>>;
 
 /// Dropping it ends the need for the stream.
 pub trait Viewer: Send {
@@ -44,6 +48,23 @@ pub trait Viewer: Send {
 
     /// The last key frame from before this viewer came, when the stream did not run then.
     fn last_known(&self) -> Option<Arc<Frame>>;
+}
+
+/// Dropping it ends the need for motion.
+pub trait MotionViewer: Send {
+    /// What is new; what came while nobody asked is left out. `None`: the camera was removed.
+    fn next(&mut self) -> Upcoming<'_, Moved>;
+}
+
+/// What moves at one moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub on: bool,
+    /// 0 to 100.
+    pub value: u8,
+    /// The cells that changed, one bit each, as `bh-motion` has them. `None` while no pictures are
+    /// looked at.
+    pub cells: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +174,19 @@ pub struct Motion {
     pub value: u8,
     /// From this value on it is motion.
     pub threshold: u8,
+    /// `None` while the camera is not signed in to.
+    pub detected_by: Option<DetectedBy>,
+    /// Why no pictures are looked at though somebody waits for motion.
+    pub detected_why: Option<ApiError>,
+}
+
+/// Who finds the motion now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectedBy {
+    Pictures,
+    /// It is guessed from them, because no pictures are looked at.
+    FrameSizes,
 }
 
 /// Who a stream runs for; a rule by its id.

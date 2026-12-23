@@ -132,10 +132,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 
 **built**: `bh-session` at the recording server, `bh-management` (`media.rs`) for the way through, `bh-ws` (RFC 6455, our own), `bh-media` (the header).
 
-**The way today: a WebSocket through the management server, for everybody.** The page opens `/api/media/session?server=<id>` there, one per recording server. The management server checks the right to see, opens a WebSocket to `/api/media/session` of the recording server (known by its fingerprint), says `hello` and passes the bytes unread. Every 30 s it looks again whether sign-in, right and server still hold. Two points to revisit:
-
-- **It connects downwards.** The design has the recording server open its half from below (`model.md` 6), so that no port has to be open at a site.
-- **No tickets.** The recording server believes its management server, by the certificate, and nobody else. `ticket` is known and answered with `media.no_tickets`. The direct way needs them.
+**The way today: a WebSocket through the management server, for everybody.** The page opens `/api/media/session?server=<id>` there, one per recording server. The management server checks the right to see, opens a WebSocket to `/api/media/session` of the recording server (known by its fingerprint), says `hello` and passes the bytes unread. Every 30 s it looks again whether sign-in, right and server still hold. What is to change: `access.md` 5.
 
 **Requests** are JSON, the same for live and archive. `tracks` is a list, a track is a number the client chose (at most 256):
 
@@ -146,6 +143,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 {"do":"goto","req":7,"tracks":[1,2],"at":"2027-03-01T13:03:27.400Z","frames":"all"}
 {"do":"play","req":8,"tracks":[1,2],"from":"...","direction":"forward","frames":"key"}
 {"do":"parts","tracks":[1],"sound":true,"metadata":false,"from":"..."}
+{"do":"motion","tracks":[1],"on":true}
 {"do":"more","track":1,"bytes":4000000}
 {"do":"stop","tracks":[2]}
 {"do":"shown","track":1,"ms":310}                   click to first picture
@@ -154,6 +152,8 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 - `stream`: `auto`, `live`, `live_small`, `analysis`, `recording`. `auto` takes the small one when it is as wide as `width`, else the large one. `direction`: `forward`, `backward`. A newer request on a track ends the older one.
 - **Credit**: `play` sends nothing before `more` allows bytes (the data of all kinds counts), at most 64 MB ahead; without `track` it is for every playing one. Speed is the client's matter. Live and `goto` need none; live skips to the next key frame when the queue is full, and leaves out what is over 3 s late.
 - `parts`: sound and metadata both off after `open`; each message sets both from then on, and the video goes on. `from`: the time the page shows now; a part switched on while playing begins there.
+
+- `motion`: off after `open`. While on, pictures are compared even without a motion rule, and `say: motion` comes about 5 times a second, always of the camera now; a slow line drops it before video.
 
 | Request | Brings beside the video |
 |---|---|
@@ -170,8 +170,9 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 {"say":"parts","track":1,"parts":[{"kind":"sound","codec":"aac","sample_rate":16000,"channels":1}]}
 {"say":"position","track":1,"req":7,"from":"...","to":"...","before":null,"after":"...","gap":{"reason":"no_motion","from":"...","to":"..."},"frames":25}
 {"say":"state","track":1,"stream":"...","phase":"running","step":null,"error":null,"again_in":null,"recording":true,
- "needed_by":[{"kind":"viewers","count":2}],"motion":{"on":true,"value":62,"threshold":50},
+ "needed_by":[{"kind":"viewers","count":2}],"motion":{"on":true,"value":62,"threshold":50,"detected_by":"pictures","detected_why":null},
  "sound":{"on":true,"phase":"running","error":null,"dropped":0},"metadata":{...}}
+{"say":"motion","track":1,"time":"...","on":true,"value":62,"cells":"<base64>"}
 {"say":"error","track":1,"req":7,"error":{}}        {"say":"end","track":1,"req":8}
 ```
 
@@ -179,6 +180,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 - `parts`: what there is live, or recorded at any time, with the model's codec names, null when unknown; said with the first answer and when it changes.
 - `position` counts video only. With 0 frames: nothing is recorded there; `gap` says why, `before` and `after` where there is something. `gap` is null without one.
 - `state` comes when it changes (looked at each 0.5 s) and at least every 4 s; 15 s of silence means broken. `phase`: `idle` (no session, nobody needs it), `preparing`, `ready`, `starting`, `running`, `waiting` (tries again in `again_in` s), `unusable` (waiting does not heal it, such as a codec we cannot take). `needed_by`: `recording` and `seconds_before` with their rule, `motion`, `viewers`, `always`. `sound` and `metadata` have the same fields; their `phase` is null when there is none live, `dropped` counts since `open`.
+- `detected_by`: `pictures`, `frame_sizes`, null while not signed in. `cells`: 288 bytes, 64 x 36 row by row, lowest bit first; null without pictures. `time`: when it was said.
 - An `error` with a `kind` is about that part alone.
 - An error that ends the connection is said first; then it closes with 4000 and the code as the reason.
 
@@ -205,7 +207,7 @@ All of them play (N14); a long distance is slower, never refused. How the wait i
 | `GET /api/media/state` | `sensor`: motion; per stream phase, transport and why not the wanted one, frames, bytes, lost, recording; recorded from and the storages, read from the disk at most every 30 s per camera | `stream.state` |
 | `POST /api/devices/search` (`bh-cameras`) | `seconds`, 1 to 15: the cameras that answer in its network; one search at a time | |
 
-**Not built**, **[P]**: `clip.mp4` (`archive.clip`), `picture.jpg` (`archive.picture`), `export.start` as a job; lock and event marks in the timeline; the ticket of `access.md`, checked by signature, time, server and right per sensor, never in an address (addresses reach logs); a one-time address for a download, valid one minute.
+**Not built**, **[P]**: `clip.mp4` (`archive.clip`), `picture.jpg` (`archive.picture`), `export.start` as a job; lock and event marks in the timeline; tickets and one-time addresses (`access.md` 5).
 
 ## 10. Numbers for one server with 300 cameras
 

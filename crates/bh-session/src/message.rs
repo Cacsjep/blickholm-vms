@@ -63,6 +63,11 @@ pub(super) enum Ask {
         #[serde(default)]
         from: Option<String>,
     },
+    /// Whether the viewer wants to see what moves at the camera now. Off until it says so.
+    Motion {
+        tracks: Vec<u16>,
+        on: bool,
+    },
     More {
         /// `None`: each track that plays.
         #[serde(default)]
@@ -147,6 +152,16 @@ pub(super) enum Say {
         frames: u32,
     },
     State(Box<Told>),
+    /// What moves at the camera now.
+    Motion {
+        track: u16,
+        /// When it was said, which is shortly after the picture.
+        time: Option<String>,
+        on: bool,
+        value: u8,
+        /// The cells that changed, one bit each, in base64. `None` while no pictures are looked at.
+        cells: Option<String>,
+    },
     Error {
         /// Without a track it is about the connection.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,6 +291,12 @@ mod tests {
             from: None,
         };
         assert_eq!(read(parts), Ok(expected));
+        let motion = r#"{"do":"motion","tracks":[1],"on":true}"#;
+        let expected = Ask::Motion {
+            tracks: vec![1],
+            on: true,
+        };
+        assert_eq!(read(motion), Ok(expected));
         let ticket = r#"{"do":"ticket","ticket":"..."}"#;
         assert_eq!(read(ticket), Ok(Ask::Ticket {}));
         for bad in [

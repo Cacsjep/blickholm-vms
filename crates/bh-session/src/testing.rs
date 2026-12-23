@@ -1,7 +1,7 @@
 //! What the tests share: a recording server with one camera, which plays or was recorded.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bh_archive::{GapReason, PartKind, Storage, StreamKey};
@@ -17,8 +17,8 @@ use serde_json::json;
 use tokio::time::sleep;
 
 use crate::{
-    Belonging, Camera, Cameras, Line, Motion, Needed, OpenStorage, Phase, Running, RunningStream,
-    Upcoming, Viewed, Viewer, now,
+    Belonging, Camera, Cameras, DetectedBy, Line, Motion, MotionViewer, Moved, Needed, OpenStorage,
+    Phase, Running, RunningStream, Upcoming, Viewed, Viewer, now,
 };
 
 const SERVER: &str = "00000000-0000-4000-8000-000000000001";
@@ -124,6 +124,8 @@ pub(crate) struct Fake {
     touched: AtomicU64,
     /// The bytes of its streams, more each time.
     bytes: AtomicU64,
+    /// Who watches its motion now.
+    watchers: Arc<AtomicUsize>,
 }
 
 impl Fake {
@@ -136,6 +138,7 @@ impl Fake {
             path: StoragePath::parse(&path.to_string_lossy()).unwrap(),
             touched: AtomicU64::new(0),
             bytes: AtomicU64::new(0),
+            watchers: Arc::default(),
         };
         if !is_on {
             fake.record();
@@ -145,6 +148,10 @@ impl Fake {
 
     pub(crate) fn touched(&self) -> u64 {
         self.touched.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn watchers(&self) -> usize {
+        self.watchers.load(Ordering::Relaxed)
     }
 
     /// Four groups of 25 frames, 40 ms each, from [`START`] on, with sound all the time and a
@@ -225,6 +232,8 @@ impl Cameras for Fake {
                 on: true,
                 value: 60,
                 threshold: 50,
+                detected_by: Some(DetectedBy::FrameSizes),
+                detected_why: Some(ApiError::new("a.c", "No.")),
             },
             streams: vec![stream],
             parts: vec![metadata],
@@ -239,6 +248,13 @@ impl Cameras for Fake {
         self.is_on.then(|| Box::new(playing) as Box<dyn Viewer>)
     }
 
+    fn watch_motion(&self, _: &SensorId) -> Option<Box<dyn MotionViewer>> {
+        self.is_on.then(|| {
+            self.watchers.fetch_add(1, Ordering::Relaxed);
+            Box::new(Moving(self.watchers.clone())) as Box<dyn MotionViewer>
+        })
+    }
+
     fn storages(&self) -> Vec<OpenStorage> {
         self.touched.fetch_add(1, Ordering::Relaxed);
         vec![OpenStorage {
@@ -246,6 +262,29 @@ impl Cameras for Fake {
             path: self.path.clone(),
             archive: self.archive.clone(),
         }]
+    }
+}
+
+pub(crate) const CELLS: [u8; 288] = [5; 288];
+
+struct Moving(Arc<AtomicUsize>);
+
+impl MotionViewer for Moving {
+    fn next(&mut self) -> Upcoming<'_, Moved> {
+        Box::pin(async {
+            sleep(Duration::from_millis(20)).await;
+            Some(Moved {
+                on: true,
+                value: 60,
+                cells: Some(CELLS.to_vec()),
+            })
+        })
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

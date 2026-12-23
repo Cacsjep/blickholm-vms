@@ -6,6 +6,7 @@ use bh_media::{Codec, Format, FrameKind, StreamConfig};
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::message::Say;
 use crate::out::{Common, Out, Picture};
 use crate::testing::DOCUMENT;
 
@@ -232,7 +233,8 @@ async fn a_slow_viewer_loses_metadata_before_video() {
     assert_eq!(soon(heard.recv()).await, Some((true, true)));
 }
 
-/// Whether a picture waits once the line is full, and whether metadata is left out then.
+/// Whether a picture waits once the line is full, and whether metadata and motion are left out
+/// then.
 async fn fill(sender: Sender) -> (bool, bool) {
     let mut video = Out::new(1, sender, Arc::new(Common::default()));
     let mut metadata = video.beside(bh_archive::PartKind::Metadata);
@@ -247,7 +249,14 @@ async fn fill(sender: Sender) -> (bool, bool) {
         config: &config,
         data: &data[..bytes],
     };
-    assert!(metadata.offer(&picture(10)).unwrap());
+    let moved = Say::Motion {
+        track: 1,
+        time: None,
+        on: true,
+        value: 1,
+        cells: None,
+    };
+    assert!(metadata.offer(&picture(10)).unwrap() && metadata.offer_say(&moved).unwrap());
     let while_waiting = Duration::from_millis(200);
     // Far more than the system holds on the way.
     for _ in 0..10_000 {
@@ -255,7 +264,9 @@ async fn fill(sender: Sender) -> (bool, bool) {
         let sent = tokio::time::timeout(while_waiting, &mut sending).await;
         if sent.is_err() {
             // There may be room for so little, but the picture was first.
-            return (true, !metadata.offer(&picture(10)).unwrap());
+            let is_taken =
+                metadata.offer(&picture(10)).unwrap() || metadata.offer_say(&moved).unwrap();
+            return (true, !is_taken);
         }
     }
     (false, false)

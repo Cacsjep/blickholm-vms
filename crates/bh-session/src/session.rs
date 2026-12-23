@@ -17,10 +17,10 @@ use super::message::{
     Ask, Person, Say, Wanted, Way, no_hello, no_tickets, not_open, not_ours, read, text,
     too_many_tracks, unknown_camera,
 };
-use super::out::Common;
+use super::out::{Common, Out};
 use super::state::{Told, of_track};
 use super::track::{Credit, Order, Track};
-use super::{Media, stamp};
+use super::{Media, Task, moves, stamp};
 
 const HELLO_LIMIT: Duration = Duration::from_secs(10);
 const MOST_TRACKS: usize = 256;
@@ -41,6 +41,8 @@ struct Session {
 struct Open {
     track: Track,
     told: Option<(Told, Instant)>,
+    /// Says what moves, while the viewer wants it.
+    motion: Option<Task>,
 }
 
 pub(super) async fn serve(media: Media, request: Request, mut socket: WebSocket) {
@@ -164,6 +166,7 @@ impl Session {
                 metadata,
                 from,
             } => self.want(&tracks, (sound, metadata), from.as_deref()),
+            Ask::Motion { tracks, on } => self.motion(&tracks, on),
             Ask::More { track, bytes } => {
                 let meant = |number: &u16| track.is_none_or(|track| track == *number);
                 for (_, open) in self.tracks.iter().filter(|(number, _)| meant(number)) {
@@ -195,7 +198,12 @@ impl Session {
         }
         let out = (number, self.socket.sender(), self.common.clone());
         let track = Track::open(&self.media.cameras, sensor, look, out);
-        self.tracks.insert(number, Open { track, told: None });
+        let open = Open {
+            track,
+            told: None,
+            motion: None,
+        };
+        self.tracks.insert(number, open);
         self.tell();
     }
 
@@ -226,6 +234,22 @@ impl Session {
             match from.map(stamp::read).transpose() {
                 Ok(from) => open.track.beside.want(sound, metadata, from),
                 Err(why) => self.error(*number, None, why),
+            }
+        }
+    }
+
+    fn motion(&mut self, tracks: &[u16], on: bool) {
+        for number in tracks {
+            let Some(open) = self.tracks.get_mut(number) else {
+                self.error(*number, None, not_open(*number));
+                continue;
+            };
+            if !on {
+                open.motion = None;
+            } else if open.motion.is_none() {
+                let out = Out::new(*number, self.socket.sender(), self.common.clone());
+                let (cameras, sensor) = (self.media.cameras.clone(), open.track.sensor.clone());
+                open.motion = Some(moves::start(cameras, sensor, out));
             }
         }
     }

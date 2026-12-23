@@ -1,7 +1,8 @@
 //! Video and what was recorded, for the management server, which passes it on to signed-in
 //! people: the media connection (`session`, with `live` and `archive` behind it), sound and
-//! metadata beside the video (`beside`, with `live_parts` and `strip`), the timeline
-//! and the state of a camera. It may use the crates below it, `serde`, `serde_json` and `tokio`.
+//! metadata beside the video (`beside`, with `live_parts` and `strip`), what moves now (`moves`),
+//! the timeline and the state of a camera. It may use the crates below it, `serde`, `serde_json`
+//! and `tokio`.
 //! It knows neither the pipeline nor a driver: what it needs of them are the traits of `source`,
 //! which the recording server fulfils.
 //!
@@ -17,6 +18,7 @@ mod figures;
 mod live;
 mod live_parts;
 mod message;
+mod moves;
 mod out;
 mod session;
 mod shelf;
@@ -41,8 +43,8 @@ use bh_model::id::SensorId;
 use bh_service::Stop;
 
 pub use source::{
-    Belonging, Camera, Cameras, Line, Motion, Needed, OpenStorage, Phase, Recording, Running,
-    RunningStream, Upcoming, Viewed, Viewer, now,
+    Belonging, Camera, Cameras, DetectedBy, Line, Motion, MotionViewer, Moved, Needed, OpenStorage,
+    Phase, Recording, Running, RunningStream, Upcoming, Viewed, Viewer, now,
 };
 pub use task::Task;
 

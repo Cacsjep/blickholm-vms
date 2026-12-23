@@ -59,6 +59,8 @@ Marks: **decided** (by the owner, with the note: N1 to N29 are the owner's notes
 
 - **decided** (N11): live, playback and export go to the recording server directly first. It recognises a client without asking the management server for each request.
 - **[P]** By a **ticket** `{"user","groups","session","servers","until"}`, signed (Ed25519) by the management server that runs its site, valid for 60 minutes and renewed every 10 in the background. The public key, roles and grants come with the configuration, so the recording server decides itself what the groups may see. Not: a shared secret, or a list of cameras in the ticket.
+- **To change in the way through the management server** (`recording.md` 8). It connects downwards; the design has the recording server open its half from below (`model.md` 6), so that no port has to be open at a site. And there are no tickets: the recording server believes its management server, by the certificate, and nobody else; `ticket` is known and answered with `media.no_tickets`.
+- **[P]** A ticket is checked by signature, time, server and right per sensor, and never stands in an address, because addresses reach logs. A download gets a one-time address, valid one minute.
 - **[P]** The page asks where a camera is, with the action `sensor.ways`:
 
   `{"ticket":"...","ways":[{"kind":"direct","address":"192.0.2.10:8444","hashes":["..."]},{"kind":"relay","path":"..."}]}`
