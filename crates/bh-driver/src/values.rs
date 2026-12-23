@@ -1,8 +1,11 @@
-//! What every setting goes through: a typed value is compared with what is allowed.
+//! What every setting goes through, in every driver: a typed value is compared with what is
+//! allowed.
 
-use bh_driver::{Allowed, Fault, Setting, SettingValue};
+use crate::contract::settings::{Allowed, Setting, SettingValue};
+use crate::fault::Fault;
 
-pub(crate) fn setting(key: &str, value: SettingValue, allowed: Allowed) -> Setting {
+/// One without a unit that restarts nothing.
+pub fn setting(key: &str, value: SettingValue, allowed: Allowed) -> Setting {
     Setting {
         key: key.to_owned(),
         value,
@@ -12,11 +15,13 @@ pub(crate) fn setting(key: &str, value: SettingValue, allowed: Allowed) -> Setti
     }
 }
 
-pub(crate) fn range(min: f64, max: f64, step: Option<f64>) -> Allowed {
+/// Both ends are included.
+pub fn range(min: f64, max: f64, step: Option<f64>) -> Allowed {
     Allowed::Range { min, max, step }
 }
 
-pub(crate) fn shown(value: &SettingValue) -> String {
+/// As it stands in a fault.
+pub fn shown(value: &SettingValue) -> String {
     match value {
         SettingValue::Switch(true) => "on".to_owned(),
         SettingValue::Switch(false) => "off".to_owned(),
@@ -46,16 +51,16 @@ fn list(values: &[SettingValue]) -> String {
     text
 }
 
-/// Cameras round what they are told, so two decimals count as one when they are close.
-pub(crate) fn is_same(one: &SettingValue, other: &SettingValue) -> bool {
+/// Devices round what they are told, so two decimals count as one when they are close.
+pub fn is_same(one: &SettingValue, other: &SettingValue) -> bool {
     match (one, other) {
         (SettingValue::Decimal(one), SettingValue::Decimal(other)) => (one - other).abs() < 0.01,
         (one, other) => one == other,
     }
 }
 
-/// Whether the camera would take the value, as far as it says so.
-pub(crate) fn check(setting: &Setting, value: &SettingValue) -> Result<(), Fault> {
+/// Whether the device would take the value, as far as it says so.
+pub fn check(setting: &Setting, value: &SettingValue) -> Result<(), Fault> {
     let same_kind = std::mem::discriminant(&setting.value) == std::mem::discriminant(value);
     let number = match value {
         SettingValue::Whole(number) => Some(*number as f64),

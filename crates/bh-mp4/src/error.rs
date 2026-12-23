@@ -14,6 +14,10 @@ pub enum Mp4Error {
     NotOurs,
     UnsupportedCodec(Codec),
     BadParameterSets(&'static str),
+    BadSound {
+        rate: u32,
+        channels: u8,
+    },
     TooLarge,
     Empty,
     BadTime,
@@ -29,12 +33,18 @@ impl fmt::Display for Mp4Error {
             Self::UnsupportedCodec(codec) => {
                 write!(
                     f,
-                    "Recording {codec} is not possible yet, only H.264 and H.265."
+                    "Recording {codec} is not possible yet, only H.264 and H.265 with sound as \
+                     G.711, AAC or Opus."
                 )
             }
             Self::BadParameterSets(why) => write!(
                 f,
-                "The camera's description of its video cannot be stored: {why}."
+                "The camera's description of its stream cannot be stored: {why}."
+            ),
+            Self::BadSound { rate, channels } => write!(
+                f,
+                "Sound with {rate} samples a second and {channels} channels cannot be stored: set \
+                 fewer in the camera."
             ),
             Self::TooLarge => f.write_str("A part of the recording is over its largest size."),
             Self::Empty => f.write_str("A part of a recording needs at least one picture."),

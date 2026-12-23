@@ -14,6 +14,7 @@ pub(crate) fn stream(number: u8, offers: Option<(i64, i64)>) -> Stream {
         sensor: SensorId::parse("0f8fad5b-d9cb-469f-a165-70867728950e").unwrap(),
         key: DriverKey::parse(&format!("profile_{number}")).unwrap(),
         name: DisplayName::parse(&format!("Stream {number}")).unwrap(),
+        kind: StreamKind::Video,
         profile: Profile::Ours,
         wish: StreamWish::default(),
         always_runs: false,
@@ -158,6 +159,78 @@ fn without_ours_h264_comes_first_and_jpeg_never() {
     for wanted in [StreamUse::Recording, StreamUse::Analysis] {
         assert_eq!(automatic(wanted, &streams), None, "{wanted:?}");
     }
+}
+
+/// A stream of the camera that is not video.
+pub(crate) fn beside(number: u8, kind: StreamKind, codec: Codec) -> Stream {
+    let mut stream = stream(number, None);
+    (stream.kind, stream.profile) = (kind, Profile::Camera);
+    stream.offer.codec = Some(codec);
+    stream
+}
+
+#[test]
+fn only_video_serves_a_use() {
+    let sound = beside(1, StreamKind::Sound, Codec::G711U);
+    let metadata = beside(2, StreamKind::Metadata, Codec::OnvifMetadata);
+    let video = camera(3, Codec::H264, (320, 180));
+    let mut streams = vec![sound.clone(), metadata, video];
+    assert_served(&streams, "Stream 3", "Stream 3");
+    let chosen = Choice::This(sound.id);
+    assert_eq!(serving(StreamUse::Live, &chosen, &streams), None);
+    streams.pop();
+    assert_eq!(automatic(StreamUse::Live, &streams), None);
+}
+
+#[test]
+fn only_video_has_wishes() {
+    let wish = StreamWish {
+        rate: Some(10.0),
+        ..StreamWish::default()
+    };
+    let mut video = stream(1, None);
+    video.wish = wish;
+    assert_eq!(video.check_wish(), Ok(()));
+    video.wish.codec = Some(Codec::Aac);
+    assert_eq!(video.check_wish(), Err(ModelError::WishNotVideo));
+    for (kind, codec) in [
+        (StreamKind::Sound, Codec::Aac),
+        (StreamKind::Metadata, Codec::OnvifMetadata),
+    ] {
+        let mut other = beside(2, kind, codec);
+        other.always_runs = true;
+        assert_eq!(other.check_wish(), Ok(()));
+        other.wish = wish;
+        assert_eq!(other.check_wish(), Err(ModelError::WishNotVideo));
+    }
+}
+
+#[test]
+fn the_kind_and_the_offer_of_sound_go_through_json() {
+    let mut sound = beside(1, StreamKind::Sound, Codec::G711U);
+    (sound.offer.sample_rate, sound.offer.channels) = (Some(8000), Some(1));
+    let json = serde_json::to_string(&sound).unwrap();
+    for part in [
+        r#""kind":"sound""#,
+        r#""codec":"g711u""#,
+        r#""sample_rate":8000,"channels":1"#,
+    ] {
+        assert!(json.contains(part), "{json}");
+    }
+    assert_eq!(serde_json::from_str::<Stream>(&json).unwrap(), sound);
+    let names = [Codec::Aac, Codec::Opus, Codec::G711A, Codec::OnvifMetadata];
+    assert_eq!(
+        serde_json::to_string(&names).unwrap(),
+        r#"["aac","opus","g711a","onvif_metadata"]"#
+    );
+
+    // One that was stored before there were kinds, and nothing new in what it offers.
+    let video = serde_json::to_string(&stream(1, None)).unwrap();
+    assert!(!video.contains("sample_rate"), "{video}");
+    let before = video.replace(r#""kind":"video","#, "");
+    assert_ne!(before, video);
+    let read = serde_json::from_str::<Stream>(&before).unwrap();
+    assert_eq!(read.kind, StreamKind::Video);
 }
 
 #[test]

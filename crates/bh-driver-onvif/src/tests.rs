@@ -4,6 +4,7 @@
 mod connecting;
 mod control;
 mod events;
+mod metadata;
 mod profiles;
 
 use std::sync::{Arc, Mutex};

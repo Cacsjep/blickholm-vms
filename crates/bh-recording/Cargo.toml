@@ -14,7 +14,6 @@ workspace = true
 
 [dependencies]
 bh-archive = { workspace = true }
-bh-auth = { workspace = true }
 bh-config = { workspace = true }
 bh-driver = { workspace = true }
 bh-driver-onvif = { workspace = true }
@@ -27,12 +26,13 @@ bh-node = { workspace = true }
 bh-pipeline = { workspace = true }
 bh-session = { workspace = true }
 bh-tls = { workspace = true }
+bh-upward = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 # sync: what is watched and waited for; rt: a task for each device, and work on the disk;
 # time: pauses and limits; macros: select! and the tests.
 tokio = { workspace = true, features = ["sync", "rt", "time", "macros"] }
 
 [dev-dependencies]
 bh-service = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net"] }

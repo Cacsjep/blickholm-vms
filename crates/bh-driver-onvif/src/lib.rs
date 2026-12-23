@@ -17,6 +17,7 @@ mod events;
 mod image;
 mod keys;
 mod lasting;
+mod metadata;
 mod own;
 mod parts;
 mod ptz;
@@ -25,10 +26,10 @@ mod relays;
 mod search;
 mod session;
 mod settings;
+mod sound;
 mod streams;
 #[cfg(test)]
 mod tests;
-mod values;
 
 use bh_driver::{About, Answer, Call, Connected, Driver, Found, Function, Known, Probe, Search};
 use bh_driver::{Step, StepState, Target};

@@ -88,7 +88,10 @@ pub enum Line {
 #[derive(Debug, Clone)]
 pub struct Running {
     pub motion: Motion,
+    /// Of the video.
     pub streams: Vec<RunningStream>,
+    /// Sound and metadata, as far as they are recorded.
+    pub parts: Vec<RunningStream>,
 }
 
 #[derive(Debug, Clone)]
@@ -109,8 +112,13 @@ pub struct RunningStream {
     pub bytes: u64,
     /// Packets that were lost on the way.
     pub lost: u64,
+    /// Sound or metadata that was no use: broken, too large or too late.
+    pub dropped: u64,
     /// How often the stream ended by a fault.
     pub ended: u32,
+    /// Why this sound or metadata has no session now, so that the video can have it. It comes
+    /// back by itself.
+    pub given_up: Option<ApiError>,
 }
 
 #[derive(Debug, Clone)]

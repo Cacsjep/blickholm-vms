@@ -11,10 +11,10 @@ use bh_model::name::DisplayName;
 use bh_model::number::{Days, Gigabytes, Pixels};
 use bh_model::rule::{Rule, While};
 use bh_model::storage::{Keep, Storage};
-use bh_model::stream::{Codec, PictureSize, Profile, Stream, StreamOffer, StreamWish};
+use bh_model::stream::{Codec, PictureSize, Profile, Stream, StreamKind, StreamOffer, StreamWish};
 use bh_model::text::{DeviceText, DriverKey, LoginName, StoragePath, Word};
 
-use super::{joining, migrated, with_database};
+use super::{joining, migrated, plain, with_database};
 
 /// A stored server with this pair of digits in its fingerprint.
 pub async fn stored_server(db: &Db, pair: &str) -> ServerId {
@@ -69,6 +69,7 @@ pub async fn tree(db: &Db, server: &ServerId, last: u8) -> DeviceTree {
             sensor: sensor.id.clone(),
             key: DriverKey::parse(name).unwrap(),
             name: DisplayName::parse(name).unwrap(),
+            kind: StreamKind::Video,
             profile: Profile::Ours,
             wish: StreamWish {
                 codec: Some(Codec::H265),
@@ -209,6 +210,46 @@ async fn what_was_seen_is_written_only_when_it_is_new() {
         // An edit that began before does not bring the old facts back.
         db.save_device(&old, SealedPassword::Keep).await.unwrap();
         assert_eq!(stored(&db, &id).await, tree);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: cargo xtask test-db"]
+async fn sound_is_stored_and_a_stream_from_before_is_video() {
+    const STREAM_KINDS: &str = include_str!("../../migrations/0005_stream_kinds.sql");
+    with_database(|options| async move {
+        let db = migrated(&options).await;
+        let server = stored_server(&db, "ab").await;
+        let mut tree = tree(&db, &server, 20).await;
+        let id = tree.device.id.clone();
+        let mut sound = tree.streams[0].clone();
+        sound.id = db.new_id().await.unwrap();
+        sound.key = DriverKey::parse("audio:1").unwrap();
+        sound.name = DisplayName::parse("Sound").unwrap();
+        (sound.kind, sound.profile) = (StreamKind::Sound, Profile::Camera);
+        sound.wish = StreamWish::default();
+        sound.offer = StreamOffer {
+            codec: Some(Codec::G711U),
+            sample_rate: Some(8000),
+            channels: Some(1),
+            ..StreamOffer::default()
+        };
+        tree.streams.push(sound);
+        db.save_device(&tree, SealedPassword::Clear).await.unwrap();
+        assert_eq!(stored(&db, &id).await.streams.len(), 3);
+        for stream in stored(&db, &id).await.streams {
+            assert!(tree.streams.contains(&stream), "{stream:?}");
+        }
+
+        let admin = plain(&options).await;
+        let drop = "alter table bh_stream drop column kind";
+        admin.batch_execute(drop).await.unwrap();
+        for _ in 0..2 {
+            admin.batch_execute(STREAM_KINDS).await.unwrap();
+        }
+        let streams = stored(&db, &id).await.streams;
+        assert!(streams.iter().all(|one| one.kind == StreamKind::Video));
     })
     .await;
 }

@@ -6,14 +6,16 @@ use std::time::Duration;
 use bh_model::change::Put;
 use bh_model::id::DeviceId;
 use bh_model::number::Pixels;
-use bh_model::stream::{Codec, PictureSize, Profile};
+use bh_model::stream::{Codec, PictureSize, Profile, StreamKind};
 use bh_model::text::DeviceText;
 use bh_node::testing::soon;
+use bh_upward::Report;
 use tokio::time::sleep;
 
 use super::*;
-use crate::config::Report;
-use crate::testing::{DARK, DEVICE, FULL, LARGE, LOCKED_OUT, Rig, SENSOR, SMALL, handed};
+use crate::testing::{
+    DARK, DEVICE, FULL, LARGE, LOCKED_OUT, PARTED, Rig, SENSOR, SMALL, SOUND, handed, with_parts,
+};
 
 const OTHER: &str = "00000000-0000-4000-8000-0000000000a3";
 const OTHER_SENSOR: &str = "00000000-0000-4000-8000-0000000000a4";
@@ -356,6 +358,46 @@ async fn a_person_can_have_everything_tried_now() {
     tried(2).await;
     let line = rig.cameras.camera(&sensor).unwrap().line;
     assert!(matches!(line, LineState::Connected(_)));
+    rig.cameras.end().await;
+}
+
+#[tokio::test]
+async fn sound_that_the_camera_does_not_give_is_a_notice() {
+    let rig = Rig::new();
+    let world = |revision: u64, is_heard: bool| {
+        let mut world = World::default();
+        world.take(handed(revision, true, rig.puts()));
+        world.devices.get_mut(DEVICE).unwrap().address = PARTED;
+        with_parts(&mut world, is_heard);
+        world
+    };
+    let has_notice = |report: &Report| report.seen.iter().any(|one| !one.notices.is_empty());
+
+    rig.cameras.apply(world(1, true)).await;
+    let report = reported(&rig.cameras, |report| {
+        has_notice(report) && last(report, SENSOR) == Some(&AppliedState::Applied)
+    })
+    .await;
+    let seen = report.seen.last().unwrap();
+    let kinds: Vec<_> = seen.sensors[0].streams.iter().map(|one| one.kind).collect();
+    let (video, sound, metadata) = (StreamKind::Video, StreamKind::Sound, StreamKind::Metadata);
+    assert_eq!(kinds, [video, video, sound, metadata]);
+    let offer = seen.sensors[0].streams[3].offer;
+    assert_eq!(offer.codec, Some(Codec::OnvifMetadata));
+    let [notice] = &seen.notices[..] else {
+        panic!("{seen:?}");
+    };
+    assert_eq!(notice.code, "driver.device.sessions_full");
+    assert_eq!(notice.values["stream_id"], SOUND);
+    assert_eq!(notice.values["name"], "microphone:0");
+    let sensor = SensorId::parse(SENSOR).unwrap();
+    let line = rig.cameras.camera(&sensor).unwrap().line;
+    assert!(matches!(line, LineState::Connected(_)));
+
+    // No rule wants the sound any more.
+    rig.cameras.apply(world(2, false)).await;
+    let report = reported(&rig.cameras, |report| !report.seen.is_empty()).await;
+    assert!(report.seen[0].notices.is_empty());
     rig.cameras.end().await;
 }
 

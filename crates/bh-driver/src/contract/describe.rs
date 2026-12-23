@@ -34,10 +34,18 @@ impl Description {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Default` is for the fields a driver has nothing to say about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Part {
     pub key: String,
     pub name: String,
+    /// The key of the sensor it belongs to. `None`: to all of them, or the device does not say.
+    pub sensor: Option<String>,
+    /// Of a microphone or metadata: how it is sent now.
+    pub codec: Option<Codec>,
+    /// Of sound, in hertz.
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

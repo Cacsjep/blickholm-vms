@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
+use bh_model::id::{SensorId, ServerId, StreamId};
 
-use crate::place::StreamKey;
+use crate::place::{PartKind, StreamKey};
 use crate::reader::{Reader, Recorded};
 use crate::storage::Storage;
 use crate::writer::Writer;
@@ -47,6 +48,59 @@ pub fn utc(micros: i64) -> UtcMicros {
 pub fn key(number: u32) -> StreamKey {
     let id = |kind: u32| format!("{kind:08x}-0000-4000-8000-{number:012x}");
     StreamKey::new(&id(1), &id(2), &id(3)).unwrap()
+}
+
+/// The sound or metadata of the camera whose video has [`key`] with this number.
+pub fn part_key(number: u32, part: PartKind) -> StreamKey {
+    let video = key(number);
+    let stream = format!("{:08x}-0000-4000-8000-{number:012x}", 10 + part as u32);
+    StreamKey::of_part(
+        &ServerId::parse(video.server()).unwrap(),
+        &SensorId::parse(video.sensor()).unwrap(),
+        &StreamId::parse(&stream).unwrap(),
+        part,
+    )
+}
+
+fn part_frame(
+    config: &Arc<StreamConfig>,
+    ticks: u64,
+    arrival: i64,
+    payload: Vec<u8>,
+) -> Arc<Frame> {
+    let media_time = MediaTime {
+        ticks,
+        rate: 8_000.try_into().unwrap(),
+    };
+    let start = StartPoint::Clean;
+    let frame = Frame::new(config.clone(), start, media_time, utc(arrival), 0, payload);
+    Arc::new(frame.unwrap())
+}
+
+pub fn sound_config() -> Arc<StreamConfig> {
+    let format = Format::Sound {
+        rate: 8_000,
+        channels: 1,
+    };
+    Arc::new(StreamConfig::new(Codec::G711U, format, vec![]).unwrap())
+}
+
+/// A packet of 20 ms of G.711.
+pub fn sound(config: &Arc<StreamConfig>, number: u32) -> Arc<Frame> {
+    let ticks = 5_000 + u64::from(number) * 160;
+    let arrival = START + i64::from(number) * 20_000;
+    part_frame(config, ticks, arrival, vec![number.to_be_bytes()[3]; 160])
+}
+
+/// A document that came with the frame of this number. Its own time says nothing.
+pub fn document(config: &Arc<StreamConfig>, number: u32) -> Arc<Frame> {
+    let text = format!("<tt:MetadataStream n='{number}'/>");
+    let arrival = START + i64::from(number) * FRAME;
+    part_frame(config, u64::from(number % 7), arrival, text.into_bytes())
+}
+
+pub fn metadata_config() -> Arc<StreamConfig> {
+    Arc::new(StreamConfig::new(Codec::OnvifMetadata, Format::Data, vec![]).unwrap())
 }
 
 /// Writes a unit bit by bit.

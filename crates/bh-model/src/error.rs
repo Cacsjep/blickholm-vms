@@ -57,6 +57,8 @@ pub enum ModelError {
     },
     /// A device, its sensors and its streams do not belong together, or are too many.
     BadDeviceParts,
+    /// Sound and metadata have no wishes, and video none for a codec of theirs.
+    WishNotVideo,
     /// Without the password: an error is shown and logged.
     WeakPassword,
 }
@@ -129,8 +131,13 @@ impl fmt::Display for ModelError {
             }
             Self::BadDeviceParts => f.write_str(
                 "The cameras and streams do not fit the device: each must belong to it, a chosen \
-                 stream must be one of the same camera, and there may be at most 256 cameras and \
-                 1024 streams. Load the device again and repeat the change.",
+                 stream must be a video stream of the same camera, and there may be at most \
+                 256 cameras and 1024 streams. Load the device again and repeat the change.",
+            ),
+            Self::WishNotVideo => f.write_str(
+                "The stream was not changed: codec, size, pictures a second, bit rate and key \
+                 frames can be set for video only, and the codec must be one of video. For sound \
+                 and metadata set the transport and whether the stream always runs.",
             ),
             Self::WeakPassword => {
                 f.write_str("The password is not accepted: it must have 10 to 256 characters.")
@@ -171,6 +178,7 @@ impl ModelError {
             Self::BadText { kind, .. } => kind.code(),
             Self::BadNumber { kind, .. } => kind.code(),
             Self::BadDeviceParts => "device.parts_invalid",
+            Self::WishNotVideo => "stream.wish_not_video",
             Self::WeakPassword => "user.password_weak",
         }
     }
@@ -196,7 +204,9 @@ impl ModelError {
                     .with("most", most.to_string())
             }
             Self::RoleOnManagement { role } => answer.with("role", role_text(*role)),
-            Self::MissingRole | Self::WeakPassword | Self::BadDeviceParts => answer,
+            Self::MissingRole | Self::WeakPassword | Self::BadDeviceParts | Self::WishNotVideo => {
+                answer
+            }
             Self::AlreadyInState { state } => answer.with("state", state_text(*state)),
         }
     }
@@ -301,6 +311,7 @@ mod tests {
             ModelError::BadDisplayName { given: given() },
             ModelError::BadUserName { given: given() },
             ModelError::BadDeviceParts,
+            ModelError::WishNotVideo,
             ModelError::WeakPassword,
         ];
         all.extend(ids);

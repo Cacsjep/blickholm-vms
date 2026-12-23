@@ -6,6 +6,7 @@ use bh_driver::{StartFacts, Transport};
 use bh_media::UtcMicros;
 use bh_model::error::ApiError;
 use bh_model::id::{RuleId, SensorId, StreamId};
+use bh_model::stream::StreamKind;
 
 use crate::motion::{Motion, Sensitivity};
 
@@ -58,6 +59,8 @@ pub struct Counts {
     pub bytes: u64,
     /// Packets that were lost on the way.
     pub lost: u64,
+    /// Sound or metadata that was no use: broken, too large or too late.
+    pub dropped: u64,
     /// How often the stream ended by a fault.
     pub ended: u32,
     pub last_frame: Option<UtcMicros>,
@@ -94,5 +97,16 @@ pub struct CameraState {
     pub sensitivity: Sensitivity,
     /// A rule names a storage that this server does not have; the camera's own is used.
     pub missing_storage: Option<String>,
+    /// Of the video.
     pub streams: Vec<StreamState>,
+    /// Sound and metadata, as far as a rule wants them.
+    pub parts: Vec<PartState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartState {
+    pub kind: StreamKind,
+    pub stream: StreamState,
+    /// It has no session, so that the video of the camera can have it. It comes back by itself.
+    pub given_up: Option<ApiError>,
 }

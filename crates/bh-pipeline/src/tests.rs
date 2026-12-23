@@ -14,6 +14,8 @@ use tokio::time::sleep;
 use crate::testing::{FakeCamera, Folder, at, number_at, shown};
 use crate::{CameraSetup, NeededBy, Phase, Pipeline, Sensitivity, StreamSetup, Uses};
 
+mod parts;
+
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const OTHER: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
@@ -93,6 +95,7 @@ impl Scene {
                 live_small: stream(),
                 analysis: stream(),
             },
+            parts: vec![],
             rules: rules.into(),
             storage: StorageId::parse(ID).unwrap(),
             sensitivity: Sensitivity::USUAL,

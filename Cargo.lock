@@ -372,7 +372,6 @@ name = "bh-recording"
 version = "0.1.0"
 dependencies = [
  "bh-archive",
- "bh-auth",
  "bh-config",
  "bh-driver",
  "bh-driver-onvif",
@@ -386,6 +385,7 @@ dependencies = [
  "bh-service",
  "bh-session",
  "bh-tls",
+ "bh-upward",
  "serde",
  "serde_json",
  "tokio",
@@ -497,6 +497,19 @@ dependencies = [
  "tray-icon",
  "windows-sys 0.61.2",
  "wry",
+]
+
+[[package]]
+name = "bh-upward"
+version = "0.1.0"
+dependencies = [
+ "bh-auth",
+ "bh-log",
+ "bh-model",
+ "bh-node",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

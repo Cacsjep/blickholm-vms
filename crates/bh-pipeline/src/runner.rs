@@ -136,7 +136,7 @@ async fn while_needed<'a>(
         let now = Instant::now();
         if hub.is_needed() {
             pause_at = None;
-        } else if *pause_at.get_or_insert(now + RUNS_ON) <= now {
+        } else if hub.leaves_at_once() || *pause_at.get_or_insert(now + RUNS_ON) <= now {
             return Ok(());
         }
         if hub.take_key_wanted()

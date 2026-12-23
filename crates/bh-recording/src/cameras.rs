@@ -5,6 +5,7 @@
 
 mod device;
 mod driver;
+mod parts;
 mod profiles;
 mod seen;
 mod sessions;

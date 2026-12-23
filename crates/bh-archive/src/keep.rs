@@ -53,7 +53,8 @@ pub struct Kept {
 }
 
 impl Storage {
-    /// Deletes whole segments, the oldest first, at most 50 in a call. Call it once a minute, and
+    /// Deletes whole segments, the oldest first, at most 50 in a call and with each the sound and
+    /// metadata of its time. Those have no days of their own as long as there is video beside them. Call it once a minute, and
     /// after a few seconds when there is more. A segment that a reader has open stays.
     pub fn keep(
         &self,
@@ -86,6 +87,7 @@ impl Storage {
         });
         let mut kept = Kept::default();
         self.delete(&over, &mut kept);
+        self.delete(&self.catalogue.take_parts(&over), &mut kept);
 
         let reserve = keep
             .reserve
@@ -113,6 +115,7 @@ impl Storage {
         }
         let before = kept.deleted;
         self.delete(&early, &mut kept);
+        self.delete(&self.catalogue.take_parts(&early), &mut kept);
         kept.early = kept.deleted.saturating_sub(before);
         let is_short = bytes > 0 || files > 0;
         kept.more = over.len() + early.len() >= MOST;

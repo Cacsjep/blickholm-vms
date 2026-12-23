@@ -7,6 +7,7 @@ use std::time::Duration;
 use bh_media::UtcMicros;
 use bh_model::error::ApiError;
 use bh_model::id::SensorId;
+use bh_model::stream::StreamKind;
 use serde::Serialize;
 
 use super::choice::choose;
@@ -22,7 +23,7 @@ pub(super) struct Told {
     stream: Option<String>,
     #[serde(flatten)]
     how: How,
-    /// Whether any stream of the camera is written now.
+    /// Whether any video of the camera is written now.
     recording: bool,
     motion: Motion,
 }
@@ -51,6 +52,7 @@ pub(super) struct Whole {
 struct StreamTold {
     stream: String,
     name: String,
+    kind: StreamKind,
     #[serde(flatten)]
     how: How,
     recording: bool,
@@ -61,7 +63,11 @@ struct StreamTold {
     frames: u64,
     bytes: u64,
     lost: u64,
+    /// Sound or metadata that was no use.
+    dropped: u64,
     ended: u32,
+    /// Why this sound or metadata has no session now. It comes back by itself.
+    given_up: Option<ApiError>,
 }
 
 #[derive(Debug, Serialize)]
@@ -150,13 +156,15 @@ pub(super) async fn whole(cameras: &Arc<dyn Cameras>, sensor: &SensorId) -> Opti
     let camera = cameras.camera(sensor)?;
     let state = cameras.running(sensor);
     let streams = camera.streams.iter().map(|stream| {
-        let running = state
-            .as_ref()
-            .and_then(|state| state.streams.iter().find(|one| one.stream == stream.id));
+        let running = state.as_ref().and_then(|state| {
+            let mut all = state.streams.iter().chain(&state.parts);
+            all.find(|one| one.stream == stream.id)
+        });
         let recording = running.and_then(|one| one.recording.as_ref());
         StreamTold {
             stream: stream.id.as_str().to_owned(),
             name: stream.name.as_str().to_owned(),
+            kind: stream.kind,
             how: how(&camera, running),
             recording: recording.is_some_and(|one| one.is_on),
             storage: recording.map(|one| one.storage.clone()),
@@ -166,7 +174,9 @@ pub(super) async fn whole(cameras: &Arc<dyn Cameras>, sensor: &SensorId) -> Opti
             frames: running.map_or(0, |one| one.frames),
             bytes: running.map_or(0, |one| one.bytes),
             lost: running.map_or(0, |one| one.lost),
+            dropped: running.map_or(0, |one| one.dropped),
             ended: running.map_or(0, |one| one.ended),
+            given_up: running.and_then(|one| one.given_up.clone()),
         }
     });
     let streams = streams.collect();

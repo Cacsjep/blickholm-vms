@@ -1,6 +1,6 @@
-//! The driver against a real camera, by hand only. It adds an event subscription to the camera
+//! The driver, and `bh-onvif` below it, against a real camera, by hand only. It adds an event subscription to the camera
 //! and changes nothing else, unless `BH_TEST_CAMERA_WRITE=1` is set: then it makes our own two
-//! stream profiles and leaves them there.
+//! stream profiles and the one for metadata, and leaves them there.
 //!
 //! `cargo test -p bh-driver-onvif --locked --test camera -- --ignored --nocapture
 //! --test-threads=1` with `BH_TEST_CAMERA` (host or `host:port`), `BH_TEST_CAMERA_USER` and
@@ -12,11 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bh_driver::{
-    At, Call, Connected, DeviceEvent, Driver, DriverError, EventSink, Known, Login, Report, Sink,
-    Step, StepState, Take, Target, Transport, WantedProfiles, WantedStream,
+    At, Call, Connected, Device, DeviceEvent, Driver, DriverError, EventSink, Known, Login, Report,
+    Session, Sink, Step, StepState, Take, Target, Transport, WantedProfiles, WantedStream,
 };
 use bh_driver_onvif::OnvifDriver;
 use bh_media::Frame;
+use bh_onvif::{Camera, Element, Service, USER, element};
 use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -40,12 +41,19 @@ impl EventSink for Printed {
 struct Counter {
     frames: AtomicUsize,
     key_frames: AtomicUsize,
+    /// The beginning of the first one, for metadata.
+    first: Mutex<Option<String>>,
     ended: Mutex<Option<String>>,
 }
 
 impl Sink for Counter {
     fn frame(&self, frame: Arc<Frame>) -> Take {
-        self.frames.fetch_add(1, Ordering::Relaxed);
+        if self.frames.fetch_add(1, Ordering::Relaxed) == 0
+            && let Ok(mut first) = self.first.lock()
+        {
+            let text = String::from_utf8_lossy(frame.payload());
+            *first = Some(text.chars().take(300).collect());
+        }
         if frame.is_key_frame() {
             self.key_frames.fetch_add(1, Ordering::Relaxed);
         }
@@ -81,6 +89,23 @@ fn camera() -> Option<(At, Target)> {
         log: "this output".to_owned(),
     };
     Some((at, Target { port, login }))
+}
+
+/// The same camera, asked without the driver.
+async fn asked() -> Option<Camera> {
+    let (at, target) = camera()?;
+    let target = bh_onvif::Target {
+        host: at.address,
+        port: target.port,
+        login: target.login,
+        certificate: None,
+        encrypted: false,
+        before: None,
+    };
+    match Camera::connect(&target).await {
+        Ok(camera) => Some(camera),
+        Err(failure) => panic!("{failure} ({})", failure.detail),
+    }
 }
 
 fn call(at: &At) -> Call<'_> {
@@ -154,6 +179,20 @@ async fn what_it_is_and_every_stream() {
     }
 }
 
+async fn ready(
+    device: &dyn Device,
+    at: &At,
+    key: &str,
+    transports: &[Transport],
+) -> (Box<dyn Session>, Arc<Counter>) {
+    let counter = Arc::new(Counter::default());
+    let sink: Arc<dyn Sink> = counter.clone();
+    match device.prepare(call(at), key, transports, sink).await {
+        Ok(session) => (session, counter),
+        Err(error) => panic!("{key}: {error} ({})", error.detail()),
+    }
+}
+
 /// The port of the variable counts only when it is one for HTTPS: without one, 443 is tried.
 #[tokio::test]
 #[ignore = "needs a real camera"]
@@ -209,14 +248,8 @@ async fn encrypted_video() {
     let stream = ours.or(streams.first()).expect("the camera has no stream");
     let transports = [Transport::Tls, Transport::Https];
     for _ in 0..2 {
-        let counter = Arc::new(Counter::default());
-        let sink: Arc<dyn Sink> = counter.clone();
         let begun = Instant::now();
-        let ready = device.prepare(call(&at), &stream.key, &transports, sink);
-        let mut session = match ready.await {
-            Ok(session) => session,
-            Err(error) => panic!("{}: {error} ({})", stream.name, error.detail()),
-        };
+        let (mut session, counter) = ready(&*device, &at, &stream.key, &transports).await;
         println!("{}: ready after {:?}", stream.name, begun.elapsed());
         let running = session.start(call(&at)).await.unwrap();
         println!("it came over {}", running.transport);
@@ -248,11 +281,38 @@ async fn what_it_reports() {
     }
 }
 
+fn may_write() -> bool {
+    let may = env::var("BH_TEST_CAMERA_WRITE").as_deref() == Ok("1");
+    if !may {
+        println!("skipped: BH_TEST_CAMERA_WRITE is not 1");
+    }
+    may
+}
+
+/// Opening makes our profile for metadata in a camera that has none yet.
+#[tokio::test]
+#[ignore = "changes a real camera"]
+async fn metadata_stream() {
+    if !may_write() {
+        return;
+    }
+    let Some((at, target)) = camera() else { return };
+    let device = connect(&at, &target).await.unwrap().device;
+    let description = device.describe(call(&at)).await.unwrap();
+    println!("{:?} {:?}", description.microphones, description.metadata);
+    let part = description.metadata.first().expect("no metadata");
+    let (mut session, counter) = ready(&*device, &at, &part.key, &[Transport::Tcp]).await;
+    session.start(call(&at)).await.unwrap();
+    sleep(Duration::from_secs(10)).await;
+    println!("{} frames", counter.frames.load(Ordering::Relaxed));
+    println!("the first: {:?}", counter.first.lock().unwrap());
+    assert_eq!(*counter.ended.lock().unwrap(), None);
+}
+
 #[tokio::test]
 #[ignore = "changes a real camera"]
 async fn our_own_profiles() {
-    if env::var("BH_TEST_CAMERA_WRITE").as_deref() != Ok("1") {
-        println!("skipped: BH_TEST_CAMERA_WRITE is not 1");
+    if !may_write() {
         return;
     }
     let Some((at, target)) = camera() else { return };
@@ -270,4 +330,115 @@ async fn our_own_profiles() {
     }
     let description = device.describe(call(&at)).await.unwrap();
     println!("{:#?}", description.sensors);
+}
+
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn what_the_camera_is_and_streams() {
+    let Some(camera) = asked().await else { return };
+    println!("signed in with {}", camera.sign_in());
+    println!("{:?}", camera.information());
+    println!("{:?}", camera.scopes().await);
+    match camera.clock().await {
+        Ok(Some(clock)) => println!("its clock is off by {:?}", clock.difference()),
+        other => println!("its clock: {other:?}"),
+    }
+    let profiles = camera.profiles().await.unwrap();
+    assert!(!profiles.is_empty(), "the camera has no profile");
+    for profile in &profiles {
+        println!("profile {} \"{}\"", profile.token, profile.name);
+        let Some(encoder) = &profile.encoder else {
+            println!("  no video");
+            continue;
+        };
+        let size = encoder.size.map(|size| size.to_string());
+        println!(
+            "  {} {}, {:?} pictures a second, a key frame each {:?} pictures (dynamic: {:?})",
+            encoder.encoding,
+            size.unwrap_or_else(|| "size not known".to_owned()),
+            encoder.rate,
+            encoder.gop,
+            encoder.dynamic_gop,
+        );
+        match camera.stream_address(&profile.token, Transport::Tcp).await {
+            Ok(address) => println!("  {address}"),
+            Err(failure) => println!("  no address: {failure}"),
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn what_the_camera_reports() {
+    let Some(camera) = asked().await else { return };
+    let mut subscription = camera.subscribe(&[]).await.unwrap();
+    println!("the camera does not have: {:?}", subscription.missing());
+    let end = Instant::now() + LISTEN;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        // Ended in the middle of a wait, it only loses what would have come after the time.
+        let Ok(events) = timeout(left, subscription.next()).await else {
+            break;
+        };
+        for event in events.unwrap() {
+            println!("{event:?}");
+        }
+    }
+    subscription.end().await.unwrap();
+}
+
+/// As it came, without namespaces. Answers about media hold no login.
+fn show(one: &Element, depth: usize) {
+    let mut line = format!("{}{}", "  ".repeat(depth), one.name);
+    for (name, value) in &one.attributes {
+        line += &format!(" {name}={value:?}");
+    }
+    if let Some(text) = &one.text {
+        line += &format!(": {text}");
+    }
+    println!("{line}");
+    one.children.iter().for_each(|child| show(child, depth + 1));
+}
+
+/// Asks and prints; what fails is printed too.
+async fn raw(camera: &Camera, service: Service, name: &'static str, inside: String) {
+    println!("--- {name} {inside}");
+    match camera.call(service, name, inside, USER).await {
+        Ok(answer) => show(&answer, 0),
+        Err(failure) => println!("{failure}\n{}", failure.detail),
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real camera"]
+async fn raw_encoder_facts() {
+    let Some(camera) = asked().await else { return };
+    let profiles = camera.profiles().await.unwrap();
+    let (service, instances, inside) = if camera.uses_media1() {
+        let instances = "GetGuaranteedNumberOfVideoEncoderInstances";
+        (Service::Media1, instances, String::new())
+    } else {
+        let instances = "GetVideoEncoderInstances";
+        (Service::Media2, instances, element("q:Type", "All"))
+    };
+    raw(&camera, service, "GetProfiles", inside).await;
+    let sources = profiles.iter().filter_map(|one| one.source.as_ref());
+    let mut sources: Vec<&str> = sources.map(|one| one.configuration.as_str()).collect();
+    sources.sort_unstable();
+    sources.dedup();
+    for source in sources {
+        let inside = element("q:ConfigurationToken", source);
+        raw(&camera, service, instances, inside).await;
+    }
+    let ask = "GetVideoEncoderConfigurations";
+    raw(&camera, service, ask, String::new()).await;
+    let ask = "GetVideoEncoderConfigurationOptions";
+    raw(&camera, service, ask, String::new()).await;
+    let encoders = profiles.iter().filter_map(|one| one.encoder.as_ref());
+    let mut encoders: Vec<&str> = encoders.map(|one| one.token.as_str()).collect();
+    encoders.sort_unstable();
+    encoders.dedup();
+    for encoder in encoders {
+        let inside = element("q:ConfigurationToken", encoder);
+        raw(&camera, service, ask, inside).await;
+    }
 }

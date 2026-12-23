@@ -34,6 +34,7 @@ pub(crate) struct Asked {
 }
 
 /// What a stream comes through.
+#[derive(Clone, Copy)]
 pub(crate) enum Through {
     Open(Transport),
     /// Of the two encrypted ways a camera often has only one. `worked` is tried first.
@@ -121,9 +122,15 @@ impl StreamSession {
                 let mut tracks = described.tracks().iter();
                 let track: Option<&Track> = tracks.find(|track| track.kind == kind);
                 track.cloned().ok_or_else(|| {
+                    let tracks = described.tracks().iter();
+                    let named = |track: &Track| format!("{:?} {}", track.kind, track.encoding);
+                    let mut offered: Vec<String> = tracks.map(named).collect();
+                    if offered.is_empty() {
+                        offered.push("no stream at all".to_owned());
+                    }
                     let fault = Fault::StreamProfileMissing {
                         profile: asked.name.clone(),
-                        offered: Vec::new(),
+                        offered,
                     };
                     DriverError::new(fault, Step::SetUp, call.at)
                 })?

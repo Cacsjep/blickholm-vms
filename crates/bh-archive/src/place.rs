@@ -1,4 +1,5 @@
-//! Where a recording lies: `<storage>/<server>/<sensor>/<stream>/<UTC date>/<UTC time>.mp4`.
+//! Where a recording lies: `<storage>/<server>/<sensor>/<stream>/<UTC date>/<UTC time>.mp4`. For
+//! sound and metadata `.sound` or `.metadata` is added to the folder of the stream.
 
 use std::path::{Path, PathBuf};
 
@@ -7,13 +8,32 @@ use bh_model::id::{SensorId, ServerId, StreamId};
 
 use crate::error::ArchiveError;
 
-/// One stream of one camera at one recording server. Each part is the id as a UUID in its text
-/// form, so it is safe as the name of a folder.
+/// What is recorded beside the video of a camera, in files of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PartKind {
+    Sound,
+    Metadata,
+}
+
+impl PartKind {
+    /// The name in paths and messages.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sound => "sound",
+            Self::Metadata => "metadata",
+        }
+    }
+}
+
+/// One stream of one camera at one recording server. Each id is a UUID in its text form, so it is
+/// safe as the name of a folder.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StreamKey {
     server: String,
     sensor: String,
     stream: String,
+    /// `None`: video.
+    part: Option<PartKind>,
 }
 
 impl StreamKey {
@@ -22,6 +42,7 @@ impl StreamKey {
             server: id(server)?,
             sensor: id(sensor)?,
             stream: id(stream)?,
+            part: None,
         })
     }
 
@@ -31,7 +52,39 @@ impl StreamKey {
             server: server.as_str().to_owned(),
             sensor: sensor.as_str().to_owned(),
             stream: stream.as_str().to_owned(),
+            part: None,
         }
+    }
+
+    /// The same for a stream of sound or metadata.
+    pub fn of_part(
+        server: &ServerId,
+        sensor: &SensorId,
+        stream: &StreamId,
+        part: PartKind,
+    ) -> Self {
+        Self {
+            part: Some(part),
+            ..Self::of(server, sensor, stream)
+        }
+    }
+
+    /// The stream whose folder has this name.
+    pub(crate) fn of_folder(server: &str, sensor: &str, name: &str) -> Result<Self, ArchiveError> {
+        let found = [PartKind::Sound, PartKind::Metadata]
+            .into_iter()
+            .find_map(|part| {
+                let stream = name.strip_suffix(part.as_str())?.strip_suffix('.')?;
+                Some((stream, part))
+            });
+        let (stream, part) = match found {
+            Some((stream, part)) => (stream, Some(part)),
+            None => (name, None),
+        };
+        Ok(Self {
+            part,
+            ..Self::new(server, sensor, stream)?
+        })
     }
 
     pub fn server(&self) -> &str {
@@ -46,10 +99,31 @@ impl StreamKey {
         &self.stream
     }
 
+    /// `None` for video.
+    pub fn part(&self) -> Option<PartKind> {
+        self.part
+    }
+
+    /// Whether both are of one camera at one server.
+    pub(crate) fn is_beside(&self, other: &Self) -> bool {
+        self.server == other.server && self.sensor == other.sensor
+    }
+
+    /// The first there can be of the same camera, in the order of keys.
+    pub(crate) fn first_beside(&self) -> Self {
+        Self {
+            stream: String::new(),
+            part: None,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn folder(&self, root: &Path) -> PathBuf {
-        root.join(&self.server)
-            .join(&self.sensor)
-            .join(&self.stream)
+        let name = match self.part {
+            None => self.stream.clone(),
+            Some(part) => format!("{}.{}", self.stream, part.as_str()),
+        };
+        root.join(&self.server).join(&self.sensor).join(name)
     }
 }
 
@@ -139,6 +213,24 @@ mod tests {
         for bad in ["", "..", "../../../../../../../../etc/passwd/aa", "con"] {
             assert!(StreamKey::new(ID, bad, ID).is_err());
         }
+    }
+
+    #[test]
+    fn a_folder_says_what_is_in_it() {
+        for (end, part) in [
+            ("", None),
+            (".sound", Some(PartKind::Sound)),
+            (".metadata", Some(PartKind::Metadata)),
+        ] {
+            let name = format!("{ID}{end}");
+            let key = StreamKey::of_folder(ID, ID, &name).unwrap();
+            assert_eq!((key.part(), key.stream()), (part, ID));
+            assert!(key.folder(Path::new("r")).ends_with(name));
+        }
+        for bad in ["sound", ".sound", "a.sound"] {
+            assert!(StreamKey::of_folder(ID, ID, bad).is_err());
+        }
+        assert!(StreamKey::of_folder(ID, ID, &format!("{ID}.film")).is_err());
     }
 
     #[test]

@@ -1,4 +1,6 @@
 use super::*;
+use crate::stream::Codec;
+use crate::stream::tests::{beside as other, stream};
 
 fn id(number: u8) -> String {
     format!("00000000-0000-4000-8000-0000000000{number:02}")
@@ -149,4 +151,50 @@ fn a_rule_goes_through_json() {
     let many = vec![format!("\"{}\"", id(1)); MAX_SENSORS + 1].join(",");
     let json = json.replace("\"but_not\":[]", &format!("\"but_not\":[{many}]"));
     assert!(serde_json::from_str::<Rule>(&json).is_err());
+}
+
+#[test]
+fn sound_and_metadata_are_the_first_of_their_kind_when_a_rule_wants_them() {
+    let streams = [
+        stream(1, None),
+        other(5, StreamKind::Metadata, Codec::OnvifMetadata),
+        other(4, StreamKind::Sound, Codec::Aac),
+        other(3, StreamKind::Sound, Codec::G711U),
+        other(2, StreamKind::Metadata, Codec::OnvifMetadata),
+    ];
+    let mut turned = streams.clone();
+    turned.reverse();
+    let record = |sound, metadata| Record {
+        sound,
+        metadata,
+        ..Record::default()
+    };
+    let needed = |rules: &[Rule], streams: &[Stream]| {
+        let found = beside(rules, &camera(1), streams);
+        let name = |one: Option<&Stream>| one.map(|one| one.name.as_str().to_owned());
+        (name(found.sound), name(found.metadata))
+    };
+    let (sound, metadata) = (Some("Stream 3".to_owned()), Some("Stream 2".to_owned()));
+
+    let only_sound = rule(1, While::Motion, record(true, false));
+    let only_metadata = rule(2, While::Always, record(false, true));
+    let neither = rule(3, While::Always, record(false, false));
+    for streams in [&streams, &turned] {
+        let one = std::slice::from_ref(&only_sound);
+        assert_eq!(needed(one, streams), (sound.clone(), None));
+        let both = [only_sound.clone(), only_metadata.clone()];
+        assert_eq!(needed(&both, streams), (sound.clone(), metadata.clone()));
+        assert_eq!(
+            needed(std::slice::from_ref(&neither), streams),
+            (None, None)
+        );
+    }
+    // The camera has neither, and a rule that is off or for others needs nothing.
+    let all = [only_sound.clone(), only_metadata];
+    assert_eq!(needed(&all, &streams[..1]), (None, None));
+    let mut off = only_sound.clone();
+    off.is_on = false;
+    let mut elsewhere = only_sound;
+    elsewhere.but_not = vec![camera(1)];
+    assert_eq!(needed(&[off, elsewhere], &streams), (None, None));
 }

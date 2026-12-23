@@ -6,6 +6,7 @@ use std::time::Duration;
 use bh_archive::{GapReason, Storage, StreamKey};
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
 use bh_model::device::Sensor;
+use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{SensorId, ServerId, StorageId, StreamId};
 use bh_model::stream::Stream;
@@ -25,6 +26,7 @@ const DEVICE: &str = "00000000-0000-4000-8000-000000000003";
 pub(crate) const SENSOR: &str = "00000000-0000-4000-8000-000000000004";
 pub(crate) const LARGE: &str = "00000000-0000-4000-8000-000000000005";
 pub(crate) const SMALL: &str = "00000000-0000-4000-8000-000000000006";
+const METADATA: &str = "00000000-0000-4000-8000-000000000007";
 /// When the recording begins.
 pub(crate) const START: i64 = 1_900_000_000_000_000;
 
@@ -36,7 +38,7 @@ pub(crate) fn sensor() -> Sensor {
     serde_json::from_value(sensor).unwrap()
 }
 
-/// A large and a small one.
+/// A large and a small one, and metadata.
 pub(crate) fn streams() -> Vec<Stream> {
     let stream = |id: &str, key: &str, width: u32, height: u32| {
         json!({
@@ -47,7 +49,11 @@ pub(crate) fn streams() -> Vec<Stream> {
     };
     let all = json!([
         stream(LARGE, "large", 1920, 1080),
-        stream(SMALL, "small", 640, 360)
+        stream(SMALL, "small", 640, 360),
+        {
+            "id": METADATA, "sensor": SENSOR, "key": "metadata:0", "name": "Metadata",
+            "kind": "metadata", "profile": "camera", "always_runs": false,
+        }
     ]);
     serde_json::from_value(all).unwrap()
 }
@@ -142,7 +148,16 @@ impl Cameras for Fake {
             frames: 1,
             bytes: 6,
             lost: 0,
+            dropped: 0,
             ended: 0,
+            given_up: None,
+        };
+        let metadata = RunningStream {
+            stream: StreamId::parse(METADATA).unwrap(),
+            phase: Phase::Waiting,
+            dropped: 3,
+            given_up: Some(ApiError::new("a.b", "No.")),
+            ..stream.clone()
         };
         self.is_on.then(|| Running {
             motion: Motion {
@@ -151,6 +166,7 @@ impl Cameras for Fake {
                 threshold: 50,
             },
             streams: vec![stream],
+            parts: vec![metadata],
         })
     }
 

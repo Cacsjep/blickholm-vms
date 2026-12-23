@@ -2,12 +2,14 @@
 //! recording, the viewers and the source of motion. Nothing here waits, so no reader slows the
 //! driver or another reader.
 
+mod take;
+
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use bh_archive::GapReason;
-use bh_driver::{DriverError, Report, Sink, StartFacts, Step, StepState, Take, Transport};
+use bh_archive::{GapReason, PartKind};
+use bh_driver::{DriverError, Sink, StartFacts, Step, Transport};
 use bh_media::Frame;
 use bh_model::error::ApiError;
 use bh_model::id::StreamId;
@@ -20,6 +22,7 @@ use crate::motion::{CameraMotion, MotionSource, Reading, Sensitivity};
 use crate::recording::{Begin, Recording};
 use crate::state::{Counts, NeededBy, Phase, RecordingState, StreamState};
 use crate::viewer::{Seat, Viewer};
+use take::HubSink;
 
 /// A camera is asked for a key frame not more often than this.
 const KEY_FRAME_EVERY: Duration = Duration::from_secs(2);
@@ -28,10 +31,21 @@ const LONGEST_JOIN: usize = 100;
 
 pub(crate) struct Hub {
     id: StreamId,
+    /// `None`: video.
+    part: Option<PartKind>,
     motion: Arc<CameraMotion>,
     /// Wakes the task that holds the session.
     pub wake: Notify,
     inner: Mutex<Inner>,
+}
+
+/// How a stream does, for the others of its camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Glance {
+    pub is_needed: bool,
+    pub phase: Phase,
+    /// It waits because the device gives no more sessions.
+    pub is_full: bool,
 }
 
 struct Inner {
@@ -66,9 +80,15 @@ struct Inner {
 }
 
 impl Hub {
-    pub fn new(id: StreamId, motion: Arc<CameraMotion>, memory: Arc<AtomicUsize>) -> Self {
+    pub fn new(
+        id: StreamId,
+        part: Option<PartKind>,
+        motion: Arc<CameraMotion>,
+        memory: Arc<AtomicUsize>,
+    ) -> Self {
         Self {
             id,
+            part,
             motion,
             wake: Notify::new(),
             inner: Mutex::new(Inner {
@@ -141,11 +161,14 @@ impl Hub {
             return;
         }
         let Inner {
-            buffer, recording, ..
+            buffer,
+            recording,
+            number,
+            ..
         } = &mut *inner;
         let is_same = recording
             .as_ref()
-            .is_some_and(|known| Arc::ptr_eq(&known.disk, &begin.disk));
+            .is_some_and(|known| Arc::ptr_eq(&known.disk, &begin.place.disk));
         let mut is_moved = false;
         if !is_same && let Some(known) = recording.take() {
             is_moved = known.is_on;
@@ -153,7 +176,7 @@ impl Hub {
         }
         let recording = recording.get_or_insert_with(|| Recording {
             recorder: Arc::new(recorder()),
-            disk: begin.disk,
+            disk: begin.place.disk,
             storage: String::new(),
             days: None,
             is_on: false,
@@ -161,17 +184,25 @@ impl Hub {
             is_paused: true,
             skips: false,
         });
-        recording.storage = begin.storage;
-        recording.days = begin.days;
+        recording.storage = begin.place.name;
+        recording.days = begin.place.days;
         if recording.is_on {
             return;
         }
         recording.is_on = true;
         // Another disk begins with the picture of now, not with the past the old one has.
         let from = if is_moved { i64::MAX } else { begin.from };
-        let Some(first) = buffer.start_at(from) else {
+        let Some(mut first) = buffer.start_at(from) else {
             return;
         };
+        if self.part.is_some() {
+            // The document before can be minutes old, and nothing is needed to decode the next.
+            let is_wanted = |held: &&Held| held.frame.arrival().get() >= from;
+            first = buffer
+                .from(first)
+                .find(is_wanted)
+                .map_or(*number, |held| held.number);
+        }
         if first > recording.next {
             recording.pause(GapReason::NoMotion);
         }
@@ -253,7 +284,27 @@ impl Hub {
 
     pub fn is_needed(&self) -> bool {
         let inner = self.lock();
-        !inner.needs.is_empty() || !inner.seats.is_empty()
+        // Viewers alone do not open a part: its session is for what a rule wants.
+        let has_viewers = !inner.seats.is_empty() && (self.part.is_none() || inner.is_kept);
+        !inner.needs.is_empty() || has_viewers
+    }
+
+    /// Without the seconds in which somebody may come back: a part that no rule wants any more, or
+    /// whose session the video needs.
+    pub fn leaves_at_once(&self) -> bool {
+        self.part.is_some() && !self.is_kept()
+    }
+
+    /// For what is decided about sound and metadata.
+    pub fn glance(&self) -> Glance {
+        let is_needed = self.is_needed();
+        let inner = self.lock();
+        let is_full = |error: &ApiError| error.code == "driver.device.sessions_full";
+        Glance {
+            is_needed,
+            phase: inner.phase,
+            is_full: inner.phase == Phase::Waiting && inner.error.as_ref().is_some_and(is_full),
+        }
     }
 
     pub fn is_kept(&self) -> bool {
@@ -279,6 +330,8 @@ impl Hub {
         if matches!(phase, Phase::Ready | Phase::Running) {
             inner.error = None;
         }
+        drop(inner);
+        self.motion.wake_camera();
     }
 
     pub fn set_start(&self, start: StartFacts) {
@@ -330,6 +383,8 @@ impl Hub {
         inner.error = Some(error);
         inner.again_at = again_in.map(|again_in| Instant::now() + again_in);
         inner.counts.ended = inner.counts.ended.saturating_add(1);
+        drop(inner);
+        self.motion.wake_camera();
     }
 
     pub fn try_now(&self) {
@@ -376,54 +431,6 @@ impl Hub {
             before_is_short: inner.buffer.is_short(),
         }
     }
-
-    fn take(&self, session: u64, frame: &Arc<Frame>) -> Take {
-        let mut inner = self.lock();
-        if inner.session != session || !inner.is_open || inner.is_closed {
-            return Take::Refused;
-        }
-        // The source comes first, so that the frame that makes motion is marked with it.
-        if let Some(source) = &mut inner.source
-            && let Some(reading) = source.frame(frame)
-        {
-            self.motion.read(reading, frame.arrival());
-        }
-        let motion = self.motion.now();
-        inner.count(frame);
-        let held = Held {
-            number: inner.number,
-            frame: frame.clone(),
-            motion: motion.is_on,
-            level: motion.value,
-        };
-        inner.number = inner.number.saturating_add(1);
-        let Inner {
-            buffer,
-            recording,
-            seats,
-            last_key,
-            ..
-        } = &mut *inner;
-        if let Some(recording) = recording
-            && recording.is_on
-        {
-            recording.give(&held);
-        }
-        for seat in seats {
-            seat.give(frame, false);
-        }
-        if frame.is_key_frame() {
-            *last_key = Some(frame.clone());
-        }
-        buffer.push(held);
-        if let Some(recording) = recording
-            && !recording.is_on
-            && buffer.first().is_none_or(|first| first > recording.next)
-        {
-            recording.pause(GapReason::NoMotion);
-        }
-        Take::Taken
-    }
 }
 
 impl Inner {
@@ -438,50 +445,5 @@ impl Inner {
             self.key_wanted = true;
         }
         !is_soon
-    }
-
-    fn count(&mut self, frame: &Frame) {
-        let counts = &mut self.counts;
-        counts.frames = counts.frames.saturating_add(1);
-        let bytes = u64::try_from(frame.payload().len()).unwrap_or(u64::MAX);
-        counts.bytes = counts.bytes.saturating_add(bytes);
-        counts.lost = counts.lost.saturating_add(u64::from(frame.lost_before()));
-        counts.last_frame = Some(frame.arrival());
-        if frame.is_key_frame()
-            && let Some(last) = &self.last_key
-        {
-            let distance = frame
-                .media_time()
-                .micros()
-                .checked_sub(last.media_time().micros());
-            counts.key_distance_micros = distance.or(counts.key_distance_micros);
-        }
-    }
-}
-
-struct HubSink {
-    hub: Arc<Hub>,
-    session: u64,
-}
-
-impl Sink for HubSink {
-    fn frame(&self, frame: Arc<Frame>) -> Take {
-        self.hub.take(self.session, &frame)
-    }
-
-    fn ended(&self, reason: DriverError) {
-        let mut inner = self.hub.lock();
-        if inner.session == self.session {
-            inner.ended = Some(reason);
-            self.hub.wake.notify_one();
-        }
-    }
-}
-
-impl Report for Hub {
-    fn step(&self, step: Step, state: StepState) {
-        if let StepState::Running = state {
-            self.lock().step = Some(step);
-        }
     }
 }

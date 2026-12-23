@@ -6,7 +6,7 @@ use bh_media::PictureSize;
 use bh_onvif::{Encoder, Options};
 
 use crate::choose::area;
-use crate::values::{range, setting};
+use bh_driver::values::{range, setting};
 
 pub(crate) const CODEC: &str = "stream.codec";
 const SIZE: &str = "stream.size";

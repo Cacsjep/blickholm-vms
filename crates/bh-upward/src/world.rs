@@ -13,22 +13,22 @@ use bh_model::text::Secret;
 use super::Handed;
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct World {
+pub struct World {
     /// To ask with the next time.
-    pub(crate) revision: Revision,
-    pub(crate) storages: BTreeMap<String, Storage>,
-    pub(crate) devices: BTreeMap<String, Device>,
-    pub(crate) sensors: BTreeMap<String, Sensor>,
-    pub(crate) streams: BTreeMap<String, Stream>,
-    pub(crate) rules: BTreeMap<String, Rule>,
+    pub revision: Revision,
+    pub storages: BTreeMap<String, Storage>,
+    pub devices: BTreeMap<String, Device>,
+    pub sensors: BTreeMap<String, Sensor>,
+    pub streams: BTreeMap<String, Stream>,
+    pub rules: BTreeMap<String, Rule>,
     /// By the id of the device.
-    pub(crate) passwords: BTreeMap<String, Secret>,
+    pub passwords: BTreeMap<String, Secret>,
     /// With which revision each thing came.
     since: BTreeMap<(&'static str, String), Revision>,
 }
 
 impl World {
-    pub(crate) fn take(&mut self, handed: Handed) {
+    pub fn take(&mut self, handed: Handed) {
         let Handed { change, passwords } = handed;
         if change.full {
             *self = Self::default();
@@ -91,13 +91,13 @@ impl World {
     }
 
     /// The revision a thing came with, which its report names.
-    pub(crate) fn since(&self, kind: Kind, id: &str) -> Revision {
+    pub fn since(&self, kind: Kind, id: &str) -> Revision {
         let known = self.since.get(&(kind.as_str(), id.to_owned()));
         known.copied().unwrap_or(self.revision)
     }
 
     /// All of it again, as if it had just come.
-    pub(crate) fn all(&self) -> Vec<Put> {
+    pub fn all(&self) -> Vec<Put> {
         let storages = self.storages.values().cloned().map(Put::Storage);
         let devices = self
             .devices
@@ -116,7 +116,7 @@ impl World {
             .collect()
     }
 
-    pub(crate) fn streams_of(&self, sensor: &Sensor) -> Vec<Stream> {
+    pub fn streams_of(&self, sensor: &Sensor) -> Vec<Stream> {
         let of_sensor = self.streams.values().filter(|one| one.sensor == sensor.id);
         of_sensor.cloned().collect()
     }

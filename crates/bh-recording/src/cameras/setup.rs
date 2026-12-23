@@ -9,10 +9,10 @@ use bh_model::device::{Device, Sensor};
 use bh_model::error::ApiError;
 use bh_model::id::StorageId;
 use bh_model::rule::Rule;
-use bh_model::stream::{Stream, StreamUse, serving};
+use bh_model::stream::{Stream, StreamKind, StreamUse, serving};
 use bh_pipeline::{CameraSetup, Sensitivity, StreamSetup, Uses};
 
-use super::Connection;
+use super::{Connection, parts};
 use crate::config::World;
 
 /// Until the management server has given the first storage its id: with it there is live video
@@ -58,6 +58,7 @@ pub(super) fn setup(
         },
         streams: streams
             .iter()
+            .filter(|stream| stream.kind == StreamKind::Video)
             .map(|stream| StreamSetup {
                 id: stream.id.clone(),
                 key: stream.key.as_str().to_owned(),
@@ -65,6 +66,7 @@ pub(super) fn setup(
                 codec: stream.offer.codec,
             })
             .collect(),
+        parts: parts::setups(rules, sensor, &streams),
         rules: rules.clone(),
         storage,
         sensitivity: sensitivity(device, sensor),

@@ -13,7 +13,7 @@ use crate::error::{ApiError, ModelError};
 use crate::fingerprint::Fingerprint;
 use crate::id::{DeviceId, SensorId, ServerId, StorageId, StreamId};
 use crate::name::DisplayName;
-use crate::stream::{Stream, StreamUse};
+use crate::stream::{Stream, StreamKind, StreamUse};
 use crate::text::{DeviceText, DriverKey, LoginName, Word};
 
 const MAX_SENSORS: usize = 256;
@@ -131,14 +131,14 @@ pub struct DeviceTree {
 }
 
 impl DeviceTree {
-    /// Whether every part lies below this device and a use names a stream of its own sensor.
+    /// Whether every part lies below this device, a use names a video stream of its own sensor,
+    /// and only video has wishes.
     pub fn check(&self) -> Result<(), ModelError> {
         let has_stream = |sensor: &Sensor, choice: &Choice<StreamId>| match choice {
             Choice::Automatic => true,
-            Choice::This(id) => self
-                .streams
-                .iter()
-                .any(|stream| stream.id == *id && stream.sensor == sensor.id),
+            Choice::This(id) => self.streams.iter().any(|stream| {
+                stream.id == *id && stream.sensor == sensor.id && stream.kind == StreamKind::Video
+            }),
         };
         let sensors_fit = self.sensors.iter().all(|sensor| {
             let uses = &sensor.uses;
@@ -154,7 +154,7 @@ impl DeviceTree {
         let is_small = self.sensors.len() <= MAX_SENSORS && self.streams.len() <= MAX_STREAMS;
         // The size first: the other two compare every part with every other.
         if is_small && sensors_fit && streams_fit {
-            Ok(())
+            self.streams.iter().try_for_each(Stream::check_wish)
         } else {
             Err(ModelError::BadDeviceParts)
         }
@@ -234,8 +234,16 @@ mod tests {
             DeviceId::parse("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap();
         let mut too_many = tree();
         too_many.sensors = vec![sensor(); MAX_SENSORS + 1];
-        for tree in [no_sensor, lost_use, other_device, too_many] {
+        let mut sound_shown = chosen.clone();
+        sound_shown.streams[1].kind = StreamKind::Sound;
+        for tree in [no_sensor, lost_use, other_device, too_many, sound_shown] {
             assert_eq!(tree.check(), Err(ModelError::BadDeviceParts));
         }
+
+        let mut wished = tree();
+        wished.streams[1].wish.gop = Some(10);
+        assert_eq!(wished.check(), Ok(()));
+        wished.streams[1].kind = StreamKind::Sound;
+        assert_eq!(wished.check(), Err(ModelError::WishNotVideo));
     }
 }

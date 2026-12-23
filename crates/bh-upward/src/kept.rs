@@ -34,13 +34,13 @@ struct Stored {
 }
 
 #[derive(Clone)]
-pub(super) struct Kept {
+pub struct Kept {
     file: PathBuf,
     key: PathBuf,
 }
 
 impl Kept {
-    pub(super) fn new(settings_file: &Path, data_folder: &Path) -> Self {
+    pub fn new(settings_file: &Path, data_folder: &Path) -> Self {
         Self {
             file: settings_file.with_file_name(FILE),
             key: data_folder.join(KEY_FILE),
@@ -49,7 +49,7 @@ impl Kept {
 
     /// `None` when there is none, or only that of another management server. A password that
     /// does not open is left out: the camera then says that the sign-in failed.
-    pub(super) fn read(&self, management: &Fingerprint) -> Result<Option<World>, ApiError> {
+    pub fn read(&self, management: &Fingerprint) -> Result<Option<World>, ApiError> {
         let file = match File::open(&self.file) {
             Ok(file) => file,
             Err(why) if why.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -85,7 +85,7 @@ impl Kept {
     }
 
     /// Written beside the old one and then exchanged, so a crash leaves one of both whole.
-    pub(super) fn write(&self, management: &Fingerprint, world: &World) -> Result<(), ApiError> {
+    pub fn write(&self, management: &Fingerprint, world: &World) -> Result<(), ApiError> {
         let mut passwords = BTreeMap::new();
         if !world.passwords.is_empty() {
             let key = SealKey::load_or_create(&self.key).map_err(|why| why.api_error())?;
@@ -107,7 +107,7 @@ impl Kept {
     }
 
     /// This server belongs to nobody any more.
-    pub(super) fn forget(&self) -> Result<(), ApiError> {
+    pub fn forget(&self) -> Result<(), ApiError> {
         match fs::remove_file(&self.file) {
             Err(why) if why.kind() != io::ErrorKind::NotFound => {
                 Err(self.unwritable(&why.to_string()))

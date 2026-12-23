@@ -17,7 +17,7 @@ use bh_model::name::DisplayName;
 use bh_model::number::{Days, Gigabytes};
 use bh_model::server::Server;
 use bh_model::storage::{Keep, Storage};
-use bh_model::stream::{Profile, Stream, StreamOffer, StreamWish};
+use bh_model::stream::{Profile, Stream, StreamKind, StreamOffer, StreamWish};
 use bh_model::text::{DriverKey, StoragePath};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
@@ -88,6 +88,8 @@ struct SeenSensor {
 struct SeenStream {
     key: DriverKey,
     name: DisplayName,
+    #[serde(default)]
+    kind: StreamKind,
     profile: Profile,
     #[serde(default)]
     offer: StreamOffer,
@@ -384,9 +386,14 @@ async fn merge(
             id
         };
         for stream in found.streams {
-            let mut known = tree.streams.iter();
+            let mut known = tree.streams.iter_mut();
             let known = known.find(|one| one.sensor == sensor && one.key == stream.key);
             if let Some(known) = known {
+                if known.kind != stream.kind {
+                    known.kind = stream.kind;
+                    // Wishes are for video only.
+                    known.wish = StreamWish::default();
+                }
                 offers.push((known.id.clone(), stream.offer));
                 continue;
             }
@@ -397,6 +404,7 @@ async fn merge(
                 sensor: sensor.clone(),
                 key: stream.key,
                 name: stream.name,
+                kind: stream.kind,
                 profile: stream.profile,
                 wish: StreamWish::default(),
                 always_runs: false,

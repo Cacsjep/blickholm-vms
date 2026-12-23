@@ -320,6 +320,54 @@ async fn another_certificate_is_remembered_only_when_a_person_says_so() {
 
 #[tokio::test]
 #[ignore = "needs Postgres: cargo xtask test-db"]
+async fn sound_and_metadata_are_streams_without_wishes() {
+    with_database(|settings| async move {
+        let running = page::start(settings, Limits::default()).await;
+        let mut browser = page::set_up(&running).await;
+        let peer = Peer::new(&running);
+        let server = joined(&mut browser, &peer, "rec-01.vms.example").await;
+        let device = camera(&mut browser, &server, FIRST).await;
+        // Known as video from a recording server that did not say the kind yet.
+        let mut seen = found(&device);
+        let old = json!({ "key": "events", "name": "events", "profile": "ours" });
+        seen["sensors"][0]["streams"] = json!([old]);
+        peer.report(json!({ "seen": [seen] })).await;
+        let sound = json!({ "codec": "g711u", "sample_rate": 8000, "channels": 1 });
+        let stream = |key: &str, kind: &str, offer: &Value| {
+            json!({ "key": key, "name": key, "profile": "ours", "kind": kind, "offer": offer })
+        };
+        let metadata = json!({ "codec": "onvif_metadata" });
+        seen["sensors"][0]["streams"] = json!([
+            stream("events", "metadata", &metadata),
+            stream("microphone", "sound", &sound)
+        ]);
+        peer.report(json!({ "seen": [seen] })).await;
+
+        let rows = done(&mut browser, "device.children", &device, json!({})).await;
+        let sensor = rows["things"][0]["id"].clone();
+        let shown = done(&mut browser, "sensor.show", &sensor, json!({})).await;
+        let [first, second] = shown["value"]["streams"].as_array().unwrap().as_slice() else {
+            panic!("two streams");
+        };
+        assert_eq!(first["stream"]["kind"], "metadata");
+        assert_eq!(first["stream"]["offer"]["codec"], "onvif_metadata");
+        assert_eq!(second["stream"]["kind"], "sound");
+        assert_eq!(second["stream"]["offer"]["sample_rate"], 8000);
+        assert_eq!(second["uses"], json!([]));
+
+        let id = second["stream"]["id"].clone();
+        let code = failed(&mut browser, "stream.set", &id, json!({ "rate": 5 })).await;
+        assert_eq!(code, "stream.wish_not_video");
+        let with = json!({ "transport": "tcp", "always_runs": true });
+        let set = done(&mut browser, "stream.set", &id, with).await;
+        assert_eq!(set["thing"]["always_runs"], true);
+        running.end().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: cargo xtask test-db"]
 async fn rules_and_storages_are_changed() {
     with_database(|settings| async move {
         let running = page::start(settings, Limits::default()).await;

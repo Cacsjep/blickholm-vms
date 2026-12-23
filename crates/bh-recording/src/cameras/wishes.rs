@@ -8,13 +8,13 @@ use bh_driver::{
 use bh_media::Codec as Media;
 use bh_model::error::ApiError;
 use bh_model::id::DeviceId;
-use bh_model::stream::{Codec, Profile, Stream, StreamWish};
+use bh_model::stream::{Codec, Profile, Stream, StreamKind, StreamWish};
 
 use super::device::{LIMIT, Reached};
-use super::{Cameras, lock, seen};
+use super::{Cameras, lock, parts, seen};
 use crate::config::{Seen, World};
 
-/// In a notice: the id of the stream whose wish was not taken as it is.
+/// In a notice: the id of the stream it is about.
 const STREAM: &str = "stream_id";
 
 const RATE: &str = "stream.rate";
@@ -30,13 +30,14 @@ impl Report for Quiet {
 /// Brings what the device has not been told yet. `false`: it could not be asked, so this has to
 /// be tried again.
 pub(super) async fn settle(cameras: &Cameras, id: &DeviceId, reached: &mut Reached) -> bool {
-    let (open, mut notices) = {
+    let (open, mut notices, of_parts) = {
         let world = lock(&cameras.0.world);
         let lines = lock(&cameras.0.lines);
         let known = |stream: &str| lines.wishes.get(stream).copied().unwrap_or_default();
         let (open, settled): (Vec<Stream>, Vec<Stream>) =
             ours(&world, id).partition(|one| known(one.id.as_str()) != one.wish);
-        (open, still_true(&reached.notices, &settled))
+        let of_parts = parts::notices(&world, id, &reached.sessions);
+        (open, still_true(&reached.notices, &settled), of_parts)
     };
     let mut is_done = true;
     let at = reached.at.clone();
@@ -69,11 +70,7 @@ pub(super) async fn settle(cameras: &Cameras, id: &DeviceId, reached: &mut Reach
             (said, is_told) = (outcome.notices, outcome.is_told);
         }
         for why in said {
-            let mut why = why.with(STREAM, stream.id.as_str());
-            // Some faults have a name of their own, which their sentence needs.
-            if !why.values.contains_key("name") {
-                why = why.with("name", stream.name.as_str());
-            }
+            let why = of_stream(why, stream);
             bh_log::warn!("{}", why.error);
             notices.push(why);
         }
@@ -85,6 +82,7 @@ pub(super) async fn settle(cameras: &Cameras, id: &DeviceId, reached: &mut Reach
                 .insert(stream.id.as_str().to_owned(), stream.wish);
         }
     }
+    notices.extend(of_parts);
     reached.is_untold |= notices != reached.notices;
     reached.notices = notices;
     if !reached.is_untold {
@@ -107,17 +105,30 @@ pub(super) async fn settle(cameras: &Cameras, id: &DeviceId, reached: &mut Reach
     }
 }
 
+/// The notice with the stream it is about.
+pub(super) fn of_stream(why: ApiError, stream: &Stream) -> ApiError {
+    let why = why.with(STREAM, stream.id.as_str());
+    // Some faults have a name of their own, which their sentence needs.
+    if why.values.contains_key("name") {
+        return why;
+    }
+    why.with("name", stream.name.as_str())
+}
+
+/// Only video has wishes.
 fn ours(world: &World, device: &DeviceId) -> impl Iterator<Item = Stream> {
     let is_below = move |stream: &Stream| {
         let sensor = world.sensors.get(stream.sensor.as_str());
         sensor.is_some_and(|sensor| sensor.device == *device)
     };
     let all = world.streams.values();
-    all.filter(move |one| one.profile == Profile::Ours && is_below(one))
+    all.filter(|one| one.kind == StreamKind::Video && one.profile == Profile::Ours)
+        .filter(move |one| is_below(one))
         .cloned()
 }
 
-/// Without the notices of wishes that are gone or are brought anew now.
+/// Without the notices of wishes that are gone or are brought anew now, and of parts, which are
+/// said anew each time.
 fn still_true(notices: &[ApiError], settled: &[Stream]) -> Vec<ApiError> {
     let is_true = |notice: &&ApiError| {
         notice.values.get(STREAM).is_none_or(|id| {
@@ -253,6 +264,11 @@ fn changes(wish: &StreamWish) -> Vec<(String, SettingValue)> {
         Codec::H265 => Media::H265,
         Codec::Av1 => Media::Av1,
         Codec::Mjpeg => Media::Mjpeg,
+        Codec::Aac => Media::Aac,
+        Codec::Opus => Media::Opus,
+        Codec::G711A => Media::G711A,
+        Codec::G711U => Media::G711U,
+        Codec::OnvifMetadata => Media::OnvifMetadata,
     });
     let size = wish.size.map(|size| (size.width.get(), size.height.get()));
     let whole = |number: u32| SettingValue::Whole(number.into());

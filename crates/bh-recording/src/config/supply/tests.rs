@@ -6,7 +6,7 @@ use bh_node::testing::{Running, soon};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::config::outbox;
+use crate::config::reports;
 use crate::testing::{DEVICE, PASSWORD, Rig, SENSOR, fake};
 
 /// A management server that has one configuration, and takes reports.
@@ -56,24 +56,24 @@ async fn it_is_asked_for_applied_reported_and_kept() {
         "change": {"revision": 7, "full": true, "put": rig.puts(), "gone": []},
         "passwords": [{"device": DEVICE, "password": PASSWORD}],
     });
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let server = management(answer, reports.clone()).await;
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let server = management(answer, received.clone()).await;
     let target = Target {
         address: server.address.clone(),
         fingerprint: server.node.fingerprint(),
     };
     let ours = Belonging::fixed(Some(target.clone()), true);
     let supply = tokio::spawn(Supply::new(&rig.node, &ours, &rig.cameras).run());
-    let pause = outbox::Pause {
+    let pause = reports::Pause {
         gather: Duration::from_millis(10),
         failed: Duration::from_millis(10),
     };
     let outbox = rig.cameras.outbox().clone();
-    let sending = tokio::spawn(outbox::send(rig.node.clone(), ours, outbox, pause));
+    let sending = tokio::spawn(reports::send(rig.node.clone(), ours, outbox, pause));
 
     let is_applied = || {
-        let reports = reports.lock().unwrap();
-        let all = reports
+        let received = received.lock().unwrap();
+        let all = received
             .iter()
             .filter_map(|report| report["applied"].as_array());
         all.flatten()

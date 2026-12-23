@@ -14,7 +14,8 @@ use bh_model::error::ApiError;
 
 use crate::hub::Hub;
 
-/// Bytes waiting for one disk. Over it frames are left out.
+/// Bytes waiting for one disk. Over it frames are left out; those of sound and metadata already
+/// over the half, so they never take the place of video.
 const MOST_WAITING: usize = 512 * 1024 * 1024;
 const TICK: Duration = Duration::from_secs(1);
 /// After an error the archive looks for the file that was left open, not more often than this.
@@ -98,7 +99,11 @@ impl Disk {
     /// `false` when too much waits already.
     pub fn frame(&self, recorder: &Arc<Recorder>, frame: &Arc<Frame>, marks: Marks) -> bool {
         let bytes = frame.payload().len();
-        if self.waiting.load(Ordering::Relaxed).saturating_add(bytes) > MOST_WAITING {
+        let most = match recorder.key.part() {
+            None => MOST_WAITING,
+            Some(_) => MOST_WAITING / 2,
+        };
+        if self.waiting.load(Ordering::Relaxed).saturating_add(bytes) > most {
             return false;
         }
         self.waiting.fetch_add(bytes, Ordering::Relaxed);

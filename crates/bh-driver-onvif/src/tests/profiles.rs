@@ -9,21 +9,21 @@ use super::*;
 const SET: &str = "SetVideoEncoderConfiguration";
 
 /// Token, codec, distance of key frames and how many profiles use it.
-type Row = (&'static str, &'static str, u32, u32);
+pub(super) type Row = (&'static str, &'static str, u32, u32);
 
 const THEIRS: [Row; 3] = [
     ("default_1_h264", "H264", 32, 1),
     ("default_1_jpeg", "JPEG", 32, 1),
     ("default_1_h265", "H265", 32, 1),
 ];
-const OURS: Row = ("0", "H265", 25, 1);
-const FREE: [Row; 3] = [
+pub(super) const OURS: Row = ("0", "H265", 25, 1);
+pub(super) const FREE: [Row; 3] = [
     ("1", "H264", 32, 0),
     ("2", "H264", 32, 0),
     ("default_2_h265", "H265", 32, 0),
 ];
 
-fn configuration(tag: &str, (token, codec, gop, users): Row) -> String {
+pub(super) fn configuration(tag: &str, (token, codec, gop, users): Row) -> String {
     let inside = encoder(1920, 1080, 25)
         .replace("<t:UseCount>1<", &format!("<t:UseCount>{users}<"))
         .replace("H264", codec);
@@ -39,7 +39,7 @@ fn carrying(token: &str, name: &str, encoder: &str) -> String {
 }
 
 /// With `ours` as the encoder of the large profile from before.
-fn camera(port: u16, ours: &str, free: &[Row]) -> Answers {
+pub(super) fn camera(port: u16, ours: &str, free: &[Row]) -> Answers {
     let video = |row| configuration("VideoEncoder", row);
     let theirs = THEIRS.map(|row| carrying(row.0, row.0, &video(row)));
     let profiles = theirs.concat() + &carrying("profile0", "Blickholm 1 large", ours);
@@ -76,7 +76,7 @@ fn camera(port: u16, ours: &str, free: &[Row]) -> Answers {
 }
 
 /// What was asked with this call, in its order.
-fn asked(fake: &Fake, call: &str) -> Vec<String> {
+pub(super) fn asked(fake: &Fake, call: &str) -> Vec<String> {
     let asked = fake.asked.lock().unwrap();
     let call = format!("<q:{call}>");
     asked

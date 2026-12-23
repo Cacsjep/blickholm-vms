@@ -236,6 +236,7 @@ mod tests {
     fn head_of(inside: &str) -> Head {
         let profile = Carried {
             profile: "p1".to_owned(),
+            name: "Main".to_owned(),
             parts: vec![part(&format!("<PTZ>{inside}</PTZ>"))],
         };
         head(&profile).unwrap()

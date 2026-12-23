@@ -1,6 +1,7 @@
 use super::*;
+use crate::place::PartKind;
 use crate::reader::Found;
-use crate::testing::{Folder, files, key, record, shown, utc};
+use crate::testing::{Folder, files, key, part_key, record, shown, sound, sound_config, utc};
 use bh_mp4::GapReason;
 
 /// Frames a day.
@@ -108,4 +109,64 @@ fn what_is_held_or_locked_stays() {
     let kept = storage.keep_with(&nothing, &[], now, EMPTY_DISK).unwrap();
     assert_eq!((kept.deleted, kept.stuck), (2, false));
     assert_eq!((storage.bytes(), storage.streams().len()), (0, 0));
+}
+
+/// Two seconds of sound of the first camera.
+fn record_sound(storage: &Arc<Storage>, day: u32) {
+    let mut writer = storage.writer(part_key(1, PartKind::Sound));
+    let config = sound_config();
+    let first = day * A_DAY * 2;
+    for number in first..first + 100 {
+        writer.write(&sound(&config, number)).unwrap();
+    }
+    writer.finish(GapReason::NoMotion).unwrap();
+}
+
+fn has_sound(storage: &Storage, day: u32) -> bool {
+    let at = shown(day * A_DAY);
+    let key = part_key(1, PartKind::Sound);
+    let spans = storage.timeline(&key, at, utc(at.get() + 1_000));
+    spans
+        .iter()
+        .any(|span| span.kind == crate::timeline::SpanKind::Recorded)
+}
+
+#[test]
+fn sound_goes_with_the_video_of_its_time() {
+    let folder = Folder::new();
+    // Video of the first camera on the days 0 and 2, of the second on 1 and 3.
+    let storage = four_days(&folder);
+    for day in 0..3 {
+        record_sound(&storage, day);
+    }
+    assert_eq!((storage.streams().len(), storage.parts().len()), (2, 1));
+    let now = shown(3 * A_DAY + 100);
+
+    // Room for one file is missing: the oldest video goes, and its sound with it.
+    let keep = Keep {
+        limit: Some(storage.bytes() - 1),
+        ..ALL
+    };
+    let kept = storage.keep_with(&keep, &[], now, EMPTY_DISK).unwrap();
+    assert_eq!((kept.deleted, kept.early, kept.stuck), (2, 2, false));
+    assert_eq!(days_left(&storage), [1, 2, 3]);
+    let left = [0, 1, 2].map(|day| has_sound(&storage, day));
+    assert_eq!(left, [false, true, true]);
+
+    // Its own days count only where the camera has no video of that time.
+    let locked = Locked {
+        stream: key(1),
+        from: shown(2 * A_DAY),
+        to: shown(2 * A_DAY + 1),
+    };
+    let keep = Keep { days: 0, ..ALL };
+    let now = shown(9 * A_DAY);
+    storage
+        .keep_with(&keep, &[locked], now, EMPTY_DISK)
+        .unwrap();
+    assert_eq!(days_left(&storage), [2]);
+    let left = [1, 2].map(|day| has_sound(&storage, day));
+    assert_eq!(left, [false, true]);
+    storage.keep_with(&keep, &[], now, EMPTY_DISK).unwrap();
+    assert_eq!((files(folder.path()).len(), storage.bytes()), (0, 0));
 }

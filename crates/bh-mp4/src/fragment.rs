@@ -82,7 +82,8 @@ impl FragmentWriter {
         }
     }
 
-    /// `end` is when the last picture shown ends. Only the first frame may be a start point.
+    /// `end` is when the last picture shown ends. Of video only the first frame may be a start
+    /// point; of sound and metadata every one is.
     pub fn write(&mut self, samples: &[Sample<'_>], end: UtcMicros) -> Result<Fragment, Mp4Error> {
         let (Some(first), Some(start)) = (
             samples.first(),

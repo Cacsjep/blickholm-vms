@@ -1,5 +1,6 @@
 //! The set-up of a decoder in the form MP4 and browsers take: `avcC` for H.264 and `hvcC` for
-//! H.265 (ISO/IEC 14496-15), made from the parameter sets and turned back into them.
+//! H.265 (ISO/IEC 14496-15), made from the parameter sets and turned back into them; for AAC its
+//! AudioSpecificConfig.
 
 use bh_media::{Codec, MAX_PARAMETER_SETS, StreamConfig};
 
@@ -9,13 +10,23 @@ use crate::error::Mp4Error;
 
 const AVC_SPS: u8 = 7;
 const AVC_PPS: u8 = 8;
+/// An AudioSpecificConfig has 2 to 20 bytes. Up to here every length in `esds` is one byte.
+pub(crate) const MAX_AAC_CONFIG: usize = 100;
 const HEVC_KINDS: [u8; 3] = [32, 33, 34];
 
-/// The content of `avcC` or `hvcC`, which is also what a browser's decoder is set up with.
+/// What a browser's decoder is set up with: the content of `avcC` or `hvcC`, or the
+/// AudioSpecificConfig. Empty for G.711, Opus and metadata, which need nothing.
 pub fn decoder_config(config: &StreamConfig) -> Result<Vec<u8>, Mp4Error> {
     match config.codec() {
         Codec::H264 => avc(config.parameter_sets()),
         Codec::H265 => hevc(config.parameter_sets()),
+        Codec::Aac => match config.parameter_sets() {
+            [set] if set.len() <= MAX_AAC_CONFIG => Ok(set.clone()),
+            _ => Err(Mp4Error::BadParameterSets(
+                "the AudioSpecificConfig is missing or too long",
+            )),
+        },
+        Codec::G711A | Codec::G711U | Codec::Opus | Codec::OnvifMetadata => Ok(Vec::new()),
         codec => Err(Mp4Error::UnsupportedCodec(codec)),
     }
 }

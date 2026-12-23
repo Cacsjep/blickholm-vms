@@ -69,6 +69,38 @@ pub fn frame(number: u32, bytes: u32) -> Arc<Frame> {
     Arc::new(frame.unwrap())
 }
 
+/// What a stream sends: the driver's keys of sound and metadata begin with their kind.
+fn config_of(stream: &str) -> Arc<StreamConfig> {
+    let (codec, format) = if stream.starts_with("microphone:") {
+        let format = Format::Sound {
+            rate: 8_000,
+            channels: 1,
+        };
+        (Codec::G711U, format)
+    } else if stream.starts_with("metadata:") {
+        (Codec::OnvifMetadata, Format::Data)
+    } else {
+        return config();
+    };
+    Arc::new(StreamConfig::new(codec, format, vec![]).unwrap())
+}
+
+/// The sound of a frame's time, or a document with every key frame.
+pub fn beside(stream: &str, number: u32) -> Option<Arc<Frame>> {
+    let config = config_of(stream);
+    let is_sound = config.codec() == Codec::G711U;
+    if !is_sound && !number.is_multiple_of(25) {
+        return None;
+    }
+    let media_time = MediaTime {
+        ticks: 8_000 + u64::from(number) * 320,
+        rate: 8_000.try_into().unwrap(),
+    };
+    let (start, payload) = (StartPoint::Clean, vec![b' '; 320]);
+    let frame = Frame::new(config, start, media_time, shown(number), 0, payload);
+    Some(Arc::new(frame.unwrap()))
+}
+
 #[derive(Default)]
 struct Line {
     /// Of its session among all that were prepared.
@@ -82,7 +114,11 @@ pub struct FakeCamera {
     lines: Arc<Mutex<BTreeMap<String, Line>>>,
     /// Streams that cannot be made ready, and why.
     pub broken: Mutex<BTreeMap<String, Fault>>,
+    /// The most sessions it gives at a time.
+    pub limit: Mutex<Option<usize>>,
     pub prepared: AtomicU32,
+    /// The streams that were made ready, in that order.
+    pub order: Mutex<Vec<String>>,
     pub starts: Arc<AtomicU32>,
     pub keys_asked: Arc<AtomicU32>,
     next: AtomicU32,
@@ -107,16 +143,31 @@ impl FakeCamera {
             } else {
                 bytes
             };
-            let running: Vec<Arc<dyn Sink>> = {
+            let running: Vec<(String, Arc<dyn Sink>)> = {
                 let lines = self.lines.lock().unwrap();
-                let running = lines.values().filter(|line| line.is_running);
-                running.filter_map(|line| line.sink.clone()).collect()
+                let running = lines.iter().filter(|(_, line)| line.is_running);
+                running
+                    .filter_map(|(stream, line)| Some((stream.clone(), line.sink.clone()?)))
+                    .collect()
             };
-            for sink in running {
-                let _ = sink.frame(frame(number, bytes));
+            for (stream, sink) in running {
+                let sent = if stream.contains(':') {
+                    beside(&stream, number)
+                } else {
+                    Some(frame(number, bytes))
+                };
+                if let Some(sent) = sent {
+                    let _ = sink.frame(sent);
+                }
             }
             tokio::time::sleep(Duration::from_micros(40_000)).await;
         }
+    }
+
+    /// Sends this frame in a stream that runs.
+    pub fn send(&self, stream: &str, frame: Arc<Frame>) {
+        let sink = self.lines.lock().unwrap()[stream].sink.clone().unwrap();
+        let _ = sink.frame(frame);
     }
 
     /// Time in which the camera sends nothing.
@@ -169,6 +220,15 @@ impl Device for FakeCamera {
             if let Some(fault) = self.broken.lock().unwrap().get(stream) {
                 return Err(DriverError::new(fault.clone(), Step::SetUp, &at()));
             }
+            let sessions = self.lines.lock().unwrap().len();
+            if let Some(limit) = *self.limit.lock().unwrap()
+                && sessions >= limit
+            {
+                let limit = u32::try_from(limit).ok();
+                let fault = Fault::DeviceSessionsFull { limit };
+                return Err(DriverError::new(fault, Step::SetUp, &at()));
+            }
+            self.order.lock().unwrap().push(stream.to_owned());
             let line = Line {
                 number,
                 sink: Some(sink),
@@ -221,7 +281,7 @@ impl Session for FakeSession {
             Ok(Running {
                 transport: Transport::Tcp,
                 changed: None,
-                config: config(),
+                config: config_of(&self.stream),
             })
         })
     }

@@ -1,11 +1,12 @@
 //! The streams of a sensor: what is wanted of each, what the device sends, and which one serves
-//! which use.
+//! which use. Sound and metadata are streams like video.
 
 use std::cmp::Reverse;
 
 use serde::{Deserialize, Serialize};
 
 use crate::choice::Choice;
+use crate::error::ModelError;
 use crate::id::{SensorId, StreamId};
 use crate::name::DisplayName;
 use crate::number::Pixels;
@@ -22,6 +23,8 @@ pub struct Stream {
     /// The driver's key for it.
     pub key: DriverKey,
     pub name: DisplayName,
+    #[serde(default)]
+    pub kind: StreamKind,
     pub profile: Profile,
     #[serde(default)]
     pub wish: StreamWish,
@@ -29,6 +32,15 @@ pub struct Stream {
     pub always_runs: bool,
     #[serde(default)]
     pub offer: StreamOffer,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StreamKind {
+    #[default]
+    Video,
+    Sound,
+    Metadata,
 }
 
 /// Whose stream profile in the device it is.
@@ -41,7 +53,8 @@ pub enum Profile {
     Camera,
 }
 
-/// What a person wants. `None`: the driver chooses.
+/// What a person wants of a video stream; the other kinds have no wishes. `None`: the driver
+/// chooses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StreamWish {
@@ -62,9 +75,15 @@ pub struct StreamOffer {
     pub size: Option<PictureSize>,
     pub rate: Option<f32>,
     pub gop: Option<u32>,
+    /// Of sound, in hertz. It and the channels are left out where they are unknown, so what is
+    /// stored of a video stream stays as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channels: Option<u8>,
 }
 
-/// The codecs of pictures, by the names `bh-media` gives them.
+/// By the names `bh-media` gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Codec {
@@ -72,6 +91,22 @@ pub enum Codec {
     H265,
     Av1,
     Mjpeg,
+    Aac,
+    Opus,
+    G711A,
+    G711U,
+    #[serde(rename = "onvif_metadata")]
+    OnvifMetadata,
+}
+
+impl Codec {
+    pub fn kind(self) -> StreamKind {
+        match self {
+            Self::H264 | Self::H265 | Self::Av1 | Self::Mjpeg => StreamKind::Video,
+            Self::Aac | Self::Opus | Self::G711A | Self::G711U => StreamKind::Sound,
+            Self::OnvifMetadata => StreamKind::Metadata,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,15 +134,16 @@ pub enum StreamUse {
     Analysis,
 }
 
-/// The stream of a sensor that serves a use. `streams` are those of this sensor only. `None`
-/// when the chosen one is not among them, or when none can be chosen automatically.
+/// The video stream of a sensor that serves a use. `streams` are those of this sensor only, of
+/// every kind. `None` when the chosen one is not among the video streams, or when none can be
+/// chosen automatically.
 pub fn serving<'a>(
     wanted: StreamUse,
     choice: &Choice<StreamId>,
     streams: &'a [Stream],
 ) -> Option<&'a Stream> {
     if let Choice::This(id) = choice {
-        return streams.iter().find(|stream| stream.id == *id);
+        return of_kind(streams, StreamKind::Video).find(|stream| stream.id == *id);
     }
     match wanted {
         StreamUse::Recording | StreamUse::Live => large(streams),
@@ -123,6 +159,20 @@ enum Role {
 }
 
 impl Stream {
+    /// Whether its wishes are ones a stream of its kind can have. How it is transported and
+    /// whether it always runs is free for every kind.
+    pub fn check_wish(&self) -> Result<(), ModelError> {
+        let is_video = self.kind == StreamKind::Video;
+        let wants_video = |codec: Codec| codec.kind() == StreamKind::Video;
+        if self.wish == StreamWish::default()
+            || (is_video && self.wish.codec.is_none_or(wants_video))
+        {
+            Ok(())
+        } else {
+            Err(ModelError::WishNotVideo)
+        }
+    }
+
     /// The driver names our profiles `Blickholm <number> large` and `small`, and finds them again
     /// by that name. The size says nothing: a person may make our large one small.
     fn role(&self) -> Option<Role> {
@@ -172,11 +222,21 @@ fn ours(streams: &[Stream], role: Role) -> impl Iterator<Item = &Stream> {
     usable(streams).filter(move |stream| stream.role() == Some(role))
 }
 
-/// What may be chosen automatically: not JPEG, which we do not handle. A codec the device does
-/// not name gets its chance.
+fn of_kind(streams: &[Stream], kind: StreamKind) -> impl Iterator<Item = &Stream> {
+    streams.iter().filter(move |stream| stream.kind == kind)
+}
+
+/// The one of its kind that is recorded beside the video: the first by the driver's key, which
+/// stays the same whatever order the streams come in.
+pub(crate) fn first_of(streams: &[Stream], kind: StreamKind) -> Option<&Stream> {
+    of_kind(streams, kind).min_by(|a, b| a.key.as_str().cmp(b.key.as_str()))
+}
+
+/// What may be chosen automatically: video, but not JPEG, which we do not handle. A codec the
+/// device does not name gets its chance.
 fn usable(streams: &[Stream]) -> impl Iterator<Item = &Stream> {
     let is_handled = |stream: &&Stream| stream.offer.codec != Some(Codec::Mjpeg);
-    streams.iter().filter(is_handled)
+    of_kind(streams, StreamKind::Video).filter(is_handled)
 }
 
 /// The lower one is taken among streams of the same size, and the first of several equal ones:
@@ -185,7 +245,7 @@ fn preference(stream: &Stream) -> u8 {
     match stream.offer.codec {
         Some(Codec::H264) => 0,
         Some(Codec::H265) => 1,
-        Some(Codec::Av1 | Codec::Mjpeg) | None => 2,
+        _ => 2,
     }
 }
 

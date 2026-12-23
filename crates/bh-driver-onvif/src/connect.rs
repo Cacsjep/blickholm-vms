@@ -10,6 +10,7 @@ use bh_onvif::{Camera, Failure, Profile};
 
 use crate::device::OnvifDevice;
 use crate::errors::{error, is_sign_in, step_of, within};
+use crate::metadata;
 
 /// Key frames further apart than this are worth a warning.
 const FAR_SECONDS: f32 = 4.0;
@@ -137,7 +138,9 @@ fn warnings(camera: &Camera, login: Option<&Login>, profiles: &[Profile]) -> Vec
             user: login.user.clone(),
         });
     }
-    warnings.extend(profiles.iter().filter_map(|profile| {
+    let all = profiles.iter();
+    let watched = all.filter(|one| !metadata::is_ours(&one.name));
+    warnings.extend(watched.filter_map(|profile| {
         let distance = profile.encoder.as_ref()?.key_frame_distance()?;
         (distance.as_secs_f32() > FAR_SECONDS).then(|| Warning::KeyFramesFar {
             stream: profile.name.clone(),

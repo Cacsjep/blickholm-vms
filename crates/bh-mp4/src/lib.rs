@@ -5,7 +5,7 @@
 //!
 //! A segment is `ftyp`, `moov` and a box of ours with the time of its start; then for each
 //! fragment a box of ours with its [`Entry`], `moof` and `mdat`; at the end the index, which
-//! holds all entries once more. Our boxes are of the kind `uuid`, which players skip. Times in the
+//! holds all entries once more. It has one stream: video, sound or metadata. Our boxes are of the kind `uuid`, which players skip. Times in the
 //! file are microseconds since the start of the segment. Because the entry stands before its
 //! fragment, a file without an index is read from front to back, and so repaired.
 
@@ -19,6 +19,7 @@ mod header;
 mod index;
 #[cfg(test)]
 mod testing;
+mod track;
 
 pub use decoder::decoder_config;
 pub use entry::{ENTRY_BOX_BYTES, ENTRY_BYTES, Entry, GapReason, Marks};

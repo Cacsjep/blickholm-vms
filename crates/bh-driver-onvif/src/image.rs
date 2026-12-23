@@ -3,7 +3,7 @@
 use bh_driver::{Allowed, Function, Setting, SettingValue};
 use bh_onvif::{Camera, Element, Failure, OPERATOR, Service, USER, element};
 
-use crate::values::{range, setting};
+use bh_driver::values::{range, setting};
 
 const SERVICE: Service = Service::Other {
     namespace: "http://www.onvif.org/ver20/imaging/wsdl",

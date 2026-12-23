@@ -329,4 +329,23 @@ async fn sound_and_metadata_are_streams_with_their_own_keys() {
         let running = run(driver(&["/a"]), &camera, key, &USUAL).await.unwrap();
         assert_eq!(running.config.codec().kind(), kind, "{key}");
     }
+
+    let (at, steps) = (at(), Steps::default());
+    let call = Call {
+        at: &at,
+        limit: LONG,
+        report: &steps,
+    };
+    let (driver, known) = (driver(&["/a"]), Known::default());
+    let connected = driver.connect(call, &target(&camera), &known).await;
+    let description = connected.unwrap().device.describe(call).await.unwrap();
+    let sound = &description.microphones[0];
+    assert_eq!(
+        (sound.key.as_str(), sound.codec),
+        ("/a#2", Some(Codec::G711U))
+    );
+    assert_eq!((sound.sample_rate, sound.channels), (Some(8_000), Some(1)));
+    let metadata = &description.metadata[0];
+    assert_eq!(metadata.codec, Some(Codec::OnvifMetadata));
+    assert_eq!((metadata.sample_rate, metadata.channels), (None, None));
 }

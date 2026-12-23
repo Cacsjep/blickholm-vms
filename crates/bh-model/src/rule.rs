@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::id::{RuleId, SensorId};
 use crate::name::DisplayName;
 use crate::number::{Days, SecondsAfter, SecondsBefore};
+use crate::stream::{Stream, StreamKind, first_of};
 
 const MAX_SENSORS: usize = 10_000;
 
@@ -171,6 +172,29 @@ pub fn wanted(rules: &[Rule], sensor: &SensorId, motion: bool) -> Vec<Wanted> {
             Some(together(stream, &of_stream, motion))
         })
         .collect()
+}
+
+/// The streams that are recorded together with the video of a camera.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Beside<'a> {
+    pub sound: Option<&'a Stream>,
+    pub metadata: Option<&'a Stream>,
+}
+
+/// What the rules for this camera need beside its video, whether it moves now or not: the
+/// seconds before need it at hand, too. `streams` are those of this camera. Whether it is
+/// written now is said by [`Writing::sound`] and [`Writing::metadata`].
+pub fn beside<'a>(rules: &[Rule], sensor: &SensorId, streams: &'a [Stream]) -> Beside<'a> {
+    let needs = |flag: fn(&Record) -> bool| {
+        rules
+            .iter()
+            .any(|rule| rule.reaches(sensor) && flag(&rule.record))
+    };
+    let first = |is_needed: bool, kind| is_needed.then(|| first_of(streams, kind)).flatten();
+    Beside {
+        sound: first(needs(|record| record.sound), StreamKind::Sound),
+        metadata: first(needs(|record| record.metadata), StreamKind::Metadata),
+    }
 }
 
 fn together(stream: RecordedStream, rules: &[&Rule], motion: bool) -> Wanted {

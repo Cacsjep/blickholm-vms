@@ -1,4 +1,5 @@
-//! What the tests of several features share: a small configuration, and a device that plays.
+//! What the tests of several features share: the small configuration of `bh-upward`, and a device
+//! that plays.
 
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -7,33 +8,32 @@ use std::time::Duration;
 
 use bh_driver::{
     About, Allowed, Answer, Call, Changed, Connected, Description, Device, Driver, DriverError,
-    Fault, Found, Health, KeyFrameWay, Known, Probe, ProfileMade, ProfilesMade, Running, Search,
-    Sensor, Session, Setting, SettingValue, Settings, SignIn, Sink, StartFacts, StartWay, Step,
-    StreamFacts, Target, Transport, WantedProfiles, Way,
+    Fault, Found, Health, KeyFrameWay, Known, Part, Probe, ProfileMade, ProfilesMade, Running,
+    Search, Sensor, Session, Setting, SettingValue, Settings, SignIn, Sink, StartFacts, StartWay,
+    Step, StreamFacts, Target, Transport, WantedProfiles, Way,
 };
 use bh_media::{Codec, Format, Frame, MediaTime, PictureSize, StartPoint, StreamConfig, UtcMicros};
-use bh_model::change::{ConfigChange, Put, Revision};
+use bh_model::change::Put;
 use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
-use bh_model::id::DeviceId;
+use bh_model::id::StreamId;
+use bh_model::name::DisplayName;
 use bh_model::service::ServiceKind;
-use bh_model::text::Secret;
+use bh_model::stream::{StreamKind, StreamOffer};
+use bh_model::text::DriverKey;
 use bh_node::Node;
 use bh_node::testing::{Folder, node};
 use bh_session::{Task, now};
-use serde_json::json;
 
 use crate::cameras::Cameras;
-use crate::config::{DevicePassword, Handed};
+use crate::config::World;
 
-pub(crate) const SERVER: &str = "00000000-0000-4000-8000-000000000001";
-pub(crate) const STORAGE: &str = "00000000-0000-4000-8000-000000000002";
-pub(crate) const DEVICE: &str = "00000000-0000-4000-8000-000000000003";
-pub(crate) const SENSOR: &str = "00000000-0000-4000-8000-000000000004";
-pub(crate) const LARGE: &str = "00000000-0000-4000-8000-000000000005";
-pub(crate) const SMALL: &str = "00000000-0000-4000-8000-000000000006";
-const RULE: &str = "00000000-0000-4000-8000-000000000007";
-pub(crate) const PASSWORD: &str = "only for the tests";
+pub(crate) use bh_upward::testing::{
+    DEVICE, LARGE, PASSWORD, SENSOR, SMALL, STORAGE, handed, puts, puts_at,
+};
+
+pub(crate) const SOUND: &str = "00000000-0000-4000-8000-000000000008";
+pub(crate) const METADATA: &str = "00000000-0000-4000-8000-000000000009";
 /// The device at this address refuses the login.
 pub(crate) const LOCKED_OUT: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 66);
 /// The one at this address takes no stream profiles of ours.
@@ -41,56 +41,25 @@ pub(crate) const FULL: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 67);
 /// The one at this address is signed in to, but gives no stream.
 pub(crate) const DARK: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 68);
 
-/// A camera with a large and a small stream, a storage and the rule that comes with the system.
-pub(crate) fn puts() -> Vec<Put> {
-    puts_at("recordings")
-}
+/// The one at this address has a microphone, which it does not let us hear, and metadata.
+pub(crate) const PARTED: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 69);
 
-pub(crate) fn puts_at(path: &str) -> Vec<Put> {
-    let stream = |id: &str, key: &str, width: u32, height: u32| {
-        json!({"kind": "stream", "value": {
-            "id": id, "sensor": SENSOR, "key": key, "name": key, "profile": "camera",
-            "wish": {}, "always_runs": false,
-            "offer": {"codec": "h264", "size": {"width": width, "height": height}},
-        }})
-    };
-    let all = json!([
-        {"kind": "storage", "value": {
-            "id": STORAGE, "server": SERVER, "name": "Recordings", "path": path,
-            "keep": {"days": 30, "limit_gb": null}, "reserve_gb": 1, "is_default": true,
-        }},
-        {"kind": "device", "value": {
-            "id": DEVICE, "server": SERVER, "name": "Gate", "driver": "rtsp",
-            "address": "192.0.2.20", "port": null, "login": "viewer", "is_on": true,
-        }},
-        {"kind": "sensor", "value": {
-            "id": SENSOR, "device": DEVICE, "number": 1, "key": "cam", "name": "Gate",
-            "is_on": true, "storage": null,
-        }},
-        stream(LARGE, "large", 1920, 1080),
-        stream(SMALL, "small", 640, 360),
-    ]);
-    let mut all: Vec<Put> = serde_json::from_value(all).unwrap();
-    let rule = bh_model::rule::Rule::shipped(bh_model::id::RuleId::parse(RULE).unwrap());
-    all.push(Put::Rule(rule));
-    all
-}
-
-pub(crate) fn handed(revision: u64, full: bool, put: Vec<Put>) -> Handed {
-    let is_device = |put: &Put| matches!(put, Put::Device(one) if one.id.as_str() == DEVICE);
-    let password = DevicePassword {
-        device: DeviceId::parse(DEVICE).unwrap(),
-        password: Secret::new(PASSWORD.to_owned()),
-    };
-    let passwords = put.iter().any(is_device).then_some(password);
-    Handed {
-        change: ConfigChange {
-            revision: Revision(revision),
-            full,
-            put,
-            gone: Vec::new(),
-        },
-        passwords: passwords.into_iter().collect(),
+/// Adds sound and metadata to the camera of [`puts`]; its rule records the metadata, and the
+/// sound if it `is_heard`.
+pub(crate) fn with_parts(world: &mut World, is_heard: bool) {
+    for (id, key, kind) in [
+        (SOUND, "microphone:0", StreamKind::Sound),
+        (METADATA, "metadata:0", StreamKind::Metadata),
+    ] {
+        let mut part = world.streams[LARGE].clone();
+        part.id = StreamId::parse(id).unwrap();
+        part.key = DriverKey::parse(key).unwrap();
+        part.name = DisplayName::parse(key).unwrap();
+        (part.kind, part.offer) = (kind, StreamOffer::default());
+        world.streams.insert(id.to_owned(), part);
+    }
+    for rule in world.rules.values_mut() {
+        (rule.record.sound, rule.record.metadata) = (is_heard, true);
     }
 }
 
@@ -164,6 +133,7 @@ pub(crate) struct Fake {
     pub(crate) told: Told,
     is_full: bool,
     is_dark: bool,
+    is_parted: bool,
 }
 
 impl Driver for Fake {
@@ -218,6 +188,7 @@ impl Driver for Fake {
                 device: Arc::new(Self {
                     is_full: call.at.address == FULL.to_string(),
                     is_dark: call.at.address == DARK.to_string(),
+                    is_parted: call.at.address == PARTED.to_string(),
                     ..self.clone()
                 }),
                 way: Way {
@@ -257,8 +228,17 @@ impl Device for Fake {
             streams,
             ptz: false,
         };
+        let part = |key: &str| Part {
+            key: key.to_owned(),
+            name: key.to_owned(),
+            ..Part::default()
+        };
+        let parts = |key| self.is_parted.then(|| part(key)).into_iter().collect();
+        let (microphones, metadata) = (parts("microphone:0"), parts("metadata:0"));
         Box::pin(async move {
             Ok(Description {
+                microphones,
+                metadata,
                 maker: Some("Maker".to_owned()),
                 model: Some("Fake 1".to_owned()),
                 sensors: vec![sensor],
@@ -289,6 +269,11 @@ impl Device for Fake {
                 value: stream.to_owned(),
                 reason: None,
             };
+            let why = DriverError::new(fault, Step::SetUp, call.at);
+            return Box::pin(async move { Err(why) });
+        }
+        if stream.starts_with("microphone:") {
+            let fault = Fault::DeviceSessionsFull { limit: Some(2) };
             let why = DriverError::new(fault, Step::SetUp, call.at);
             return Box::pin(async move { Err(why) });
         }

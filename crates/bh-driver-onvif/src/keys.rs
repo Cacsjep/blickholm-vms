@@ -9,6 +9,7 @@ pub(crate) const MICROPHONE: &str = "microphone:";
 pub(crate) const SPEAKER: &str = "speaker:";
 pub(crate) const INPUT: &str = "input:";
 pub(crate) const OUTPUT: &str = "output:";
+/// With the token of the sensor: each has one, whichever profile carries it.
 pub(crate) const METADATA: &str = "metadata:";
 /// The part of an event that names none we know.
 pub(crate) const DEVICE: &str = "device";
@@ -31,5 +32,6 @@ pub(crate) fn part(kind: &str, token: &str, name: Option<&str>) -> Option<Part> 
     (!token.is_empty() && is_usable(&key)).then(|| Part {
         key,
         name: name.unwrap_or(token).to_owned(),
+        ..Part::default()
     })
 }

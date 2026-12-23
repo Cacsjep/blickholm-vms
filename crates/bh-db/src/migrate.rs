@@ -27,6 +27,10 @@ const FILES: &[(&str, &str)] = &[
         "0004_devices_and_rules.sql",
         include_str!("../migrations/0004_devices_and_rules.sql"),
     ),
+    (
+        "0005_stream_kinds.sql",
+        include_str!("../migrations/0005_stream_kinds.sql"),
+    ),
 ];
 
 /// Rebuilding a large table takes longer than a query may. The wait for another service that

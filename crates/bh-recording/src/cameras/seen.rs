@@ -2,13 +2,13 @@
 
 use std::num::NonZeroU16;
 
-use bh_driver::{Connected, Description, Known, Sensor, SignIn, StreamFacts, Warning, Way};
+use bh_driver::{Connected, Description, Known, Part, Sensor, SignIn, StreamFacts, Warning, Way};
 use bh_media::Codec;
 use bh_model::device::{DeviceSeen, SignInMethod, SignInWay, Unprotected};
 use bh_model::id::DeviceId;
 use bh_model::name::DisplayName;
 use bh_model::number::Pixels;
-use bh_model::stream::{self, PictureSize, Profile, StreamOffer};
+use bh_model::stream::{self, PictureSize, Profile, StreamKind, StreamOffer};
 use bh_model::text::{DeviceText, DriverKey};
 
 use crate::config::{Seen, SeenSensor, SeenStream};
@@ -16,6 +16,9 @@ use crate::config::{Seen, SeenSensor, SeenStream};
 /// What the ONVIF driver begins the names of its own stream profiles with.
 const OURS: &str = "Blickholm ";
 const NAME: usize = 64;
+/// Of one kind for each sensor. Only the first is recorded, a device has an upper end for all its
+/// streams, and microphones that name no sensor count for each of them.
+const MAX_PARTS: usize = 4;
 
 /// What the driver has to compare the device with.
 pub(super) fn known(seen: &DeviceSeen) -> Known {
@@ -37,6 +40,7 @@ pub(super) fn seen(device: &DeviceId, connected: &Connected, found: Description)
     let text = |text: Option<String>| text.map(|text| DeviceText::new(&text));
     let has = |is: fn(&Warning) -> bool| connected.warnings.iter().any(is);
     let is_single = found.sensors.len() == 1;
+    let (microphones, metadata) = (found.microphones, found.metadata);
     let sensors = (1..=u16::MAX).filter_map(NonZeroU16::new);
     Seen {
         device: device.clone(),
@@ -66,7 +70,14 @@ pub(super) fn seen(device: &DeviceId, connected: &Connected, found: Description)
         },
         sensors: sensors
             .zip(found.sensors)
-            .filter_map(|(number, sensor)| seen_sensor(number, sensor, is_single))
+            .filter_map(|(number, sensor)| {
+                let sound = parts(&microphones, StreamKind::Sound, &sensor.key);
+                let metadata = parts(&metadata, StreamKind::Metadata, &sensor.key);
+                let beside: Vec<SeenStream> = sound.chain(metadata).collect();
+                let mut sensor = seen_sensor(number, sensor, is_single)?;
+                sensor.streams.extend(beside);
+                Some(sensor)
+            })
             .collect(),
         notices: Vec::new(),
     }
@@ -85,6 +96,32 @@ fn seen_sensor(number: NonZeroU16, sensor: Sensor, is_single: bool) -> Option<Se
     })
 }
 
+/// Those of one sensor. One that names no sensor belongs to each.
+fn parts(parts: &[Part], kind: StreamKind, sensor: &str) -> impl Iterator<Item = SeenStream> {
+    let is_here = move |part: &&Part| part.sensor.as_deref().is_none_or(|one| one == sensor);
+    // Metadata has only one form, also where the driver does not say it.
+    let usual = (kind == StreamKind::Metadata).then_some(stream::Codec::OnvifMetadata);
+    let seen = move |part: &Part| {
+        Some(SeenStream {
+            name: name(&part.name).or_else(|| name(&part.key))?,
+            key: DriverKey::parse(&part.key).ok()?,
+            kind,
+            profile: Profile::Camera,
+            offer: StreamOffer {
+                codec: part.codec.and_then(codec).or(usual),
+                sample_rate: part.sample_rate,
+                channels: part.channels,
+                ..StreamOffer::default()
+            },
+        })
+    };
+    parts
+        .iter()
+        .filter(is_here)
+        .filter_map(seen)
+        .take(MAX_PARTS)
+}
+
 fn seen_stream(facts: StreamFacts) -> Option<SeenStream> {
     let key = DriverKey::parse(&facts.key).ok()?;
     let profile = if facts.name.starts_with(OURS) {
@@ -95,6 +132,7 @@ fn seen_stream(facts: StreamFacts) -> Option<SeenStream> {
     Some(SeenStream {
         name: name(&facts.name).or_else(|| name(&facts.key))?,
         key,
+        kind: StreamKind::Video,
         profile,
         offer: StreamOffer {
             codec: facts.codec.and_then(codec),
@@ -107,6 +145,7 @@ fn seen_stream(facts: StreamFacts) -> Option<SeenStream> {
             }),
             rate: facts.rate.filter(|rate| rate.is_finite()),
             gop: facts.gop,
+            ..StreamOffer::default()
         },
     })
 }
@@ -123,7 +162,11 @@ fn codec(codec: Codec) -> Option<stream::Codec> {
         Codec::H265 => Some(stream::Codec::H265),
         Codec::Av1 => Some(stream::Codec::Av1),
         Codec::Mjpeg => Some(stream::Codec::Mjpeg),
-        _ => None,
+        Codec::Aac => Some(stream::Codec::Aac),
+        Codec::Opus => Some(stream::Codec::Opus),
+        Codec::G711A => Some(stream::Codec::G711A),
+        Codec::G711U => Some(stream::Codec::G711U),
+        Codec::OnvifMetadata => Some(stream::Codec::OnvifMetadata),
     }
 }
 
@@ -168,6 +211,29 @@ mod tests {
             assert_eq!(one.unwrap().name, None);
         }
         assert!(seen_sensor(NonZeroU16::MIN, sensor("\n", "a"), true).is_none());
+    }
+
+    #[test]
+    fn a_part_is_reported_for_its_sensor() {
+        let part = |key: &str, sensor: Option<&str>| Part {
+            key: key.into(),
+            name: key.into(),
+            sensor: sensor.map(str::to_owned),
+            codec: Some(Codec::G711U),
+            sample_rate: Some(8_000),
+            channels: Some(1),
+        };
+        let all = [
+            part("m1", Some("a")),
+            part("m2", Some("b")),
+            part("m3", None),
+        ];
+        let of_b: Vec<SeenStream> = parts(&all, StreamKind::Sound, "b").collect();
+        let keys: Vec<&str> = of_b.iter().map(|one| one.key.as_str()).collect();
+        assert_eq!(keys, ["m2", "m3"]);
+        let offer = of_b[0].offer;
+        assert_eq!(offer.codec, Some(stream::Codec::G711U));
+        assert_eq!((offer.sample_rate, offer.channels), (Some(8_000), Some(1)));
     }
 
     #[test]

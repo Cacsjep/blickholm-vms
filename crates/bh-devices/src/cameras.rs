@@ -356,14 +356,16 @@ async fn set_stream(this: Config, order: Order<SetStream>) -> Result<Done, ApiEr
         let stream = all.find(|one| one.id == wanted);
         let stream = stream.ok_or_else(|| gone(Kind::Stream, wanted.as_str()))?;
         let wish = wish(stream.wish, &inputs)?;
-        if wish != stream.wish && stream.profile == Profile::Camera {
+        let is_other = wish != stream.wish;
+        stream.wish = wish;
+        stream.check_wish().map_err(|broken| broken.api_error())?;
+        if is_other && stream.profile == Profile::Camera {
             return Err(ApiError::new(
                 "stream.not_ours",
                 "The stream was not changed, because its profile was in the camera before and \
                  is never changed by this system: change it in the page of the camera itself.",
             ));
         }
-        stream.wish = wish;
         stream.always_runs = inputs.always_runs.unwrap_or(stream.always_runs);
         if let Some(way) = &inputs.transport {
             settings::set_transport(&mut tree.device, wanted.as_str(), way);

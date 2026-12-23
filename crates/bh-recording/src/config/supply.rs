@@ -8,11 +8,10 @@ use bh_model::error::ApiError;
 use bh_model::fingerprint::Fingerprint;
 use bh_node::Node;
 use bh_tls::Trust;
+use bh_upward::{Handed, Kept, World};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
-use super::kept::Kept;
-use super::{Handed, World};
 use crate::cameras::Cameras;
 use crate::management::{Belonging, Standing, Target};
 

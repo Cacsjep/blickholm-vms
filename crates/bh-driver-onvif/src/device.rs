@@ -11,12 +11,12 @@ use bh_model::fingerprint::Fingerprint;
 use bh_onvif::{Camera, Failure, Profile, Service};
 use bh_rtsp::{TrackKind, encrypted_ways};
 
-use crate::carried::carried;
+use crate::carried::{Carried, carried};
 use crate::errors::{error, within};
 use crate::ptz::{self, Head};
 use crate::relays::{self, Relay};
 use crate::session::{Asked, StreamSession, Through};
-use crate::{describe, keys};
+use crate::{describe, keys, metadata};
 
 /// What the camera has, as it was last read.
 #[derive(Debug, Clone, Default)]
@@ -109,27 +109,50 @@ impl OnvifDevice {
         sink: Arc<dyn Sink>,
     ) -> Result<StreamSession, DriverError> {
         let failed = |failure| self.no_stream(failure, call);
-        let (profile, kind) = self.carrier(stream).await.map_err(failed)?;
-        let mut address = self.camera.stream_address(&profile, named).await;
+        let carrier = self.carrier(stream).await.map_err(failed)?;
+        let opened = self.open_at(call, &carrier, named, through, Arc::clone(&sink));
+        let error = match opened.await {
+            Err(error) if carrier.kind == TrackKind::Metadata && is_no_stream(error.fault()) => {
+                error
+            }
+            opened => return opened,
+        };
+        match metadata::add_video(&self.camera, &carrier.profile).await {
+            Ok(true) => self.open_at(call, &carrier, named, through, sink).await,
+            Ok(false) => Err(error),
+            Err(failure) => {
+                bh_log::info!("{}: no encoder for metadata: {failure}", call.at.address);
+                Err(error)
+            }
+        }
+    }
+
+    async fn open_at(
+        &self,
+        call: Call<'_>,
+        carrier: &Carrier,
+        named: Transport,
+        through: Through,
+        sink: Arc<dyn Sink>,
+    ) -> Result<StreamSession, DriverError> {
+        let failed = |failure| self.no_stream(failure, call);
+        let profile = &carrier.profile;
+        let mut address = self.camera.stream_address(profile, named).await;
         // One that does not know the tunnel by name may have it, or the other way, all the same.
         if named == Transport::Https
             && let Err(failure) = &address
             && (failure.is_answer()
                 || matches!(failure.fault, Fault::StreamTransportRefused { .. }))
         {
-            address = self.camera.stream_address(&profile, Transport::Tls).await;
+            address = self.camera.stream_address(profile, Transport::Tls).await;
         }
         let address = address.map_err(failed)?;
-        let name = match kind {
-            TrackKind::Video => self.layout().profile(&profile).map(|one| one.name.clone()),
-            _ => None,
-        };
         let asked = Asked {
-            profile,
-            kind,
+            profile: profile.clone(),
+            kind: carrier.kind,
             address,
             through,
-            name: name.unwrap_or_else(|| stream.to_owned()),
+            name: carrier.name.clone(),
             login: self.login.clone(),
             before: *locked(&self.stream_way),
             certificate: locked(&self.certificate).clone(),
@@ -167,25 +190,36 @@ impl OnvifDevice {
         (named, through)
     }
 
-    /// The profile whose address has the stream. Sound and metadata have none of their own: they
-    /// come from a profile that carries them. Without one the key is looked for as a profile,
-    /// and the camera says that there is none.
-    async fn carrier(&self, stream: &str) -> Result<(String, TrackKind), Failure> {
-        let (kind, token) = if let Some(token) = stream.strip_prefix(keys::MICROPHONE) {
-            (TrackKind::Sound, token)
-        } else if let Some(token) = stream.strip_prefix(keys::METADATA) {
-            (TrackKind::Metadata, token)
-        } else {
-            return Ok((stream.to_owned(), TrackKind::Video));
-        };
-        let profiles = carried(&self.camera).await?;
-        let mut profiles = profiles.into_iter();
-        let found = profiles.find(|profile| match kind {
-            TrackKind::Sound => profile.has("AudioEncoder") && profile.hears(token),
-            _ => profile.has_metadata(token),
-        });
-        let profile = found.map_or_else(|| stream.to_owned(), |found| found.profile);
-        Ok((profile, kind))
+    /// The profile whose address has the stream. Sound comes from one that carries it, metadata
+    /// from the one of ours for it.
+    async fn carrier(&self, stream: &str) -> Result<Carrier, Failure> {
+        if let Some(token) = stream.strip_prefix(keys::MICROPHONE) {
+            let all = carried(&self.camera).await?;
+            let hears = |one: &&Carried| one.has("AudioEncoder") && one.hears(token);
+            let Some(found) = all.iter().find(hears) else {
+                return Err(Carried::none(format!("one with sound of {stream}"), &all));
+            };
+            return Ok(Carrier {
+                profile: found.profile.clone(),
+                kind: TrackKind::Sound,
+                name: format!("sound of {}", found.name),
+            });
+        }
+        if let Some(token) = stream.strip_prefix(keys::METADATA) {
+            let source = self.sensor(&keys::key(keys::SENSOR, token));
+            let (profile, name) = metadata::profile(&self.camera, token, source).await?;
+            return Ok(Carrier {
+                profile,
+                kind: TrackKind::Metadata,
+                name: format!("metadata of {name}"),
+            });
+        }
+        let name = self.layout().profile(stream).map(|one| one.name.clone());
+        Ok(Carrier {
+            profile: stream.to_owned(),
+            kind: TrackKind::Video,
+            name: name.unwrap_or_else(|| stream.to_owned()),
+        })
     }
 
     /// The camera does not say what it has instead; we know that.
@@ -196,9 +230,35 @@ impl OnvifDevice {
             let layout = self.layout();
             let names = layout.profiles.iter().filter(|one| one.encoder.is_some());
             *offered = names.map(|one| one.name.clone()).collect();
+            if offered.is_empty() {
+                offered.push("no profile with video".to_owned());
+            }
         }
         error(failure, Step::SetUp, call.at)
     }
+}
+
+/// Where a stream comes from.
+struct Carrier {
+    profile: String,
+    /// Which of the streams at its address.
+    kind: TrackKind,
+    /// What a person reads.
+    name: String,
+}
+
+/// The camera answers, but has no stream there: a profile without video may be too little for it.
+fn is_no_stream(fault: &Fault) -> bool {
+    matches!(
+        fault,
+        Fault::StreamProfileMissing { .. }
+            | Fault::StreamAddressWrong { .. }
+            | Fault::StreamCodecUnsupported { .. }
+            | Fault::FunctionMissing { .. }
+            | Fault::DeviceFault { .. }
+            | Fault::Unexpected { .. }
+            | Fault::AnswerNotUnderstood { .. }
+    )
 }
 
 fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,7 +266,7 @@ fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// An answer that is none, or a "no", counts as nothing there: the description says why.
-fn lenient<T>(asked: Result<Vec<T>, Failure>) -> Result<Vec<T>, Failure> {
+pub(crate) fn lenient<T>(asked: Result<Vec<T>, Failure>) -> Result<Vec<T>, Failure> {
     match asked {
         Err(failure)
             if failure.is_answer() || matches!(failure.fault, Fault::AuthRightMissing { .. }) =>

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bh_media::Frame;
 use bh_model::fingerprint::Fingerprint;
 use bh_model::id::{RuleId, SensorId, StreamId};
-use bh_pipeline::{NeededBy, StreamState};
+use bh_pipeline::{NeededBy, PartState, StreamState};
 use bh_session::{
     Camera, Line, Motion, Needed, OpenStorage, Phase, Recording, Running, RunningStream, Upcoming,
     Viewed, Viewer,
@@ -52,6 +52,7 @@ impl bh_session::Cameras for Cameras {
                 threshold: state.sensitivity.threshold(),
             },
             streams: state.streams.into_iter().map(running).collect(),
+            parts: state.parts.into_iter().map(running_part).collect(),
         })
     }
 
@@ -91,7 +92,16 @@ fn running(state: StreamState) -> RunningStream {
         frames: state.counts.frames,
         bytes: state.counts.bytes,
         lost: state.counts.lost,
+        dropped: state.counts.dropped,
         ended: state.counts.ended,
+        given_up: None,
+    }
+}
+
+fn running_part(part: PartState) -> RunningStream {
+    RunningStream {
+        given_up: part.given_up,
+        ..running(part.stream)
     }
 }
 

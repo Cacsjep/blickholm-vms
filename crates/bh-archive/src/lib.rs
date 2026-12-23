@@ -2,7 +2,8 @@
 //! use `bh-model`, `bh-media`, `bh-mp4`, `bh-log` and `ring`, and no network or async runtime.
 //!
 //! A [`Storage`] is one folder on one disk: `<server>/<sensor>/<stream>/<UTC date>/<UTC time>.mp4`
-//! and a `day.idx` in each folder of a day. A [`Writer`] records one stream, a [`Reader`] plays one
+//! and a `day.idx` in each folder of a day. Sound and metadata have files of their own in folders
+//! beside that of the video, are written and read the same way, and go together with the video. A [`Writer`] records one stream, a [`Reader`] plays one
 //! for one viewer, [`Storage::keep`] deletes, [`Storage::load`] finds what is there after a start
 //! and repairs what a crash left open.
 //!
@@ -34,7 +35,7 @@ pub use disk::Space;
 pub use error::ArchiveError;
 pub use keep::{Keep, Kept, Locked};
 pub use motion::Motion;
-pub use place::StreamKey;
+pub use place::{PartKind, StreamKey};
 pub use reader::{Direction, Found, Reader, Recorded};
 pub use storage::{Loaded, Storage};
 pub use timeline::{MAX_SPANS, Span, SpanKind};

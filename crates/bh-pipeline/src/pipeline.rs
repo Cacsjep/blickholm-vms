@@ -13,9 +13,10 @@ use bh_model::name::DisplayName;
 use bh_model::number::Days;
 use tokio::sync::{broadcast, watch};
 
-use crate::camera::{Camera, CameraSetup};
+use crate::camera::Camera;
 use crate::disk::Disk;
 use crate::motion::{Motion, MotionEvent};
+use crate::setup::CameraSetup;
 use crate::state::CameraState;
 use crate::storages::Storages;
 use crate::viewer::Viewer;
@@ -140,8 +141,8 @@ impl Pipeline {
         drop(old);
     }
 
-    /// Adds a camera or changes it. Rules, storage and sensitivity change while it runs; another
-    /// device or other streams begin anew, and its viewers have to come again.
+    /// Adds a camera or changes it. Rules, parts, storage and sensitivity change while it runs;
+    /// another device or other video streams begin anew, and its viewers have to come again.
     pub fn put_camera(&self, setup: CameraSetup) {
         let mut cameras = self.lock();
         let id = setup.sensor.as_str().to_owned();
@@ -167,7 +168,8 @@ impl Pipeline {
         }
     }
 
-    /// A viewer of a stream, which runs for as long as the viewer is held.
+    /// A viewer of a stream, which runs for as long as the viewer is held. Sound and metadata run
+    /// only while a rule wants them, too.
     pub fn view(&self, sensor: &SensorId, stream: &StreamId) -> Result<Viewer, PipelineError> {
         self.camera(sensor)?
             .hub(stream)
@@ -203,12 +205,9 @@ impl Pipeline {
         self.events.subscribe()
     }
 
-    /// Tries the streams of a camera that wait after a failure now.
+    /// Tries the streams of a camera now that wait after a failure or were given up.
     pub fn try_now(&self, sensor: &SensorId) -> Result<(), PipelineError> {
-        let camera = self.camera(sensor)?;
-        for hub in &camera.hubs {
-            hub.try_now();
-        }
+        self.camera(sensor)?.try_now();
         Ok(())
     }
 

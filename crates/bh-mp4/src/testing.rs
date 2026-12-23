@@ -32,6 +32,29 @@ pub fn h265() -> Arc<StreamConfig> {
     config(Codec::H265, &[H265_VPS, H265_SPS, H265_PPS])
 }
 
+pub fn sound(codec: Codec, rate: u32, channels: u8, sets: &[&[u8]]) -> Arc<StreamConfig> {
+    let format = Format::Sound { rate, channels };
+    let sets = sets.iter().map(|set| set.to_vec()).collect();
+    Arc::new(StreamConfig::new(codec, format, sets).unwrap())
+}
+
+pub fn metadata() -> Arc<StreamConfig> {
+    Arc::new(StreamConfig::new(Codec::OnvifMetadata, Format::Data, vec![]).unwrap())
+}
+
+/// One of each kind that can be recorded.
+pub fn every_kind() -> [Arc<StreamConfig>; 7] {
+    [
+        h264(),
+        h265(),
+        sound(Codec::G711A, 8_000, 1, &[]),
+        sound(Codec::G711U, 16_000, 2, &[]),
+        sound(Codec::Aac, 16_000, 1, &[&[0x14, 0x08]]),
+        sound(Codec::Opus, 48_000, 2, &[]),
+        metadata(),
+    ]
+}
+
 pub fn utc(micros: i64) -> UtcMicros {
     UtcMicros::new(micros).unwrap()
 }

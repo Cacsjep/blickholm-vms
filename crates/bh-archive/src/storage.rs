@@ -88,7 +88,7 @@ impl Storage {
         for (server, folder) in folders(&self.root)? {
             for (sensor, folder) in folders(&folder)? {
                 for (stream, folder) in folders(&folder)? {
-                    let Ok(key) = StreamKey::new(&server, &sensor, &stream) else {
+                    let Ok(key) = StreamKey::of_folder(&server, &sensor, &stream) else {
                         continue;
                     };
                     let found = folders(&folder)?;
@@ -157,9 +157,18 @@ impl Storage {
         Reader::new(self.clone(), stream)
     }
 
-    /// The streams with recordings.
+    /// The streams with recorded video.
     pub fn streams(&self) -> Vec<StreamKey> {
-        self.catalogue.streams()
+        let mut streams = self.catalogue.streams();
+        streams.retain(|stream| stream.part().is_none());
+        streams
+    }
+
+    /// The streams with recorded sound and metadata.
+    pub fn parts(&self) -> Vec<StreamKey> {
+        let mut streams = self.catalogue.streams();
+        streams.retain(|stream| stream.part().is_some());
+        streams
     }
 
     /// What was recorded between two moments, and why not; at most [`crate::MAX_SPANS`].

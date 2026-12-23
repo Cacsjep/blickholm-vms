@@ -7,6 +7,7 @@ use bh_archive::{GapReason, Marks};
 
 use crate::buffer::Held;
 use crate::disk::{Disk, Recorder};
+use crate::storages::Place;
 
 /// Where a stream is recorded.
 pub(crate) struct Recording {
@@ -53,9 +54,7 @@ impl Recording {
 
 /// What a recording needs to begin.
 pub(crate) struct Begin {
-    pub disk: Arc<Disk>,
-    pub storage: String,
-    pub days: Option<u16>,
+    pub place: Place,
     /// The first moment that is wanted, by the arrival of the frames.
     pub from: i64,
 }

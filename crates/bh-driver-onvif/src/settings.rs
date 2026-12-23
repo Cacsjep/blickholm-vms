@@ -10,8 +10,8 @@ use crate::device::OnvifDevice;
 use crate::errors::{error, within};
 use crate::image::{self, Image};
 use crate::own::{OURS, Own, is_free, own_profiles};
-use crate::values::{check, is_same, shown};
-use crate::{keys, parts, streams};
+use crate::{keys, metadata, parts, streams};
+use bh_driver::values::{check, is_same, shown};
 
 const SHARED: &str = "this stream shares its encoder configuration with another profile, which \
                       would change too";
@@ -159,6 +159,8 @@ impl OnvifDevice {
         if !ours.is_empty() {
             parts::complete(camera, &ours).await.map_err(failed)?;
         }
+        let own_metadata = metadata::prepare(camera, &source, number);
+        own_metadata.await.map_err(failed)?;
         let profiles = camera.profiles().await.map_err(failed)?;
         self.learn(|layout| layout.profiles = profiles);
         let made = ProfilesMade {
@@ -174,7 +176,7 @@ impl OnvifDevice {
     }
 
     /// The source of a sensor and its number, which stands in the names of our profiles.
-    fn sensor(&self, key: &str) -> Option<(VideoSource, u32)> {
+    pub(crate) fn sensor(&self, key: &str) -> Option<(VideoSource, u32)> {
         let token = key.strip_prefix(keys::SENSOR)?;
         let layout = self.layout();
         let place = layout.sensors().iter().position(|one| *one == token)?;

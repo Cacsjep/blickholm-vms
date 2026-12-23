@@ -15,6 +15,9 @@ use crate::segment::{Live, Segment, Source};
 /// deleted like what is over the size of the storage.
 pub(crate) const MAX_SEGMENTS: usize = 2_000_000;
 
+/// Longer than any segment, in microseconds: an hour.
+const LONGEST: i64 = 3_600_000_000;
+
 type Recorded = BTreeMap<Place, Source>;
 
 #[derive(Default)]
@@ -173,7 +176,8 @@ impl Catalogue {
     }
 
     /// Takes out closed segments that nobody holds, over all streams from the oldest on, until
-    /// `want` stops it or `most` are taken.
+    /// `want` stops it or `most` are taken. Sound and metadata are passed over as long as there is
+    /// video of the same time.
     pub fn take_oldest(
         &self,
         most: usize,
@@ -205,6 +209,7 @@ impl Catalogue {
                 };
                 if let Some(Source::Closed(segment)) = *head
                     && Arc::strong_count(segment) == 1
+                    && !(key.part().is_some() && has_video(&state.streams, key, segment))
                 {
                     match want(key, segment) {
                         Want::Take => taken.push(((*key).clone(), segment.clone())),
@@ -216,16 +221,80 @@ impl Catalogue {
                 next.extend(head.map(|source| Reverse((source.place(), number))));
             }
         }
-        for (key, segment) in &taken {
-            if let Some(recorded) = state.streams.get_mut(key) {
-                recorded.remove(&segment.place);
-                if recorded.is_empty() {
-                    state.streams.remove(key);
-                }
-            }
-            state.segments = state.segments.saturating_sub(1);
-            state.bytes = state.bytes.saturating_sub(segment.size);
-        }
+        state.forget(&taken);
         taken
     }
+
+    /// Takes out the sound and metadata that belonged to video which is gone, unless other video
+    /// of the camera has the same time.
+    pub fn take_parts(&self, gone: &[(StreamKey, Arc<Segment>)]) -> Vec<(StreamKey, Arc<Segment>)> {
+        let mut state = self.state();
+        let mut taken = BTreeMap::new();
+        for (video, segment) in gone.iter().filter(|(key, _)| key.part().is_none()) {
+            let beside = state
+                .streams
+                .range(video.first_beside()..)
+                .take_while(|(key, _)| key.is_beside(video))
+                .filter(|(key, _)| key.part().is_some());
+            for (key, recorded) in beside {
+                for source in overlapping(recorded, segment) {
+                    if let Source::Closed(part) = source
+                        && Arc::strong_count(part) == 1
+                        && !has_video(&state.streams, key, part)
+                    {
+                        taken.insert((key.clone(), part.place), part);
+                    }
+                }
+            }
+        }
+        let taken: Vec<_> = taken
+            .into_iter()
+            .map(|((key, _), part)| (key, part.clone()))
+            .collect();
+        state.forget(&taken);
+        taken
+    }
+}
+
+impl State {
+    fn forget(&mut self, taken: &[(StreamKey, Arc<Segment>)]) {
+        for (key, segment) in taken {
+            if let Some(recorded) = self.streams.get_mut(key) {
+                recorded.remove(&segment.place);
+                if recorded.is_empty() {
+                    self.streams.remove(key);
+                }
+            }
+            self.segments = self.segments.saturating_sub(1);
+            self.bytes = self.bytes.saturating_sub(segment.size);
+        }
+    }
+}
+
+/// Whether the camera of a part has video of any of its time.
+fn has_video(streams: &BTreeMap<StreamKey, Recorded>, part: &StreamKey, segment: &Segment) -> bool {
+    streams
+        .range(part.first_beside()..)
+        .take_while(|(key, _)| key.is_beside(part))
+        .filter(|(key, _)| key.part().is_none())
+        .any(|(_, recorded)| overlapping(recorded, segment).next().is_some())
+}
+
+/// The segments that have some of the same time, the newest first.
+fn overlapping<'a>(
+    recorded: &'a Recorded,
+    segment: &Segment,
+) -> impl Iterator<Item = &'a Source> + use<'a> {
+    let (from, to) = (segment.place.start, segment.end);
+    let behind = Place {
+        start: to,
+        number: 0,
+    };
+    recorded
+        .range(..behind)
+        .rev()
+        .map(|(_, source)| source)
+        // Segments are at most 20 minutes long, and hardly overlap each other.
+        .take_while(move |source| from.get().saturating_sub(source.place().start.get()) < LONGEST)
+        .filter(move |source| source.end() > from)
 }

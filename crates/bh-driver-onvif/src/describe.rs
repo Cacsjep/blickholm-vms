@@ -1,14 +1,16 @@
 //! What the camera is and has, asked one after the other.
 
 use bh_driver::{
-    Call, Description, DriverError, Fault, Function, Missing, Sensor, Step, StepState, StreamFacts,
+    Call, Description, DriverError, Fault, Function, Missing, Part, Sensor, Step, StepState,
+    StreamFacts,
 };
+use bh_media::Codec;
 use bh_onvif::{Camera, Failure, Profile, Service, USER};
 
 use crate::device::{Layout, OnvifDevice};
 use crate::errors::{error, optional};
 use crate::own::OURS;
-use crate::{keys, parts, ptz, relays};
+use crate::{keys, metadata, parts, ptz, relays, sound};
 
 pub(crate) async fn describe(
     device: &OnvifDevice,
@@ -19,6 +21,8 @@ pub(crate) async fn describe(
     call.report.step(Step::ReadDevice, StepState::Running);
     let mut missing = Vec::new();
     let mut description = has(camera, &mut missing).await.map_err(failed)?;
+    let told = metadata::configurations(camera).await;
+    let told = optional(told, Function::Metadata, &mut missing).map_err(failed)?;
     let relays = relays::relays(camera).await;
     let relays = optional(relays, Function::Outputs, &mut missing).map_err(failed)?;
     description.outputs = relays
@@ -51,6 +55,9 @@ pub(crate) async fn describe(
         relays,
     };
     description.sensors = sensors(&layout);
+    if !told.is_empty() {
+        description.metadata = description.sensors.iter().filter_map(tells).collect();
+    }
     description.missing = missing;
     device.learn(|known| *known = layout);
     let found = vec![("streams", list(&description.sensors))];
@@ -58,11 +65,21 @@ pub(crate) async fn describe(
     Ok(description)
 }
 
-/// Everything but the sensors and what moves or switches.
+/// The metadata of a sensor, whichever of the camera's configurations it comes from.
+fn tells(sensor: &Sensor) -> Option<Part> {
+    let token = sensor.key.strip_prefix(keys::SENSOR)?;
+    let part = keys::part(keys::METADATA, token, Some("Metadata"))?;
+    Some(Part {
+        sensor: Some(sensor.key.clone()),
+        codec: Some(Codec::OnvifMetadata),
+        ..part
+    })
+}
+
+/// Everything but the sensors, their metadata and what moves or switches.
 async fn has(camera: &Camera, missing: &mut Vec<Missing>) -> Result<Description, Failure> {
     let information = camera.information();
-    let sound = optional(parts::microphones(camera).await, Function::Sound, missing)?;
-    let metadata = optional(parts::metadata(camera).await, Function::Metadata, missing)?;
+    let sound = optional(sound::microphones(camera).await, Function::Sound, missing)?;
     // Without speakers or inputs nothing is missing that the contract has a name for.
     let unnamed = &mut Vec::new();
     let speakers = optional(parts::speakers(camera).await, Function::Talk, unnamed)?;
@@ -76,7 +93,6 @@ async fn has(camera: &Camera, missing: &mut Vec<Missing>) -> Result<Description,
         microphones: sound,
         speakers,
         inputs,
-        metadata,
         ..Description::default()
     })
 }
@@ -146,6 +162,9 @@ fn streams(layout: &Layout, belongs: impl Fn(&Profile) -> bool) -> Vec<StreamFac
 /// `None` for a profile without video.
 fn facts(profile: &Profile) -> Option<StreamFacts> {
     let encoder = profile.encoder.as_ref()?;
+    if metadata::is_ours(&profile.name) {
+        return None;
+    }
     let dynamic = encoder.dynamic_gop == Some(true);
     let name = match profile.name.trim() {
         "" => profile.token.as_str(),

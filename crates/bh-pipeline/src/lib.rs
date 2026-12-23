@@ -8,6 +8,10 @@
 //! Each camera has a task that asks the rules what is to be recorded. Each storage has a thread
 //! that writes.
 //!
+//! Sound and metadata, the parts beside the video, have hubs, tasks and files of their own. They
+//! are opened after the video, only while a rule wants them, and given up first when the camera
+//! has no session left.
+//!
 //! Motion is, for now, activity in the stream: guessed from the size of the encoded frames. No
 //! picture is looked at.
 
@@ -18,9 +22,11 @@ mod camera;
 mod disk;
 mod hub;
 mod motion;
+mod parts;
 mod pipeline;
 mod recording;
 mod runner;
+mod setup;
 mod state;
 mod storages;
 #[cfg(test)]
@@ -28,9 +34,10 @@ mod testing;
 #[cfg(test)]
 mod tests;
 mod viewer;
+mod wants;
 
-pub use camera::{CameraSetup, StreamSetup, Uses};
 pub use motion::{Motion, MotionEvent, Sensitivity};
 pub use pipeline::{MotionWatch, Pipeline, PipelineError};
-pub use state::{CameraState, Counts, NeededBy, Phase, RecordingState, StreamState};
+pub use setup::{CameraSetup, PartSetup, StreamSetup, Uses};
+pub use state::{CameraState, Counts, NeededBy, PartState, Phase, RecordingState, StreamState};
 pub use viewer::{Viewed, Viewer};

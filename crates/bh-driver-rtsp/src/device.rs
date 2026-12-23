@@ -69,14 +69,10 @@ impl Device for RtspDevice {
                 let described = self.place.look(call, path).await?;
                 let tracks = described.tracks();
                 for (track, key) in tracks.iter().zip(keys::of(path, tracks)) {
-                    let named = |name: &str| Part {
-                        key: key.clone(),
-                        name: format!("{} {name}", keys::name(path)),
-                    };
                     match track.kind {
                         TrackKind::Video => streams.push(facts(track, key, keys::name(path))),
-                        TrackKind::Sound => description.microphones.push(named(&track.encoding)),
-                        TrackKind::Metadata => description.metadata.push(named(&track.encoding)),
+                        TrackKind::Sound => description.microphones.push(part(track, key, path)),
+                        TrackKind::Metadata => description.metadata.push(part(track, key, path)),
                         TrackKind::Other => {}
                     }
                 }
@@ -138,6 +134,22 @@ impl Device for RtspDevice {
             }
             Ok(Box::new(RtspSession::new(session)) as Box<dyn Session>)
         })
+    }
+}
+
+/// Sound or metadata, as the description of the stream says it is sent.
+fn part(track: &Track, key: String, path: &str) -> Part {
+    let (sample_rate, channels) = match track.config.as_ref().map(|config| config.format()) {
+        Some(Format::Sound { rate, channels }) => (Some(rate), Some(channels)),
+        _ => (None, None),
+    };
+    Part {
+        key,
+        name: format!("{} {}", keys::name(path), track.encoding),
+        codec: track.codec,
+        sample_rate,
+        channels,
+        ..Part::default()
     }
 }
 

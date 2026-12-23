@@ -153,7 +153,22 @@ async fn live_video_comes_with_its_set_up_and_its_state() {
         .get(&format!("/api/media/state?sensor={SENSOR}"))
         .await
         .unwrap();
-    assert_eq!(whole["streams"].as_array().unwrap().len(), 2);
+    let streams = whole["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 3);
+    assert_eq!(
+        (&streams[0]["kind"], &streams[0]["given_up"]),
+        (&json!("video"), &Value::Null)
+    );
+    let metadata = &streams[2];
+    assert_eq!(
+        (&metadata["kind"], &metadata["phase"]),
+        (&json!("metadata"), &json!("waiting"))
+    );
+    assert_eq!(
+        (&metadata["frames"], &metadata["dropped"]),
+        (&json!(1), &json!(3))
+    );
+    assert_eq!(metadata["given_up"]["code"], "a.b");
     assert_eq!(whole["storages"].as_array().unwrap().len(), 1);
 }
 

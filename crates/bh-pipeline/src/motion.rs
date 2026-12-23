@@ -107,6 +107,11 @@ impl CameraMotion {
         *self.lock()
     }
 
+    /// Something changed that may change what is recorded.
+    pub fn wake_camera(&self) {
+        self.changed.notify_one();
+    }
+
     pub fn watch(&self) -> watch::Receiver<Motion> {
         self.shown.subscribe()
     }
@@ -132,7 +137,7 @@ impl CameraMotion {
                 at,
                 value: reading.value,
             });
-            self.changed.notify_one();
+            self.wake_camera();
         }
     }
 }

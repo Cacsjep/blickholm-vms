@@ -9,11 +9,12 @@ use bh_mp4::{GapReason, MAX_ENTRIES, MAX_FRAMES, Marks, Sample, SegmentHead};
 use crate::clock::{Break, Clock};
 use crate::error::ArchiveError;
 use crate::file::{About, OpenFile};
-use crate::place::StreamKey;
+use crate::place::{PartKind, StreamKey};
 use crate::segment::MAX_GAPS;
 use crate::storage::Storage;
 
-/// A fragment ends after this much video or at this size, and before every start point.
+/// A fragment ends after this much video or at this size, and before every start point. Every frame
+/// of sound and metadata is one, so there only the first two count.
 const FRAGMENT: i64 = 2_000_000;
 const FRAGMENT_BYTES: usize = 8 * 1024 * 1024;
 /// A segment ends at the first start point after one of these.
@@ -24,6 +25,8 @@ const LONGEST: i64 = 2 * SEGMENT;
 const LARGEST_BYTES: u64 = 2 * SEGMENT_BYTES;
 /// A pause this long ends the segment too.
 const LONGEST_PAUSE: Duration = Duration::from_secs(600);
+/// Sound and metadata go on to the file after this, also when nothing follows.
+const LONGEST_WAIT: Duration = Duration::from_secs(3);
 /// How long a picture is shown when nothing says it: one of 25 a second.
 const USUAL: i64 = 40_000;
 
@@ -36,7 +39,7 @@ pub enum Need {
     StartPoint,
 }
 
-/// Writes one stream. It holds at most one fragment of frames and about 2 MiB of finished
+/// Writes one stream, be it video, sound or metadata. It holds at most one fragment of frames and about 2 MiB of finished
 /// fragments. Every call can wait for the disk.
 ///
 /// After an error the frames up to the next start point are left out, and recording goes on in a
@@ -48,6 +51,8 @@ pub struct Writer {
     config: Option<Arc<StreamConfig>>,
     open: Option<OpenFile>,
     frames: Vec<(UtcMicros, Arc<Frame>)>,
+    /// When the first of them came.
+    since: Option<Instant>,
     bytes: usize,
     /// What the rules say now, and what they said during the fragment.
     now: Marks,
@@ -78,6 +83,7 @@ impl Writer {
             config: None,
             open: None,
             frames: Vec::new(),
+            since: None,
             bytes: 0,
             now: Marks::default(),
             marks: Marks::default(),
@@ -126,8 +132,14 @@ impl Writer {
         let is_over = self
             .paused_since
             .is_some_and(|since| now.saturating_duration_since(since) >= LONGEST_PAUSE);
+        let is_waiting = self
+            .since
+            .is_some_and(|since| now.saturating_duration_since(since) >= LONGEST_WAIT);
         let done = if is_over && self.open.is_some() {
             self.end(self.gap, now)
+        } else if is_waiting && self.is_part() {
+            // The next document can be minutes away.
+            self.seal(None, now)
         } else {
             self.open.as_mut().map_or(Ok(()), |open| open.care(now))
         };
@@ -170,7 +182,12 @@ impl Writer {
             self.needs_start = true;
             self.config = Some(frame.config().clone());
         }
-        let media = i64::try_from(frame.media_time().micros()).unwrap_or(i64::MAX);
+        let media = if self.stream.part() == Some(PartKind::Metadata) {
+            // ONVIF gives the time of its packets no meaning.
+            frame.arrival().get()
+        } else {
+            i64::try_from(frame.media_time().micros()).unwrap_or(i64::MAX)
+        };
         let (time, found) = self.clock.place(media, frame.arrival().get());
         let time = UtcMicros::new(time)?;
         match found {
@@ -189,7 +206,7 @@ impl Writer {
         self.paused_since = None;
 
         let is_full = self.frames.first().is_some_and(|(first, _)| {
-            frame.is_key_frame()
+            (frame.is_key_frame() && !self.is_part())
                 || time.get().saturating_sub(first.get()) >= FRAGMENT
                 || self.bytes.saturating_add(frame.payload().len()) > FRAGMENT_BYTES
                 || self.frames.len() >= MAX_FRAMES
@@ -205,12 +222,13 @@ impl Writer {
                 age >= LONGEST || open.size() >= LARGEST_BYTES || open.fragments() >= MAX_ENTRIES;
             if self.frames.is_empty() && (is_over || (is_due && frame.is_key_frame())) {
                 self.end(None, now)?;
-            } else if is_due {
+            } else if is_due && !self.is_part() {
                 need = Need::StartPoint;
             }
         }
         if self.frames.is_empty() {
             self.marks = self.now;
+            self.since = Some(now);
         } else {
             self.marks = joined(self.marks, self.now);
         }
@@ -250,8 +268,13 @@ impl Writer {
         Ok(())
     }
 
+    fn is_part(&self) -> bool {
+        self.stream.part().is_some()
+    }
+
     fn clear(&mut self) {
         self.frames.clear();
+        self.since = None;
         self.bytes = 0;
     }
 
@@ -284,14 +307,9 @@ impl Writer {
         let samples: Vec<Sample<'_>> = self
             .frames
             .iter()
-            .enumerate()
-            .map(|(number, (time, frame))| Sample {
+            .map(|(time, frame)| Sample {
                 time: *time,
-                start: if number == 0 {
-                    start_point
-                } else {
-                    StartPoint::No
-                },
+                start: frame.start(),
                 loss_before: frame.lost_before() > 0,
                 data: frame.payload(),
             })
@@ -354,5 +372,7 @@ fn joined(a: Marks, b: Marks) -> Marks {
     }
 }
 
+#[cfg(test)]
+mod parts;
 #[cfg(test)]
 mod tests;

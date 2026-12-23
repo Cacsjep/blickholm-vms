@@ -1,11 +1,11 @@
-//! The front of a segment: `ftyp` and `moov`, which describe one video stream without any frame,
-//! and a box of ours with the start of the segment.
+//! The front of a segment: `ftyp` and `moov`, which describe one stream without any frame, and
+//! a box of ours with the start of the segment.
 
-use bh_media::{Codec, Format, MAX_PARAMETER_SET_BYTES, PictureSize, StreamConfig, UtcMicros};
+use bh_media::{MAX_PARAMETER_SET_BYTES, StreamConfig, UtcMicros};
 
 use crate::bytes::{Cursor, find, put_box, put_full, put_own, put_u16, put_u32, put_u64};
-use crate::decoder::{decoder_config, parameter_sets};
 use crate::error::Mp4Error;
+use crate::track::{Track, read_entry};
 
 /// More than any header has: the parameter sets and room for the rest.
 pub const MAX_HEADER_BYTES: usize = MAX_PARAMETER_SET_BYTES + 4096;
@@ -19,8 +19,6 @@ const CLOCK_SET: u8 = 1 << 1;
 const TIMESCALE: u32 = 1_000_000;
 /// Seconds from 1904, where MP4 begins to count, to 1970.
 const SINCE_1904: u64 = 2_082_844_800;
-/// Bytes of the picture's description before its boxes.
-const PICTURE_BYTES: usize = 78;
 
 const MATRIX: [u32; 9] = [0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000];
 
@@ -36,21 +34,10 @@ pub struct SegmentHead {
 }
 
 pub fn write_header(config: &StreamConfig, head: &SegmentHead) -> Result<Vec<u8>, Mp4Error> {
-    let (entry, description): (&[u8; 4], &[u8; 4]) = match config.codec() {
-        Codec::H264 => (b"avc1", b"avcC"),
-        Codec::H265 => (b"hvc1", b"hvcC"),
-        codec => return Err(Mp4Error::UnsupportedCodec(codec)),
-    };
-    let decoder = decoder_config(config)?;
-    let Format::Picture(size) = config.format() else {
-        return Err(Mp4Error::UnsupportedCodec(config.codec()));
-    };
-    // A size has at most 16384 a side, so nothing is cut.
-    let [width, height] =
-        [size.width(), size.height()].map(|side| u16::try_from(side).unwrap_or(u16::MAX));
+    let track = Track::of(config)?;
     let seconds = u64::try_from(head.start.get() / 1_000_000).unwrap_or_default() + SINCE_1904;
 
-    let mut out = Vec::with_capacity(1024 + decoder.len());
+    let mut out = Vec::with_capacity(1024 + track.entry.len());
     put_box(&mut out, b"ftyp", |out| {
         out.extend(b"iso6");
         put_u32(out, 1);
@@ -74,10 +61,12 @@ pub fn write_header(config: &StreamConfig, head: &SegmentHead) -> Result<Vec<u8>
             put_full(out, b"tkhd", 3, |out| {
                 out.extend([0; 8]);
                 put_u32(out, 1);
-                out.extend([0; 24]);
+                out.extend([0; 20]);
+                put_u16(out, track.volume);
+                put_u16(out, 0);
                 put_matrix(out);
-                put_u32(out, u32::from(width) << 16);
-                put_u32(out, u32::from(height) << 16);
+                put_u32(out, u32::from(track.width) << 16);
+                put_u32(out, u32::from(track.height) << 16);
             });
             put_box(out, b"mdia", |out| {
                 put_full(out, b"mdhd", 0, |out| {
@@ -89,12 +78,12 @@ pub fn write_header(config: &StreamConfig, head: &SegmentHead) -> Result<Vec<u8>
                 });
                 put_full(out, b"hdlr", 0, |out| {
                     out.extend([0; 4]);
-                    out.extend(b"vide");
+                    out.extend(track.handler);
                     out.extend([0; 12]);
                     out.extend(b"Blickholm VMS\0");
                 });
                 put_box(out, b"minf", |out| {
-                    put_full(out, b"vmhd", 1, |out| out.extend([0; 8]));
+                    track.put_media_header(out);
                     put_box(out, b"dinf", |out| {
                         put_full(out, b"dref", 0, |out| {
                             put_u32(out, 1);
@@ -105,10 +94,7 @@ pub fn write_header(config: &StreamConfig, head: &SegmentHead) -> Result<Vec<u8>
                     put_box(out, b"stbl", |out| {
                         put_full(out, b"stsd", 0, |out| {
                             put_u32(out, 1);
-                            put_box(out, entry, |out| {
-                                put_picture(out, width, height);
-                                put_box(out, description, |out| out.extend(&decoder));
-                            });
+                            out.extend(&track.entry);
                         });
                         // No frames here: they are in the fragments.
                         put_full(out, b"stts", 0, |out| put_u32(out, 0));
@@ -143,22 +129,6 @@ fn put_matrix(out: &mut Vec<u8>) {
     }
 }
 
-fn put_picture(out: &mut Vec<u8>, width: u16, height: u16) {
-    out.extend([0; 6]);
-    put_u16(out, 1);
-    out.extend([0; 16]);
-    put_u16(out, width);
-    put_u16(out, height);
-    // 72 dots an inch, both ways.
-    put_u32(out, 0x0048_0000);
-    put_u32(out, 0x0048_0000);
-    put_u32(out, 0);
-    put_u16(out, 1);
-    out.extend([0; 32]);
-    put_u16(out, 24);
-    put_u16(out, u16::MAX);
-}
-
 /// Reads the front of a file; `bytes` may go on behind it. The last number is its length: where
 /// the first entry begins.
 pub fn read_header(bytes: &[u8]) -> Result<(StreamConfig, SegmentHead, usize), Mp4Error> {
@@ -183,27 +153,17 @@ pub fn read_header(bytes: &[u8]) -> Result<(StreamConfig, SegmentHead, usize), M
     }
     let mut stsd = Cursor::new(inner);
     stsd.slice(8)?;
-    let (kind, picture) = stsd.next_box()?;
-    let (codec, description) = match &kind {
-        b"avc1" => (Codec::H264, b"avcC"),
-        b"hvc1" => (Codec::H265, b"hvcC"),
-        _ => return Err(Mp4Error::NotOurs),
-    };
-    let (picture, boxes) = picture
-        .split_at_checked(PICTURE_BYTES)
-        .ok_or(Mp4Error::Cut)?;
-    let mut picture = Cursor::new(picture);
-    picture.slice(24)?;
-    let size = PictureSize::new(u32::from(picture.u16()?), u32::from(picture.u16()?))?;
-    let sets = parameter_sets(codec, find(boxes, description)?)?;
-    let config = StreamConfig::new(codec, Format::Picture(size), sets)?;
+    let (kind, content) = stsd.next_box()?;
+    let config = read_entry(kind, content)?;
     Ok((config, head, length))
 }
 
 #[cfg(test)]
 mod tests {
+    use bh_media::Codec;
+
     use super::*;
-    use crate::testing::{config, h264, h265, utc};
+    use crate::testing::{config, every_kind, utc};
 
     fn head(continues: bool, clock_set: bool) -> SegmentHead {
         SegmentHead {
@@ -215,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_header_comes_back_as_it_was() {
-        for config in [h264(), h265()] {
+        for config in every_kind() {
             for (continues, clock_set) in [(false, false), (true, false), (false, true)] {
                 let head = head(continues, clock_set);
                 let mut written = write_header(&config, &head).unwrap();
@@ -238,7 +198,7 @@ mod tests {
 
     #[test]
     fn hostile_headers_are_refused_without_a_panic() {
-        for config in [h264(), h265()] {
+        for config in every_kind() {
             let good = write_header(&config, &head(false, false)).unwrap();
             for end in 0..good.len() {
                 assert!(read_header(&good[..end]).is_err(), "{end}");

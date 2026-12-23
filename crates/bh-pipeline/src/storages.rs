@@ -24,6 +24,7 @@ pub(crate) struct Storages {
 }
 
 /// Where a recording goes.
+#[derive(Clone)]
 pub(crate) struct Place {
     pub disk: Arc<Disk>,
     pub name: String,

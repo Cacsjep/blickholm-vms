@@ -136,17 +136,21 @@ async fn make(
         }),
         Err(failure) => {
             // Only what this call made is removed.
-            if half.is_none()
-                && let Err(left) = camera.delete_profile(&token).await
-            {
-                bh_log::warn!(
-                    "{}: the unfinished profile {} could not be removed: {left}",
-                    camera.host(),
-                    plan.name
-                );
+            if half.is_none() {
+                take_away(camera, &token, &plan.name).await;
             }
             Err(failure)
         }
+    }
+}
+
+/// One that was begun and could not be finished.
+pub(crate) async fn take_away(camera: &Camera, token: &str, name: &str) {
+    if let Err(left) = camera.delete_profile(token).await {
+        bh_log::warn!(
+            "{}: the unfinished profile {name} could not be removed: {left}",
+            camera.host()
+        );
     }
 }
 
@@ -230,7 +234,7 @@ fn own_name(number: u32, part: Part) -> String {
 }
 
 /// The user may read, but not make a profile. The camera's own ones work all the same.
-fn is_refusal(failure: &Failure) -> bool {
+pub(crate) fn is_refusal(failure: &Failure) -> bool {
     matches!(
         failure.fault,
         Fault::AuthRightMissing { .. }

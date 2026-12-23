@@ -236,7 +236,7 @@ async fn connect(
     if let Some(shown) = &connected.certificate {
         cameras.remember(&device, shown);
     }
-    let sessions = Arc::new(Sessions::new(connected.device));
+    let sessions = Arc::new(Sessions::new(connected.device, nudge.clone()));
     connected.device = sessions.clone();
     let mut description = connected.device.describe(call).await?;
     // A report replaces the notices of the one before, and our profiles are not tried again.

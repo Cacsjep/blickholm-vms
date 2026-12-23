@@ -25,9 +25,9 @@ macro_rules! sensor_json {
 macro_rules! stream_json {
     () => {
         "jsonb_build_object('id', bh_stream.id, 'sensor', bh_stream.sensor_id,
-            'key', bh_stream.driver_key, 'name', bh_stream.name, 'profile', bh_stream.profile,
-            'wish', bh_stream.wish, 'always_runs', bh_stream.always_runs,
-            'offer', bh_stream.offer)"
+            'key', bh_stream.driver_key, 'name', bh_stream.name, 'kind', bh_stream.kind,
+            'profile', bh_stream.profile, 'wish', bh_stream.wish,
+            'always_runs', bh_stream.always_runs, 'offer', bh_stream.offer)"
     };
 }
 
@@ -111,7 +111,7 @@ pub(super) const SAVE: &str = concat!(
             name text, is_on boolean, storage uuid, uses jsonb)
     ), stream as (
         select * from jsonb_to_recordset($4::jsonb) as given(id uuid, sensor uuid, key text,
-            name text, profile text, wish jsonb, always_runs boolean, offer jsonb)
+            name text, kind text, profile text, wish jsonb, always_runs boolean, offer jsonb)
     ), wanted_use as (
         select sensor.id as sensor_id, one.key as use, one.value::uuid as stream_id
         from sensor cross join lateral jsonb_each_text(sensor.uses) as one
@@ -179,14 +179,15 @@ pub(super) const SAVE: &str = concat!(
             storage_id = excluded.storage_id,
             revision = excluded.revision
     ), saved_streams as (
-        insert into bh_stream (id, sensor_id, driver_key, name, profile, wish, always_runs,
-            offer, revision)
-        select stream.id, stream.sensor, stream.key, stream.name, stream.profile, stream.wish,
-            stream.always_runs, stream.offer, raised.value
+        insert into bh_stream (id, sensor_id, driver_key, name, kind, profile, wish,
+            always_runs, offer, revision)
+        select stream.id, stream.sensor, stream.key, stream.name, stream.kind, stream.profile,
+            stream.wish, stream.always_runs, stream.offer, raised.value
         from stream, raised
         on conflict (id) do update set
             driver_key = excluded.driver_key,
             name = excluded.name,
+            kind = excluded.kind,
             profile = excluded.profile,
             wish = excluded.wish,
             always_runs = excluded.always_runs,

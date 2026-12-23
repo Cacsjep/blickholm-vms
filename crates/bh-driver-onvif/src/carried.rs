@@ -1,16 +1,43 @@
 //! What a profile carries beside its video. Both media services tell it, in other words.
 
+use bh_driver::Fault;
 use bh_onvif::{Camera, Element, Failure, Service, USER, element};
 
 /// The parts of one profile, named as in the newer service: `AudioSource`, `Metadata`, `PTZ`.
 pub(crate) struct Carried {
     pub profile: String,
+    pub name: String,
     pub parts: Vec<Element>,
 }
 
 impl Carried {
     pub fn has(&self, name: &str) -> bool {
-        self.parts.iter().any(|part| part.name == name)
+        self.part(name).is_some()
+    }
+
+    pub fn part(&self, name: &str) -> Option<&Element> {
+        self.parts.iter().find(|part| part.name == name)
+    }
+
+    /// The sensor it shows.
+    pub fn sensor(&self) -> Option<&str> {
+        self.part("VideoSource")?.value("SourceToken")
+    }
+
+    /// No profile is what was looked for: names it, and says what each one carries.
+    pub fn none(wanted: String, all: &[Self]) -> Failure {
+        let said = |one: &Self| {
+            let parts: Vec<&str> = one.parts.iter().map(|part| part.name.as_str()).collect();
+            format!("{} ({})", one.name, parts.join(" + "))
+        };
+        let mut offered: Vec<String> = all.iter().map(said).collect();
+        if offered.is_empty() {
+            offered.push("no profile at all".to_owned());
+        }
+        Failure::new(Fault::StreamProfileMissing {
+            profile: wanted,
+            offered,
+        })
     }
 
     /// Whether it carries the sound of this microphone.
@@ -56,6 +83,7 @@ fn read(answer: &Element) -> Vec<Carried> {
         });
         Some(Carried {
             profile: profile.attribute("token")?.to_owned(),
+            name: profile.value("Name").unwrap_or_default().to_owned(),
             parts: parts.collect(),
         })
     });
