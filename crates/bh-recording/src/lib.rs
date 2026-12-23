@@ -5,19 +5,20 @@
 //!
 //! Start, settings, certificate, role, log and the common routes come from `bh-node`. Each feature
 //! is a module with its routes, its background work and its tests, named once in [`features`]:
-//! `management` is the link, `config` asks for what the management server wants of this one, `cameras`
-//! does it, `search` looks for new ones, and `viewing` lets `bh-session` show the result.
+//! `management` is the link, `config` asks for what the management server wants of this one,
+//! `cameras` does it, `search` of `bh-cameras` looks for new ones, and `viewing` lets
+//! `bh-session` show the result.
 
 mod cameras;
 mod config;
 mod management;
-mod search;
 #[cfg(test)]
 mod testing;
 mod viewing;
 
 use std::sync::Arc;
 
+use bh_cameras::search::{self, Place};
 use bh_node::{Node, Service};
 
 pub use management::{LinkState, LinkView, ManagementChange};
@@ -29,7 +30,13 @@ pub fn features(node: &Node) -> Service {
     let cameras = cameras::Cameras::new(node, Arc::new(cameras::driver));
     cameras.add(&mut service);
     config::add(node, &belonging, &cameras, &mut service);
-    search::add(node, &belonging, cameras::all_drivers(), &mut service);
+    let (ours, named) = (belonging.clone(), node.clone());
+    let place = Place {
+        is_ours: Box::new(move |shown| ours.is_ours(shown)),
+        name: Box::new(move || named.info().name().as_str().to_owned()),
+        log: node.places().log_folder.display().to_string(),
+    };
+    search::add(service.routes(), place, cameras::all_drivers());
     bh_session::add(
         service.routes(),
         node.stop(),

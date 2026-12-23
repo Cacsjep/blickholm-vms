@@ -6,15 +6,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bh_driver::{At, Call, Driver, Found, Function, HowFound, Search};
-use bh_http::{Access, Method, Request, Response};
+use bh_http::{Access, Method, Request, Response, Router};
 use bh_model::error::ApiError;
-use bh_node::{Node, Service};
+use bh_model::fingerprint::Fingerprint;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use crate::cameras::Quiet;
-use crate::management::Belonging;
+use crate::wishes::Quiet;
 
 const USUAL_SECONDS: u64 = 5;
 const MOST_SECONDS: u64 = 15;
@@ -64,27 +63,31 @@ struct Told {
     how: &'static str,
 }
 
+/// The server that searches.
+pub struct Place {
+    /// Whether a caller with this certificate is the management server of this one.
+    pub is_ours: Box<dyn Fn(&Fingerprint) -> bool + Send + Sync>,
+    /// Its name, which can change while it runs.
+    pub name: Box<dyn Fn() -> String + Send + Sync>,
+    /// Where its log is found.
+    pub log: String,
+}
+
 struct Searcher {
-    node: Node,
-    belonging: Belonging,
+    place: Place,
     drivers: Vec<Arc<dyn Driver>>,
     /// Held while one search runs.
     turn: tokio::sync::Mutex<()>,
 }
 
-pub(crate) fn add(
-    node: &Node,
-    belonging: &Belonging,
-    drivers: Vec<Arc<dyn Driver>>,
-    service: &mut Service,
-) {
+/// Adds the route.
+pub fn add(router: &mut Router, place: Place, drivers: Vec<Arc<dyn Driver>>) {
     let searcher = Arc::new(Searcher {
-        node: node.clone(),
-        belonging: belonging.clone(),
+        place,
         drivers,
         turn: tokio::sync::Mutex::new(()),
     });
-    service.routes().route(
+    router.route(
         Method::Post,
         "/api/devices/search",
         Access::Peer,
@@ -96,7 +99,7 @@ pub(crate) fn add(
 /// When the caller goes away the search ends with it.
 async fn answer(this: Arc<Searcher>, request: Request) -> Result<Response, Response> {
     let shown = request.caller().fingerprint();
-    if !shown.is_some_and(|shown| this.belonging.is_ours(shown)) {
+    if !shown.is_some_and(|shown| (this.place.is_ours)(shown)) {
         return Err(Response::from_error(403, not_ours()));
     }
     let Asked { seconds } = request.json()?;
@@ -119,11 +122,11 @@ impl Searcher {
             let about = driver.about();
             if about.can.contains(&Function::Discovery) {
                 let at = At {
-                    server: self.node.info().name().as_str().to_owned(),
+                    server: (self.place.name)(),
                     driver: about.id.to_owned(),
                     address: "its network".to_owned(),
                     device: None,
-                    log: self.node.places().log_folder.display().to_string(),
+                    log: self.place.log.clone(),
                 };
                 tasks.spawn(ask(driver.clone(), at, limit, answer.clone()));
             }

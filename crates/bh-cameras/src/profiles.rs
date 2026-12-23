@@ -5,12 +5,11 @@ use bh_driver::{
 };
 use bh_model::device::{Device, DeviceSeen};
 use bh_model::error::ApiError;
-
-use crate::config::World;
+use bh_upward::World;
 
 /// Whether nobody has signed in to it yet, as far as the configuration knows. Later a person may
 /// have changed our streams, and making them again would undo that.
-pub(super) fn is_new(world: &World, device: &Device) -> bool {
+pub fn is_new(world: &World, device: &Device) -> bool {
     let is_below = |sensor: &str| {
         let sensor = world.sensors.get(sensor);
         sensor.is_some_and(|sensor| sensor.device == device.id)
@@ -21,11 +20,7 @@ pub(super) fn is_new(world: &World, device: &Device) -> bool {
 
 /// Makes them for each sensor. What comes back is why the camera's own are used instead: that
 /// is worth a word, but the camera works.
-pub(super) async fn make(
-    call: Call<'_>,
-    connected: &Connected,
-    found: &Description,
-) -> Vec<ApiError> {
+pub async fn make(call: Call<'_>, connected: &Connected, found: &Description) -> Vec<ApiError> {
     let mut notices = Vec::new();
     let Some(settings) = connected.device.settings() else {
         return notices;

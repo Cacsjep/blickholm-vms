@@ -183,6 +183,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bh-cameras"
+version = "0.1.0"
+dependencies = [
+ "bh-driver",
+ "bh-http",
+ "bh-log",
+ "bh-media",
+ "bh-model",
+ "bh-node",
+ "bh-tls",
+ "bh-upward",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "bh-config"
 version = "0.1.0"
 dependencies = [
@@ -387,6 +404,7 @@ name = "bh-recording"
 version = "0.1.0"
 dependencies = [
  "bh-archive",
+ "bh-cameras",
  "bh-config",
  "bh-driver",
  "bh-driver-onvif",

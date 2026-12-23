@@ -64,7 +64,8 @@ The goal of the steps 1 to 8: one camera is added through ONVIF, is seen live, i
 | `bh-driver-onvif`, `bh-driver-rtsp` | 3 | one crate a driver | |
 | `bh-pipeline` | 3 | source to memory to writer and viewers; needs, rules, motion | |
 | `bh-session` | 3 | the media connection, timeline and state at the recording server | |
-| `bh-upward` | 3 | configuration and reports between recording and management server | |
+| `bh-upward` | 2 | configuration and reports between recording and management server | |
+| `bh-cameras` | 3 | what a recording server knows of cameras through their drivers; the search | |
 | `bh-devices` | 3 | devices, cameras, rules, storages at the management server; the configuration for recording servers | |
 | `bh-management`, `bh-recording` | 4 | the programs | |
 | `bh-sim-device` | 4 | a simulated RTSP camera, for tests only | |

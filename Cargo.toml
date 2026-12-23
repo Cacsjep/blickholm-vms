@@ -29,6 +29,7 @@ bh-archive = { path = "crates/bh-archive" }
 bh-pipeline = { path = "crates/bh-pipeline" }
 bh-session = { path = "crates/bh-session" }
 bh-upward = { path = "crates/bh-upward" }
+bh-cameras = { path = "crates/bh-cameras" }
 bh-log = { path = "crates/bh-log" }
 bh-driver = { path = "crates/bh-driver" }
 bh-driver-onvif = { path = "crates/bh-driver-onvif" }

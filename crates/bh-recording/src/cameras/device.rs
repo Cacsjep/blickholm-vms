@@ -7,9 +7,10 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bh_driver::{
-    Again, At, Call, Connected, DriverError, Fault, Known, Login, Report, Step, StepState, Target,
-};
+use bh_cameras::retry::{SLOW, Trouble, pause};
+use bh_cameras::sessions::Sessions;
+use bh_cameras::{profiles, seen};
+use bh_driver::{At, Call, Connected, Known, Login, Report, Step, StepState, Target};
 use bh_model::action::Value;
 use bh_model::device::Device;
 use bh_model::error::ApiError;
@@ -19,15 +20,12 @@ use bh_session::now;
 use tokio::sync::Notify;
 use tokio::time::sleep;
 
-use super::sessions::Sessions;
 use super::setup::{is_through_http, is_through_tls};
-use super::{Cameras, Connection, LineState, driver, lock, profiles, seen, wishes};
+use super::{Cameras, Connection, LineState, driver, lock, wishes};
 use crate::config::Seen;
 
 /// For signing in, and again for reading what the device is.
 pub(super) const LIMIT: Duration = Duration::from_secs(30);
-const SLOW: Duration = Duration::from_secs(5 * 60);
-const LOCKED: Duration = Duration::from_secs(30 * 60);
 
 /// What a connection is made from. With another one it is made anew.
 #[derive(Clone, PartialEq)]
@@ -69,47 +67,6 @@ pub(super) struct Reached {
     pub(super) notices: Vec<ApiError>,
     /// Something changed that the management server has not heard.
     pub(super) is_untold: bool,
-}
-
-/// Why there is no connection.
-struct Trouble {
-    step: Option<Step>,
-    why: ApiError,
-    again: Again,
-    lock: Option<Duration>,
-}
-
-impl From<DriverError> for Trouble {
-    fn from(error: DriverError) -> Self {
-        if !error.detail().is_empty() {
-            bh_log::debug!("{error}: {}", error.detail());
-        }
-        let lock = match error.fault() {
-            Fault::AuthLocked {
-                minutes: Some(minutes),
-                ..
-            } => Some(Duration::from_secs(u64::from(*minutes).saturating_mul(60))),
-            _ => None,
-        };
-        Self {
-            step: Some(error.step()),
-            why: error.api_error(),
-            again: error.fault().again(),
-            lock,
-        }
-    }
-}
-
-impl From<ApiError> for Trouble {
-    /// Wrong settings stay wrong until somebody changes them.
-    fn from(why: ApiError) -> Self {
-        Self {
-            step: None,
-            why,
-            again: Again::No,
-            lock: None,
-        }
-    }
 }
 
 pub(super) async fn keep(cameras: Cameras, id: DeviceId, nudge: Arc<Notify>) {
@@ -159,30 +116,6 @@ async fn wait(pause: Option<Duration>, nudge: &Notify) {
     tokio::select! {
         () = waiting => {}
         () = nudge.notified() => {}
-    }
-}
-
-/// How long to wait after so many failures before this one. `None`: until something changes.
-fn pause(trouble: &Trouble, failures: u32) -> Option<Duration> {
-    let quick = Duration::from_secs(match failures {
-        0 => 1,
-        1 => 2,
-        2 => 5,
-        3 => 10,
-        _ => 30,
-    });
-    match trouble.again {
-        Again::No => None,
-        Again::Slow => Some(SLOW),
-        Again::QuickThenSlow if failures >= 5 => Some(SLOW),
-        // Faster tries may lock the account.
-        Again::Careful => Some(match failures {
-            0 => Duration::from_secs(60),
-            1 => Duration::from_secs(10 * 60),
-            _ => LOCKED,
-        }),
-        Again::AfterLock => Some(trouble.lock.unwrap_or(LOCKED)),
-        _ => Some(quick),
     }
 }
 
@@ -271,31 +204,5 @@ impl Report for Steps<'_> {
             let state = LineState::Connecting { step };
             self.cameras.line(self.id.as_str(), self.nudge, state);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wrong_password_is_not_tried_often() {
-        let trouble = |again, lock| Trouble {
-            step: None,
-            why: ApiError::new("a.b", "No."),
-            again,
-            lock,
-        };
-        let seconds =
-            |trouble: &Trouble, failures| pause(trouble, failures).map(|pause| pause.as_secs());
-        let careful = trouble(Again::Careful, None);
-        assert_eq!(seconds(&careful, 0), Some(60));
-        assert_eq!(seconds(&careful, 9), Some(1_800));
-        let locked = trouble(Again::AfterLock, Some(Duration::from_secs(300)));
-        assert_eq!(seconds(&locked, 0), Some(300));
-        let quick = trouble(Again::Quick, None);
-        let pauses: Vec<_> = (0..6).filter_map(|n| seconds(&quick, n)).collect();
-        assert_eq!(pauses, [1, 2, 5, 10, 30, 30]);
-        assert_eq!(seconds(&trouble(Again::No, None), 0), None);
     }
 }

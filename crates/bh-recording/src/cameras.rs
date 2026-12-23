@@ -6,9 +6,6 @@
 mod device;
 mod driver;
 mod parts;
-mod profiles;
-mod seen;
-mod sessions;
 mod setup;
 mod storages;
 mod wishes;
@@ -37,7 +34,6 @@ use crate::config::{Outbox, World};
 
 use device::Access;
 pub(crate) use driver::{Drivers, all_drivers, driver};
-pub(crate) use wishes::Quiet;
 
 /// Devices signed in to at once. The others wait for their turn.
 const AT_ONCE: usize = 32;

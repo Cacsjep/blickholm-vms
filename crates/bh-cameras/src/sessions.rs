@@ -12,9 +12,9 @@ use bh_driver::{
 use bh_model::error::ApiError;
 use tokio::sync::Notify;
 
-use super::lock;
+use crate::lock;
 
-pub(super) struct Sessions {
+pub struct Sessions {
     device: Arc<dyn Device>,
     /// Where the last session of each stream sends to, by the key of the stream. The pipeline
     /// asks only for streams of the configuration, so there are no more than those.
@@ -26,7 +26,7 @@ pub(super) struct Sessions {
 }
 
 impl Sessions {
-    pub(super) fn new(device: Arc<dyn Device>, nudge: Arc<Notify>) -> Self {
+    pub fn new(device: Arc<dyn Device>, nudge: Arc<Notify>) -> Self {
         Self {
             device,
             sinks: Mutex::default(),
@@ -35,7 +35,7 @@ impl Sessions {
         }
     }
 
-    pub(super) fn refusal(&self, stream: &str) -> Option<ApiError> {
+    pub fn refusal(&self, stream: &str) -> Option<ApiError> {
         lock(&self.refused).get(stream).cloned()
     }
 
@@ -58,7 +58,7 @@ impl Sessions {
     }
 
     /// Nothing happens to a stream without a session: its next one has the new settings anyway.
-    pub(super) fn end(&self, stream: &str, why: DriverError) {
+    pub fn end(&self, stream: &str, why: DriverError) {
         let sink = lock(&self.sinks).remove(stream);
         if let Some(sink) = sink.and_then(|sink| sink.upgrade()) {
             sink.ended(why);

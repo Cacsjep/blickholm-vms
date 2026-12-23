@@ -2,6 +2,8 @@
 //! the pipeline, and what a person is told when the camera does not give one. The video works all
 //! the same then, so that is a notice and no fault of the camera.
 
+use bh_cameras::sessions::Sessions;
+use bh_cameras::wishes::of_stream;
 use bh_model::device::Sensor;
 use bh_model::error::ApiError;
 use bh_model::id::DeviceId;
@@ -9,8 +11,6 @@ use bh_model::rule::{Rule, beside};
 use bh_model::stream::Stream;
 use bh_pipeline::PartSetup;
 
-use super::sessions::Sessions;
-use super::wishes::of_stream;
 use crate::config::World;
 
 pub(super) fn setups(rules: &[Rule], sensor: &Sensor, streams: &[Stream]) -> Vec<PartSetup> {

@@ -7,7 +7,7 @@ publish.workspace = true
 repository.workspace = true
 
 [package.metadata.bh]
-layer = 3
+layer = 2
 
 [lints]
 workspace = true

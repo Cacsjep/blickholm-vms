@@ -10,8 +10,7 @@ use bh_model::name::DisplayName;
 use bh_model::number::Pixels;
 use bh_model::stream::{self, PictureSize, Profile, StreamKind, StreamOffer};
 use bh_model::text::{DeviceText, DriverKey};
-
-use crate::config::{Seen, SeenSensor, SeenStream};
+use bh_upward::{Seen, SeenSensor, SeenStream};
 
 /// What the ONVIF driver begins the names of its own stream profiles with.
 const OURS: &str = "Blickholm ";
@@ -21,7 +20,7 @@ const NAME: usize = 64;
 const MAX_PARTS: usize = 4;
 
 /// What the driver has to compare the device with.
-pub(super) fn known(seen: &DeviceSeen) -> Known {
+pub fn known(seen: &DeviceSeen) -> Known {
     Known {
         certificate: seen.certificate.clone(),
         way: seen.way.map(|way| Way {
@@ -36,7 +35,7 @@ pub(super) fn known(seen: &DeviceSeen) -> Known {
     }
 }
 
-pub(super) fn seen(device: &DeviceId, connected: &Connected, found: Description) -> Seen {
+pub fn seen(device: &DeviceId, connected: &Connected, found: Description) -> Seen {
     let text = |text: Option<String>| text.map(|text| DeviceText::new(&text));
     let has = |is: fn(&Warning) -> bool| connected.warnings.iter().any(is);
     let is_single = found.sensors.len() == 1;

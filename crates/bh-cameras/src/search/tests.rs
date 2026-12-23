@@ -7,12 +7,12 @@ use bh_http::ClientError;
 use bh_model::error::is_code;
 use bh_model::service::ServiceKind;
 use bh_node::testing::{self, Folder, Running, soon};
+use bh_node::{Node, Service};
 use bh_tls::Trust;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use super::*;
-use crate::management::Target as Management;
 
 /// What it does when it is asked to search.
 #[derive(Clone)]
@@ -105,20 +105,21 @@ struct Bench {
 impl Bench {
     async fn new(all: &[Does]) -> Self {
         let (asks, folder) = testing::node(ServiceKind::Management);
-        let target = Management {
-            address: "192.0.2.1:7443".to_owned(),
-            fingerprint: asks.fingerprint(),
+        let ours = asks.fingerprint();
+        let place = Place {
+            is_ours: Box::new(move |shown| *shown == ours),
+            name: Box::new(|| "REC-01".to_owned()),
+            log: String::new(),
         };
-        let belonging = Belonging::fixed(Some(target), true);
         let asked = Arc::new(AtomicU32::new(0));
         let driver = |does: &Does| {
             let (does, asked) = (does.clone(), asked.clone());
             Arc::new(Fake { does, asked }) as Arc<dyn Driver>
         };
         let drivers = all.iter().map(driver).collect();
-        let server = Running::start(move |node| {
+        let server = Running::start(move |_| {
             let mut service = Service::new();
-            add(node, &belonging, drivers, &mut service);
+            add(service.routes(), place, drivers);
             service
         })
         .await;

@@ -10,7 +10,7 @@ use bh_node::{Node, Service};
 use crate::cameras::Cameras;
 use crate::management::Belonging;
 
-pub(crate) use bh_upward::{FoundStorage, Outbox, Seen, SeenSensor, SeenStream, World};
+pub(crate) use bh_upward::{FoundStorage, Outbox, Seen, World};
 
 pub(crate) fn add(node: &Node, belonging: &Belonging, cameras: &Cameras, service: &mut Service) {
     let supply = supply::Supply::new(node, belonging, cameras);
